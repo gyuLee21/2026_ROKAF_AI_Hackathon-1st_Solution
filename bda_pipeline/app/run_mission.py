@@ -1,4 +1,4 @@
-"""Mission pipeline orchestrator."""
+﻿"""Mission pipeline orchestrator."""
 
 from __future__ import annotations
 
@@ -9,27 +9,27 @@ import time
 from pathlib import Path
 from typing import Any
 
-from maicon.analysis.result_aggregator import ResultAggregator
-from maicon.analysis.runway_analyzer import RunwayAnalyzer
-from maicon.core.config_loader import ensure_directories, load_all_configs
-from maicon.core.logging_utils import setup_logging
-from maicon.core.models import MissionResult
-from maicon.detectors.crater_detector import CraterDetector
-from maicon.detectors.facility_detector import FacilityDetector
-from maicon.detectors.uxo_detector import UXODetector
-from maicon.io.dashboard_client import DashboardClient
-from maicon.io.drone_receiver import ADBDroneReceiver
-from maicon.io.file_archive import RunArchive
-from maicon.io.json_store import atomic_write_json
-from maicon.io.local_image_source import LocalImageSource
-from maicon.reporting.gemini_report_client import GeminiReportClient
-from maicon.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
-from maicon.reporting.report_builder import ReportBuilder, summarize_for_report
-from maicon.reporting.schema_validator import SchemaValidator
-from maicon.vision.aruco_homography import ArucoHomographyEstimator
-from maicon.vision.debug_draw import draw_detections, draw_homography_debug
-from maicon.vision.preprocess import create_synthetic_field_image, load_image
-from maicon.vision.zone_mapper import ZoneMapper
+from bda_pipeline.analysis.result_aggregator import ResultAggregator
+from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
+from bda_pipeline.core.config_loader import ensure_directories, load_all_configs
+from bda_pipeline.core.logging_utils import setup_logging
+from bda_pipeline.core.models import MissionResult
+from bda_pipeline.detectors.crater_detector import CraterDetector
+from bda_pipeline.detectors.facility_detector import FacilityDetector
+from bda_pipeline.detectors.uxo_detector import UXODetector
+from bda_pipeline.io.dashboard_client import DashboardClient
+from bda_pipeline.io.drone_receiver import ADBDroneReceiver
+from bda_pipeline.io.file_archive import RunArchive
+from bda_pipeline.io.json_store import atomic_write_json
+from bda_pipeline.io.local_image_source import LocalImageSource
+from bda_pipeline.reporting.gemini_report_client import GeminiReportClient
+from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
+from bda_pipeline.reporting.report_builder import ReportBuilder, summarize_for_report
+from bda_pipeline.reporting.schema_validator import SchemaValidator
+from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
+from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
+from bda_pipeline.vision.preprocess import create_synthetic_field_image, load_image
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 STATES = [
@@ -323,7 +323,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run the MAICON BDA mission pipeline.")
+    parser = argparse.ArgumentParser(description="Run the BDA mission pipeline.")
     parser.add_argument("--mission-code", required=False)
     parser.add_argument("--source", choices=["local", "adb"], default=None)
     parser.add_argument("--config", default="configs/mission.yaml")

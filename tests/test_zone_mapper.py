@@ -1,5 +1,5 @@
-from maicon.core.config_loader import load_yaml
-from maicon.vision.zone_mapper import ZoneMapper
+﻿from bda_pipeline.core.config_loader import load_yaml
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 def test_zone_mapper_known_points():

@@ -1,4 +1,4 @@
-"""Base YOLO/dummy detector."""
+﻿"""Base YOLO/dummy detector."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from typing import Any
 
 import numpy as np
 
-from maicon.core.models import Detection, HomographyResult
-from maicon.vision.zone_mapper import ZoneMapper
+from bda_pipeline.core.models import Detection, HomographyResult
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 class BaseDetector:
@@ -32,7 +32,7 @@ class BaseDetector:
         self.conf = conf
         self.class_names = class_names or {}
         self.dummy_if_missing = dummy_if_missing
-        self.logger = logger or logging.getLogger("maicon")
+        self.logger = logger or logging.getLogger("bda_pipeline")
         self._model = None
 
     def _load_model(self):
@@ -44,7 +44,7 @@ class BaseDetector:
                 return None
             raise FileNotFoundError(self.model_path)
         try:
-            os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "maicon_ultralytics"))
+            os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
             from ultralytics import YOLO
 
             self._model = YOLO(str(self.model_path))

@@ -1,8 +1,8 @@
-"""Aggregate detections from multiple images."""
+﻿"""Aggregate detections from multiple images."""
 
 from __future__ import annotations
 
-from maicon.core.models import Detection, MissionResult
+from bda_pipeline.core.models import Detection, MissionResult
 
 
 def _distance(a: tuple[float, float] | None, b: tuple[float, float] | None) -> float:

@@ -1,18 +1,17 @@
 """Project-specific exceptions."""
 
 
-class MaiconError(Exception):
+class BDAPipelineError(Exception):
     """Base exception for recoverable pipeline errors."""
 
 
-class ConfigError(MaiconError):
+class ConfigError(BDAPipelineError):
     """Raised when a configuration file is invalid."""
 
 
-class HomographyError(MaiconError):
+class HomographyError(BDAPipelineError):
     """Raised when homography estimation fails."""
 
 
-class ValidationError(MaiconError):
+class ValidationError(BDAPipelineError):
     """Raised when JSON schema validation fails."""
-

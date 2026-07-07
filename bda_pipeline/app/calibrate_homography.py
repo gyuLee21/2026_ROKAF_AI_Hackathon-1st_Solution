@@ -1,16 +1,16 @@
-"""Homography calibration CLI."""
+﻿"""Homography calibration CLI."""
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from maicon.core.config_loader import load_all_configs
-from maicon.core.logging_utils import setup_logging
-from maicon.vision.aruco_homography import ArucoHomographyEstimator
-from maicon.vision.debug_draw import draw_homography_debug
-from maicon.vision.homography_store import save_homography
-from maicon.vision.preprocess import load_image
+from bda_pipeline.core.config_loader import load_all_configs
+from bda_pipeline.core.logging_utils import setup_logging
+from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
+from bda_pipeline.vision.debug_draw import draw_homography_debug
+from bda_pipeline.vision.homography_store import save_homography
+from bda_pipeline.vision.preprocess import load_image
 
 
 def main(argv: list[str] | None = None) -> int:

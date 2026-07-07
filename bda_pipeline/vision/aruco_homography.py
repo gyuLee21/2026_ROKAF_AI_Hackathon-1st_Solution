@@ -1,4 +1,4 @@
-"""ArUco marker based homography estimation."""
+﻿"""ArUco marker based homography estimation."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from typing import Any
 
 import numpy as np
 
-from maicon.core.models import ArucoMarker, HomographyResult
-from maicon.core.time_utils import iso_timestamp
-from maicon.vision.homography_store import load_homography
+from bda_pipeline.core.models import ArucoMarker, HomographyResult
+from bda_pipeline.core.time_utils import iso_timestamp
+from bda_pipeline.vision.homography_store import load_homography
 
 
 ARUCO_DICTS = {
@@ -63,7 +63,7 @@ class ArucoHomographyEstimator:
         self.min_markers = min_markers
         self.cache_file = cache_file
         self.allow_manual_fallback = allow_manual_fallback
-        self.logger = logger or logging.getLogger("maicon")
+        self.logger = logger or logging.getLogger("bda_pipeline")
         field = field_map.get("field", {})
         self.field_width_cm = float(field.get("width_cm", 500))
         self.field_height_cm = float(field.get("height_cm", 400))

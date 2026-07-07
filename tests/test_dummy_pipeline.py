@@ -1,8 +1,8 @@
-from pathlib import Path
+﻿from pathlib import Path
 
-from maicon.app.run_mission import main
-from maicon.reporting.json_builder import JSON_FILENAMES
-from maicon.reporting.schema_validator import SchemaValidator
+from bda_pipeline.app.run_mission import main
+from bda_pipeline.reporting.json_builder import JSON_FILENAMES
+from bda_pipeline.reporting.schema_validator import SchemaValidator
 
 
 def test_dummy_pipeline_generates_json():

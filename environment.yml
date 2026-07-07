@@ -1,4 +1,4 @@
-name: maicon-bda
+﻿name: airbase-bda
 channels:
   - conda-forge
   - pytorch

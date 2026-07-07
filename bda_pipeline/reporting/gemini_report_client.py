@@ -1,4 +1,4 @@
-"""Optional Gemini SDK report client.
+﻿"""Optional Gemini SDK report client.
 
 The API key is read from GEMINI_API_KEY. Never commit real keys.
 """
@@ -44,7 +44,7 @@ class GeminiReportClient:
         self.model = model
         self.timeout_sec = timeout_sec
         self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
-        self.logger = logger or logging.getLogger("maicon")
+        self.logger = logger or logging.getLogger("bda_pipeline")
 
     def generate_report(self, summary: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
         api_key = os.environ.get("GEMINI_API_KEY")

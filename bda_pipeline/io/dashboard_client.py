@@ -1,4 +1,4 @@
-"""Dashboard JSON HTTP client."""
+﻿"""Dashboard JSON HTTP client."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ class DashboardClient:
         self.dry_run = dry_run
         self.sent_dir = sent_dir
         self.failed_dir = failed_dir
-        self.logger = logger or logging.getLogger("maicon")
+        self.logger = logger or logging.getLogger("bda_pipeline")
 
     def _copy_result(self, path: Path, ok: bool) -> None:
         dst_dir = self.sent_dir if ok else self.failed_dir

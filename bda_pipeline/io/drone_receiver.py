@@ -1,4 +1,4 @@
-"""ADB-based DJI album receiver."""
+﻿"""ADB-based DJI album receiver."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from maicon.io.local_image_source import IMAGE_SUFFIXES
+from bda_pipeline.io.local_image_source import IMAGE_SUFFIXES
 
 
 class ADBDroneReceiver:

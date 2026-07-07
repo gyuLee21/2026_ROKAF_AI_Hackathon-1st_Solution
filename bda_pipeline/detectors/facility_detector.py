@@ -1,4 +1,4 @@
-"""Facility status detector."""
+﻿"""Facility status detector."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from maicon.core.models import Detection, HomographyResult
-from maicon.detectors.base_detector import BaseDetector
-from maicon.vision.zone_mapper import ZoneMapper
+from bda_pipeline.core.models import Detection, HomographyResult
+from bda_pipeline.detectors.base_detector import BaseDetector
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 class FacilityDetector(BaseDetector):

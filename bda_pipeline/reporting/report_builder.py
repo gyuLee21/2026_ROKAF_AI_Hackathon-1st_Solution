@@ -1,8 +1,8 @@
-"""Report text builder with template fallback."""
+﻿"""Report text builder with template fallback."""
 
 from __future__ import annotations
 
-from maicon.core.models import MissionResult
+from bda_pipeline.core.models import MissionResult
 
 
 def summarize_for_report(result: MissionResult, facility_status: list[dict], uxo_items: list[dict]) -> dict:

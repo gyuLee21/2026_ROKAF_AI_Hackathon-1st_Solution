@@ -1,8 +1,8 @@
-"""UXO analysis."""
+﻿"""UXO analysis."""
 
 from __future__ import annotations
 
-from maicon.core.models import Detection
+from bda_pipeline.core.models import Detection
 
 
 class UXOAnalyzer:

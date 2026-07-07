@@ -1,16 +1,16 @@
-"""Build and write the eight competition JSON files."""
+﻿"""Build and write the eight competition JSON files."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from maicon.analysis.crater_analyzer import CraterAnalyzer
-from maicon.analysis.facility_analyzer import FacilityAnalyzer
-from maicon.analysis.uxo_analyzer import UXOAnalyzer
-from maicon.core.models import MissionResult
-from maicon.io.json_store import atomic_write_json
-from maicon.reporting.report_builder import ReportBuilder, summarize_for_report
-from maicon.vision.zone_mapper import ZoneMapper
+from bda_pipeline.analysis.crater_analyzer import CraterAnalyzer
+from bda_pipeline.analysis.facility_analyzer import FacilityAnalyzer
+from bda_pipeline.analysis.uxo_analyzer import UXOAnalyzer
+from bda_pipeline.core.models import MissionResult
+from bda_pipeline.io.json_store import atomic_write_json
+from bda_pipeline.reporting.report_builder import ReportBuilder, summarize_for_report
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 JSON_FILENAMES = [

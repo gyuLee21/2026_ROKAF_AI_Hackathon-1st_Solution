@@ -1,10 +1,10 @@
-from pathlib import Path
+﻿from pathlib import Path
 
-from maicon.core.config_loader import load_yaml
-from maicon.core.models import Detection, MissionResult
-from maicon.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
-from maicon.reporting.schema_validator import SchemaValidator
-from maicon.vision.zone_mapper import ZoneMapper
+from bda_pipeline.core.config_loader import load_yaml
+from bda_pipeline.core.models import Detection, MissionResult
+from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
+from bda_pipeline.reporting.schema_validator import SchemaValidator
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 def test_json_builder_writes_eight_files(tmp_path: Path):

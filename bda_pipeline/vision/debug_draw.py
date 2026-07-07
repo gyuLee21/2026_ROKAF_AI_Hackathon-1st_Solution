@@ -1,4 +1,4 @@
-"""Debug drawing helpers."""
+﻿"""Debug drawing helpers."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from maicon.core.models import Detection, HomographyResult
-from maicon.vision.preprocess import save_image
+from bda_pipeline.core.models import Detection, HomographyResult
+from bda_pipeline.vision.preprocess import save_image
 
 
 def draw_detections(image: np.ndarray, detections: list[Detection], out_path: Path) -> None:

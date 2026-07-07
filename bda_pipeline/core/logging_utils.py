@@ -1,4 +1,4 @@
-"""Logging setup for CLI and run archives."""
+﻿"""Logging setup for CLI and run archives."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def setup_logging(log_path: Path | None = None, debug: bool = False) -> logging.Logger:
-    logger = logging.getLogger("maicon")
+    logger = logging.getLogger("bda_pipeline")
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
     logger.handlers.clear()
 

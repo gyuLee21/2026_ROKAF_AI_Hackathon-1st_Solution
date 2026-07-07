@@ -1,9 +1,9 @@
-"""Facility status analysis."""
+﻿"""Facility status analysis."""
 
 from __future__ import annotations
 
-from maicon.core.models import Detection
-from maicon.vision.zone_mapper import ZoneMapper
+from bda_pipeline.core.models import Detection
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 class FacilityAnalyzer:

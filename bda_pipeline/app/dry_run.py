@@ -1,14 +1,14 @@
-"""Dry-run entrypoint."""
+﻿"""Dry-run entrypoint."""
 
 from __future__ import annotations
 
 import argparse
 
-from maicon.app.run_mission import main as run_mission_main
+from bda_pipeline.app.run_mission import main as run_mission_main
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run the MAICON dummy pipeline.")
+    parser = argparse.ArgumentParser(description="Run the BDA dummy pipeline.")
     parser.add_argument("--mission-code", default="TEST1234")
     parser.add_argument("--config", default="configs/mission.yaml")
     parser.add_argument("--debug", action="store_true")
