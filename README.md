@@ -2,41 +2,72 @@
 
 AI 기반 공군 비행기지 정찰 및 전투피해평가(BDA) 대회 준비용 Python 파이프라인입니다.
 
-이 저장소의 목표는 웹 UI나 대시보드를 만드는 것이 아니라, 드론 이미지 입력부터 분석 결과 JSON 생성 및 서버 전송까지의 전체 흐름을 대회장에 가기 전에 모듈화된 형태로 준비하는 것입니다. 모델 파일이나 대회장 데이터가 없어도 dummy mode로 끝까지 실행됩니다.
+목표는 웹 UI나 별도 대시보드를 만드는 것이 아니라, 드론 이미지 입력부터 분석 결과 JSON 생성 및 서버 전송까지의 전체 흐름을 대회장에 가기 전에 모듈화된 형태로 준비하는 것입니다. 모델 파일이나 대회장 데이터가 없어도 dummy mode로 끝까지 실행됩니다.
 
-## Folder Roles
-
-```text
-bda_pipeline/
-```
-
-실제 실행 코드가 들어있는 Python 패키지입니다. 앞으로 개발의 중심은 이 폴더입니다.
+## 현재 구조
 
 ```text
-src/
+teamaf/
+├─ bda_pipeline/          # 실제 실행 코드
+│  ├─ app/                # CLI 진입점: run_mission, dry_run, train_models
+│  ├─ core/               # 공통 모델, 설정 로더, 로깅, 예외
+│  ├─ io/                 # 이미지 수신, JSON 저장/전송, run archive
+│  ├─ vision/             # ArUco, Homography, 좌표 변환, zone mapping
+│  ├─ detectors/          # crater/facility/uxo detector
+│  ├─ analysis/           # 탐지 결과를 대회 JSON 값으로 분석
+│  ├─ reporting/          # JSON 생성, schema validation, Gemini 보고서
+│  └─ training/           # YOLO 모델 학습 파이프라인
+├─ configs/               # 현장 수정 중심 설정 파일
+│  ├─ mission.yaml
+│  ├─ field_map.yaml
+│  ├─ class_map.yaml
+│  ├─ model_paths.yaml
+│  ├─ training.yaml
+│  └─ schemas/
+├─ data/
+│  ├─ datasets/           # 학습 데이터셋 위치
+│  ├─ local_inbox/        # local 이미지 입력
+│  ├─ ai_outbox/          # 생성 JSON
+│  ├─ sent/
+│  ├─ failed/
+│  └─ archive/
+├─ models/                # 학습 완료 모델 best.pt
+│  ├─ crater/
+│  ├─ facility/
+│  └─ uxo/
+├─ docs/
+│  └─ materials/          # 대회 참고 자료
+├─ runs/                  # 실행별 로그/백업
+├─ scripts/
+├─ tests/
+├─ requirements.txt
+├─ environment.yml        # 로컬 검증용
+└─ pyproject.toml
 ```
 
-초기 요청 구조에 맞춰 만들어둔 placeholder 성격의 폴더입니다. 현재 핵심 파이프라인은 `bda_pipeline/`에 구현되어 있으므로, 특별한 이유가 없으면 새 기능은 `bda_pipeline/`에 추가합니다. 추후 정리 단계에서 `src/`는 삭제하거나 `bda_pipeline/`과 통합할 수 있습니다.
+초기 placeholder였던 `src/`와 중복 출력 폴더였던 `outputs/`는 제거했습니다. 이제 실제 개발과 실행의 중심은 `bda_pipeline/`입니다.
 
-## Pipeline
+## 설치 방식
 
-```text
-mission_code 입력
--> start.json 생성 및 선택 전송
--> local 또는 ADB 이미지 수신
--> ArUco Homography 계산 또는 cache/fallback
--> crater/facility/uxo detector 실행
--> world coordinate를 RW/TW/FA zone으로 변환
--> crater/runway/facility/uxo 분석
--> Gemini API 보고서 생성 또는 템플릿 fallback
--> 8개 JSON 생성 및 schema validation
--> --send 사용 시 /dashboard_json multipart 전송
--> runs/<timestamp>/에 입력, JSON, 로그, timing 백업
+### 대회장 방식: 가상환경 없이 직접 설치
+
+실제 대회장에서는 가상환경을 못 쓴다는 조건을 반영했습니다. 대회장 PC에서는 기본 Python 환경에 바로 설치합니다.
+
+```powershell
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python scripts/check_environment.py
 ```
 
-## Install
+Windows PowerShell에서는 스크립트로도 실행할 수 있습니다.
 
-### Conda Recommended
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/install_competition_windows.ps1
+```
+
+### 로컬 개발/검증 방식: 현재는 conda 사용 가능
+
+현재 로컬에서는 격리된 conda 환경에서 검증합니다.
 
 ```bash
 conda env create -f environment.yml
@@ -44,32 +75,49 @@ conda activate airbase-bda
 python scripts/check_environment.py
 ```
 
-이미 기존 환경을 사용 중이면 패키지만 다시 맞출 수 있습니다.
+이미 만들어둔 기존 환경을 계속 쓴다면:
 
 ```bash
-conda activate airbase-bda
+conda activate maicon-bda
 python -m pip install -r requirements.txt
 python scripts/check_environment.py
 ```
 
-### venv Alternative
+## 환경변수
 
-```bash
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python scripts/check_environment.py
-```
-
-## Environment
-
-`.env.example`을 참고해서 로컬에 `.env`를 만들 수 있습니다. 실제 키는 git에 올리지 않습니다.
+Gemini API key는 코드에 넣지 않습니다. 로컬 `.env` 또는 환경변수로만 설정합니다.
 
 ```text
 GEMINI_API_KEY=your_key_here
 ```
 
-Gemini SDK 패키지는 `google-genai`를 사용합니다. Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 수정합니다. 키가 없거나 API 호출이 실패하면 자동으로 템플릿 기반 `report.json`을 생성합니다.
+Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 수정합니다. 키가 없거나 API 호출이 실패하면 템플릿 기반 `report.json`으로 자동 fallback합니다.
+
+## 실행 흐름
+
+처음 시작하면 `bda_pipeline.app.run_mission`이 전체 orchestration을 담당합니다.
+
+```text
+1. CLI 인자와 configs/mission.yaml 로드
+2. data/, runs/ 등 필요한 폴더 생성
+3. mission_code 기준 start.json 생성
+4. --send가 있으면 start.json 먼저 서버 전송
+5. --source local이면 data/local_inbox에서 이미지 탐색
+6. --source adb이면 스마트폰/DJI 앨범에서 새 이미지 pull
+7. 이미지가 없으면 synthetic dummy image로 dry-run 진행
+8. ArUco marker 탐지 및 Homography 계산
+9. 실패 시 cache 또는 image-size fallback 사용
+10. crater/facility/uxo detector 실행
+11. 모델 파일이 없으면 dummy detector로 자동 전환
+12. bbox 중심 pixel 좌표를 world coordinate로 변환
+13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
+14. crater/runway/facility/uxo 분석 수행
+15. Gemini 보고서 생성, 실패 시 template fallback
+16. 8개 JSON 생성
+17. JSON schema validation
+18. --send가 있으면 /dashboard_json으로 multipart 전송
+19. runs/<timestamp>/에 입력, debug, JSON, 로그, timing 백업
+```
 
 ## Dry Run
 
@@ -121,6 +169,71 @@ python -m bda_pipeline.app.calibrate_homography --image data/local_inbox/base.jp
 data/archive/homography_cache.json
 ```
 
+## 모델 학습
+
+모델 학습 파이프라인은 대회 시작 전 데이터 수집/라벨링 이후에만 독립적으로 실행하는 사전 준비 도구입니다. `run_mission` 메인 파이프라인은 학습 코드를 import하거나 호출하지 않습니다. 메인 파이프라인은 오직 `models/*/best.pt`에 이미 저장된 모델 파일을 읽어 추론만 수행합니다.
+
+학습 설정은 `configs/training.yaml`에 있습니다. 기본 데이터셋 위치는 아래와 같습니다.
+
+```text
+data/datasets/crater/data.yaml
+data/datasets/facility/data.yaml
+data/datasets/uxo/data.yaml
+```
+
+YOLO 데이터셋은 일반적인 Ultralytics 형식을 사용합니다.
+
+```text
+dataset/
+├─ data.yaml
+├─ images/
+│  ├─ train/
+│  └─ val/
+└─ labels/
+   ├─ train/
+   └─ val/
+```
+
+학습 계획만 확인:
+
+```bash
+python -m bda_pipeline.app.train_models --task crater --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task facility --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task uxo --dry-run --skip-data-check
+```
+
+특정 모델만 학습:
+
+```bash
+python -m bda_pipeline.app.train_models --task crater --data-path data/datasets/crater/data.yaml
+python -m bda_pipeline.app.train_models --task facility --data-path data/datasets/facility/data.yaml
+python -m bda_pipeline.app.train_models --task uxo --data-path data/datasets/uxo/data.yaml
+```
+
+Windows PowerShell에서는 task별 스크립트로도 실행할 수 있습니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/train_crater.ps1 --data-path data/datasets/crater/data.yaml
+powershell -ExecutionPolicy Bypass -File scripts/train_facility.ps1 --data-path data/datasets/facility/data.yaml
+powershell -ExecutionPolicy Bypass -File scripts/train_uxo.ps1 --data-path data/datasets/uxo/data.yaml
+```
+
+전체 모델을 순서대로 학습할 수도 있지만, 현장에서는 보통 데이터셋 검수 후 3개 task를 각각 실행하는 방식을 권장합니다.
+
+```bash
+python -m bda_pipeline.app.train_models --task all
+```
+
+학습이 끝나면 각 모델의 `best.pt`가 자동으로 아래 위치에 복사됩니다.
+
+```text
+models/crater/best.pt
+models/facility/best.pt
+models/uxo/best.pt
+```
+
+그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
+
 ## Server Send
 
 `--send`가 있을 때만 실제 서버에 전송합니다. 기본 서버 URL은 `configs/mission.yaml`에 있습니다.
@@ -160,33 +273,18 @@ data/ai_outbox/
 runs/<timestamp>/json/
 ```
 
-## Model Files
+## 현장 수정 포인트
 
-모델은 추후 대회장 데이터 수집 및 학습 후 아래 위치에 넣습니다.
-
-```text
-models/crater/best.pt
-models/facility/best.pt
-models/uxo/best.pt
-```
-
-경로, image size, confidence는 `configs/model_paths.yaml`에서 바꿉니다. 모델이 없거나 YOLO import가 실패하면 dummy detector로 자동 전환됩니다.
-
-## On-Site Checklist
-
-- `mission_code` 확인
-- 서버 URL과 네트워크 연결 확인
-- `data/local_inbox` 또는 ADB 앨범 경로 확인
-- ArUco marker ID와 `configs/field_map.yaml` 좌표 확인
-- Homography calibration 실행
-- 모델 파일 위치 확인
-- `python -m bda_pipeline.app.dry_run --mission-code TEST1234` 성공 확인
-- `--send` 없이 JSON 생성 먼저 확인
-- 최종 제출 흐름에서만 `--send` 사용
+- `configs/mission.yaml`: mission_code, 서버 URL, ADB 경로, dry-run/send, Gemini 설정
+- `configs/field_map.yaml`: ArUco ID, 경기장 크기, RW/TW/FA polygon
+- `configs/class_map.yaml`: 클래스 이름, 시설 상태 우선순위, crater size 기준
+- `configs/model_paths.yaml`: 모델 경로, imgsz, confidence
+- `configs/training.yaml`: 데이터셋 경로, epochs, batch, pretrained model
+- `configs/schemas/`: 대회 JSON schema가 바뀌면 여기부터 수정
 
 ## Troubleshooting
 
-- ADB 없음: `adb`가 PATH에 있는지 확인하고, 현장에서는 local source로도 실행 가능하게 준비합니다.
+- ADB 없음: `adb`가 PATH에 있는지 확인하고, local source로도 실행 가능하게 준비합니다.
 - 이미지 없음: synthetic dummy image로 dry-run은 계속 진행됩니다.
 - Homography 실패: cache가 있으면 cache를 쓰고, 없으면 image-size fallback으로 진행합니다.
 - 모델 없음: dummy detector가 샘플 결과를 생성합니다.

@@ -1,4 +1,4 @@
-"""Check that the MAICON competition environment can import required packages."""
+"""Check that the BDA competition environment can import required packages."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ REQUIRED_MODULES = [
 
 
 def main() -> int:
-    os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "maicon_ultralytics"))
+    os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
     print(f"python: {sys.version}")
     failed: list[str] = []
     for module_name, package_name in REQUIRED_MODULES:

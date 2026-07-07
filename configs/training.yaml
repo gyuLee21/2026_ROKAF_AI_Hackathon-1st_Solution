@@ -1,0 +1,35 @@
+training:
+  project_dir: "runs/training"
+  default_pretrained: "yolov8n.pt"
+  device: "auto"
+  seed: 42
+  exist_ok: true
+  workers: 4
+
+tasks:
+  crater:
+    data: "data/datasets/crater/data.yaml"
+    output_model: "models/crater/best.pt"
+    pretrained: "yolov8n.pt"
+    epochs: 50
+    imgsz: 960
+    batch: 8
+    patience: 20
+
+  facility:
+    data: "data/datasets/facility/data.yaml"
+    output_model: "models/facility/best.pt"
+    pretrained: "yolov8n.pt"
+    epochs: 50
+    imgsz: 640
+    batch: 8
+    patience: 20
+
+  uxo:
+    data: "data/datasets/uxo/data.yaml"
+    output_model: "models/uxo/best.pt"
+    pretrained: "yolov8n.pt"
+    epochs: 80
+    imgsz: 960
+    batch: 8
+    patience: 25

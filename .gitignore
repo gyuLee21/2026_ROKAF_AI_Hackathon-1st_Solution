@@ -21,6 +21,14 @@ data/failed/*
 !data/failed/.gitkeep
 data/archive/*
 !data/archive/.gitkeep
+data/datasets/*
+!data/datasets/.gitkeep
+!data/datasets/crater/
+!data/datasets/crater/.gitkeep
+!data/datasets/facility/
+!data/datasets/facility/.gitkeep
+!data/datasets/uxo/
+!data/datasets/uxo/.gitkeep
 models/*
 !models/.gitkeep
 !models/crater/
