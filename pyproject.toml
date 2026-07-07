@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maicon-pipeline"
+version = "0.1.0"
+description = "Drone-image BDA JSON pipeline for the AI competition"
+requires-python = ">=3.10"
+dependencies = [
+  "opencv-contrib-python",
+  "numpy",
+  "PyYAML",
+  "requests",
+  "jsonschema",
+  "pydantic",
+  "python-dotenv",
+  "ultralytics",
+  "torch",
+  "google-genai",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["maicon*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

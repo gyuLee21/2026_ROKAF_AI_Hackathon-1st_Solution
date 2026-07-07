@@ -1,0 +1,21 @@
+name: maicon-bda
+channels:
+  - conda-forge
+  - pytorch
+  - defaults
+dependencies:
+  - python=3.10
+  - pip
+  - numpy
+  - pyyaml
+  - requests
+  - jsonschema
+  - pydantic
+  - pytest
+  - python-dotenv
+  - pip:
+      - opencv-contrib-python
+      - ultralytics
+      - torch
+      - google-genai
+

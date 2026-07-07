@@ -1,2 +1,11 @@
-# Add Python dependencies here.
-
+opencv-contrib-python
+numpy
+PyYAML
+requests
+jsonschema
+pydantic
+python-dotenv
+ultralytics
+torch
+google-genai
+pytest

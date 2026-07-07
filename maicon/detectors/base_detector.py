@@ -1,0 +1,167 @@
+"""Base YOLO/dummy detector."""
+
+from __future__ import annotations
+
+import logging
+import os
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from maicon.core.models import Detection, HomographyResult
+from maicon.vision.zone_mapper import ZoneMapper
+
+
+class BaseDetector:
+    task_name = "base"
+
+    def __init__(
+        self,
+        model_path: Path,
+        imgsz: int,
+        conf: float,
+        class_names: dict[int, str] | None = None,
+        dummy_if_missing: bool = True,
+        logger: logging.Logger | None = None,
+    ):
+        self.model_path = model_path
+        self.imgsz = imgsz
+        self.conf = conf
+        self.class_names = class_names or {}
+        self.dummy_if_missing = dummy_if_missing
+        self.logger = logger or logging.getLogger("maicon")
+        self._model = None
+
+    def _load_model(self):
+        if self._model is not None:
+            return self._model
+        if not self.model_path.exists():
+            if self.dummy_if_missing:
+                self.logger.warning("%s model missing; using dummy detector", self.task_name)
+                return None
+            raise FileNotFoundError(self.model_path)
+        try:
+            os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "maicon_ultralytics"))
+            from ultralytics import YOLO
+
+            self._model = YOLO(str(self.model_path))
+            return self._model
+        except Exception as exc:
+            if self.dummy_if_missing:
+                self.logger.warning("YOLO unavailable for %s; using dummy detector: %s", self.task_name, exc)
+                return None
+            raise
+
+    def _world_to_detection(
+        self,
+        world: tuple[float, float],
+        image: np.ndarray,
+        image_name: str,
+        homography: HomographyResult,
+        zone_mapper: ZoneMapper,
+        label: str,
+        confidence: float = 0.5,
+        size: str | None = None,
+        status: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> Detection:
+        inv = np.array(homography.inverse_matrix, dtype=float)
+        vec = inv @ np.array([world[0], world[1], 1.0], dtype=float)
+        denom = vec[2] if abs(vec[2]) > 1e-12 else 1.0
+        cx, cy = float(vec[0] / denom), float(vec[1] / denom)
+        box = (cx - 20.0, cy - 20.0, cx + 20.0, cy + 20.0)
+        return Detection(
+            task=self.task_name,  # type: ignore[arg-type]
+            label=label,
+            confidence=confidence,
+            bbox_xyxy=box,
+            center_px=(cx, cy),
+            center_world=world,
+            zone=zone_mapper.point_to_zone(*world),
+            size=size,
+            status=status,
+            image_name=image_name,
+            metadata=metadata or {"mode": "dummy"},
+        )
+
+    def _dummy_predictions(
+        self,
+        image: np.ndarray,
+        image_name: str,
+        homography: HomographyResult,
+        zone_mapper: ZoneMapper,
+    ) -> list[Detection]:
+        return []
+
+    def _label_from_class(self, class_id: int) -> str:
+        return self.class_names.get(class_id, str(class_id))
+
+    def _map_yolo_detection(
+        self,
+        label: str,
+        confidence: float,
+        bbox: tuple[float, float, float, float],
+        image_name: str,
+        homography: HomographyResult,
+        zone_mapper: ZoneMapper,
+    ) -> Detection:
+        x1, y1, x2, y2 = bbox
+        cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+        matrix = np.array(homography.matrix, dtype=float)
+        vec = matrix @ np.array([cx, cy, 1.0], dtype=float)
+        denom = vec[2] if abs(vec[2]) > 1e-12 else 1.0
+        world = (float(vec[0] / denom), float(vec[1] / denom))
+        return Detection(
+            task=self.task_name,  # type: ignore[arg-type]
+            label=label,
+            confidence=float(confidence),
+            bbox_xyxy=bbox,
+            center_px=(float(cx), float(cy)),
+            center_world=world,
+            zone=zone_mapper.point_to_zone(*world),
+            size=None,
+            status=None,
+            image_name=image_name,
+            metadata={"mode": "yolo"},
+        )
+
+    def _postprocess(self, detections: list[Detection]) -> list[Detection]:
+        return detections
+
+    def predict(
+        self,
+        image: np.ndarray,
+        image_name: str,
+        homography: HomographyResult,
+        zone_mapper: ZoneMapper,
+    ) -> list[Detection]:
+        started = time.perf_counter()
+        model = self._load_model()
+        if model is None:
+            detections = self._dummy_predictions(image, image_name, homography, zone_mapper)
+        else:
+            raw = model.predict(image, imgsz=self.imgsz, conf=self.conf, verbose=False)
+            detections: list[Detection] = []
+            for result in raw:
+                boxes = getattr(result, "boxes", None)
+                if boxes is None:
+                    continue
+                for box in boxes:
+                    xyxy = tuple(float(v) for v in box.xyxy[0].tolist())
+                    confidence = float(box.conf[0])
+                    class_id = int(box.cls[0])
+                    det = self._map_yolo_detection(
+                        self._label_from_class(class_id),
+                        confidence,
+                        xyxy,  # type: ignore[arg-type]
+                        image_name,
+                        homography,
+                        zone_mapper,
+                    )
+                    detections.append(det)
+        elapsed = time.perf_counter() - started
+        self.logger.info("%s detections=%s time=%.3fs", self.task_name, len(detections), elapsed)
+        return self._postprocess(detections)

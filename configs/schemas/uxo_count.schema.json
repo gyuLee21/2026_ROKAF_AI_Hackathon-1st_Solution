@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "uxo_count",
+  "type": "object",
+  "required": ["mission_code", "uxo_count"],
+  "additionalProperties": false,
+  "properties": {
+    "mission_code": {"type": "string", "minLength": 1},
+    "uxo_count": {"type": "integer", "minimum": 0}
+  }
+}

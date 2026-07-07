@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "report",
+  "type": "object",
+  "required": ["mission_code", "report"],
+  "additionalProperties": false,
+  "properties": {
+    "mission_code": {"type": "string", "minLength": 1},
+    "report": {"type": "string"}
+  }
+}

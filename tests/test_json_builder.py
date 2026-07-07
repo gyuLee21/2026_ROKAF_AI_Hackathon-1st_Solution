@@ -1,0 +1,42 @@
+from pathlib import Path
+
+from maicon.core.config_loader import load_yaml
+from maicon.core.models import Detection, MissionResult
+from maicon.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
+from maicon.reporting.schema_validator import SchemaValidator
+from maicon.vision.zone_mapper import ZoneMapper
+
+
+def test_json_builder_writes_eight_files(tmp_path: Path):
+    field_map = load_yaml("configs/field_map.yaml")
+    class_map = load_yaml("configs/class_map.yaml")
+    mapper = ZoneMapper(field_map)
+    result = MissionResult(
+        mission_code="TEST1234",
+        craters=[
+            Detection(
+                task="crater",
+                label="crater",
+                confidence=0.9,
+                bbox_xyxy=(0, 0, 10, 10),
+                center_px=(5, 5),
+                center_world=(75, 200),
+                zone="RW-02",
+                size="medium",
+                status=None,
+                image_name="sample.jpg",
+            )
+        ],
+        runway_available_length=450,
+        report_text="테스트 보고",
+    )
+
+    builder = MissionJsonBuilder(mapper, class_map)
+    paths = builder.write_all(result, tmp_path)
+
+    assert [p.name for p in paths] == JSON_FILENAMES
+    validator = SchemaValidator(Path("configs/schemas"))
+    validator.validate_files(paths)
+    for path in paths:
+        assert '"mission_code"' in path.read_text(encoding="utf-8")
+

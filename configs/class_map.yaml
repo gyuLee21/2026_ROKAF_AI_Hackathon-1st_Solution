@@ -1,0 +1,28 @@
+crater:
+  classes:
+    0: "crater"
+    1: "crater_big"
+    2: "crater_medium"
+    3: "crater_small"
+  size_classes:
+    - "big"
+    - "medium"
+    - "small"
+  size_by_area:
+    small_max_area_cm2: 800
+    medium_max_area_cm2: 1800
+facility:
+  classes:
+    0: "normal"
+    1: "destroy"
+    2: "fire"
+  status_priority:
+    fire: 3
+    destroy: 2
+    normal: 1
+  default_missing_status: "normal"
+uxo:
+  classes:
+    0: "cluster"
+    1: "dumb"
+    2: "missile"

@@ -1,0 +1,38 @@
+mission:
+  mission_code: "TEST1234"
+server:
+  dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
+  timeout_sec: 10
+  retry_count: 3
+  retry_sleep_sec: 1
+  send_enabled: false
+paths:
+  local_inbox: "data/local_inbox"
+  ai_outbox: "data/ai_outbox"
+  sent: "data/sent"
+  failed: "data/failed"
+  archive: "data/archive"
+  runs: "runs"
+adb:
+  enabled: false
+  shell_path: "/sdcard/DCIM/DJI Album"
+  poll_sec: 3
+  ignore_existing_on_start: true
+pipeline:
+  source: "local"
+  dry_run: true
+  max_images: 3
+  process_latest_only: true
+  save_debug_images: true
+  dummy_if_model_missing: true
+homography:
+  mode: "aruco"
+  aruco_dictionary: "DICT_4X4_50"
+  min_markers: 4
+  cache_file: "data/archive/homography_cache.json"
+  allow_manual_fallback: true
+gemini:
+  enabled: true
+  model: "gemini-2.0-flash"
+  timeout_sec: 20
+  fallback_to_template: true

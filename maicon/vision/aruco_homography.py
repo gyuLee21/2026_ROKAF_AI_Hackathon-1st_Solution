@@ -1,0 +1,181 @@
+"""ArUco marker based homography estimation."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from maicon.core.models import ArucoMarker, HomographyResult
+from maicon.core.time_utils import iso_timestamp
+from maicon.vision.homography_store import load_homography
+
+
+ARUCO_DICTS = {
+    "DICT_4X4_50": "DICT_4X4_50",
+    "DICT_4X4_100": "DICT_4X4_100",
+    "DICT_5X5_50": "DICT_5X5_50",
+}
+
+
+def _identity_result(
+    image_shape: tuple[int, int] | None,
+    field_width_cm: float,
+    field_height_cm: float,
+    warning: str,
+) -> HomographyResult:
+    h, w = image_shape or (400, 500)
+    matrix = [
+        [field_width_cm / max(float(w), 1.0), 0.0, 0.0],
+        [0.0, field_height_cm / max(float(h), 1.0), 0.0],
+        [0.0, 0.0, 1.0],
+    ]
+    inverse = [
+        [max(float(w), 1.0) / field_width_cm, 0.0, 0.0],
+        [0.0, max(float(h), 1.0) / field_height_cm, 0.0],
+        [0.0, 0.0, 1.0],
+    ]
+    return HomographyResult(
+        matrix=matrix,
+        inverse_matrix=inverse,
+        used_marker_ids=[],
+        reprojection_error=None,
+        source_image_shape=image_shape,
+        timestamp=iso_timestamp(),
+        warnings=[warning],
+    )
+
+
+class ArucoHomographyEstimator:
+    def __init__(
+        self,
+        field_map: dict[str, Any],
+        dictionary_name: str = "DICT_4X4_50",
+        min_markers: int = 4,
+        cache_file: Path | None = None,
+        allow_manual_fallback: bool = True,
+        logger: logging.Logger | None = None,
+    ):
+        self.field_map = field_map
+        self.dictionary_name = dictionary_name
+        self.min_markers = min_markers
+        self.cache_file = cache_file
+        self.allow_manual_fallback = allow_manual_fallback
+        self.logger = logger or logging.getLogger("maicon")
+        field = field_map.get("field", {})
+        self.field_width_cm = float(field.get("width_cm", 500))
+        self.field_height_cm = float(field.get("height_cm", 400))
+        self.result: HomographyResult | None = None
+
+    def detect_markers(self, image: np.ndarray) -> list[ArucoMarker]:
+        try:
+            import cv2
+        except Exception:
+            self.logger.warning("OpenCV is not available; ArUco detection skipped.")
+            return []
+
+        aruco = getattr(cv2, "aruco", None)
+        if aruco is None:
+            self.logger.warning("cv2.aruco is not available; ArUco detection skipped.")
+            return []
+
+        dict_attr = getattr(aruco, ARUCO_DICTS.get(self.dictionary_name, "DICT_4X4_50"))
+        dictionary = aruco.getPredefinedDictionary(dict_attr)
+        if hasattr(aruco, "ArucoDetector"):
+            detector = aruco.ArucoDetector(dictionary, aruco.DetectorParameters())
+            corners, ids, _ = detector.detectMarkers(image)
+        else:
+            corners, ids, _ = aruco.detectMarkers(image, dictionary)
+        if ids is None:
+            return []
+
+        markers: list[ArucoMarker] = []
+        for marker_corners, marker_id in zip(corners, ids.flatten()):
+            pts = [(float(x), float(y)) for x, y in marker_corners.reshape(-1, 2)]
+            cx = sum(p[0] for p in pts) / len(pts)
+            cy = sum(p[1] for p in pts) / len(pts)
+            markers.append(ArucoMarker(int(marker_id), pts, (cx, cy)))
+        return markers
+
+    def estimate(self, image: np.ndarray) -> HomographyResult:
+        markers = self.detect_markers(image)
+        world_points = {
+            int(k): (float(v[0]), float(v[1]))
+            for k, v in self.field_map.get("aruco_world_points", {}).items()
+        }
+        pairs = [(m, world_points[m.marker_id]) for m in markers if m.marker_id in world_points]
+
+        if len(pairs) >= self.min_markers:
+            try:
+                import cv2
+
+                src = np.array([m.center_px for m, _ in pairs], dtype=np.float32)
+                dst = np.array([pt for _, pt in pairs], dtype=np.float32)
+                matrix, _ = cv2.findHomography(src, dst, method=0)
+                inverse = np.linalg.inv(matrix)
+                projected = cv2.perspectiveTransform(src.reshape(-1, 1, 2), matrix).reshape(-1, 2)
+                error = float(np.mean(np.linalg.norm(projected - dst, axis=1)))
+                self.result = HomographyResult(
+                    matrix=matrix.astype(float).tolist(),
+                    inverse_matrix=inverse.astype(float).tolist(),
+                    used_marker_ids=[m.marker_id for m, _ in pairs],
+                    reprojection_error=error,
+                    source_image_shape=tuple(image.shape[:2]),
+                    timestamp=iso_timestamp(),
+                    warnings=[],
+                )
+                return self.result
+            except Exception as exc:
+                self.logger.warning("homography calculation failed: %s", exc)
+
+        if self.cache_file is not None:
+            cached = load_homography(self.cache_file)
+            if cached is not None:
+                cached.warnings.append("using cached homography")
+                self.result = cached
+                return cached
+
+        warning = "using image-size fallback homography; calibrate on-site"
+        self.result = _identity_result(
+            tuple(image.shape[:2]) if image is not None else None,
+            self.field_width_cm,
+            self.field_height_cm,
+            warning,
+        )
+        return self.result
+
+    def _transform(self, point: tuple[float, float], matrix: list[list[float]]) -> tuple[float, float]:
+        vec = np.array([point[0], point[1], 1.0], dtype=float)
+        out = np.array(matrix, dtype=float) @ vec
+        denom = out[2] if abs(out[2]) > 1e-12 else 1.0
+        return float(out[0] / denom), float(out[1] / denom)
+
+    def image_to_world(self, point_px: tuple[float, float]) -> tuple[float, float]:
+        if self.result is None:
+            raise RuntimeError("homography has not been estimated")
+        return self._transform(point_px, self.result.matrix)
+
+    def world_to_image(self, point_world: tuple[float, float]) -> tuple[float, float]:
+        if self.result is None:
+            raise RuntimeError("homography has not been estimated")
+        return self._transform(point_world, self.result.inverse_matrix)
+
+    def warp_topview(
+        self,
+        image: np.ndarray,
+        width_cm: int,
+        height_cm: int,
+        scale: int = 4,
+    ) -> np.ndarray:
+        try:
+            import cv2
+        except Exception:
+            return image
+        if self.result is None:
+            return image
+        size = (int(width_cm * scale), int(height_cm * scale))
+        matrix = np.array(self.result.matrix, dtype=float)
+        return cv2.warpPerspective(image, matrix, size)
+
