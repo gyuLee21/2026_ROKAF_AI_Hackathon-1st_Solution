@@ -1,6 +1,6 @@
-# AI Competition Project
+# teamaf
 
-AI competition project workspace.
+AI competition finals project workspace.
 
 This repository is organized to keep competition documents, data, models, source code, outputs, tests, and utility scripts separated. The current code is a pre-competition scaffold, so modules are intentionally split by responsibility to make on-site changes easier.
 
