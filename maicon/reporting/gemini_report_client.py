@@ -11,10 +11,39 @@ import os
 from typing import Any
 
 
+DEFAULT_SYSTEM_PROMPT = (
+    "You are a Korean military BDA reporting assistant. Use only the structured "
+    "mission summary provided by the pipeline. Do not infer facts that are not "
+    "present. If information is missing, write that confirmation is required. "
+    "Return JSON only and match the provided schema."
+)
+
+
+def _sanitize_response_schema(schema: Any) -> Any:
+    """Remove JSON Schema keys that Gemini response_schema does not accept."""
+    unsupported_keys = {"$schema", "additionalProperties"}
+    if isinstance(schema, dict):
+        return {
+            key: _sanitize_response_schema(value)
+            for key, value in schema.items()
+            if key not in unsupported_keys
+        }
+    if isinstance(schema, list):
+        return [_sanitize_response_schema(value) for value in schema]
+    return schema
+
+
 class GeminiReportClient:
-    def __init__(self, model: str, timeout_sec: int = 20, logger: logging.Logger | None = None):
+    def __init__(
+        self,
+        model: str,
+        timeout_sec: int = 20,
+        system_prompt: str | None = None,
+        logger: logging.Logger | None = None,
+    ):
         self.model = model
         self.timeout_sec = timeout_sec
+        self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
         self.logger = logger or logging.getLogger("maicon")
 
     def generate_report(self, summary: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
@@ -29,18 +58,21 @@ class GeminiReportClient:
 
         client = genai.Client(api_key=api_key)
         prompt = (
-            "다음 구조화된 정찰/피해평가 결과만 근거로 한국어 군사 BDA 상황보고서를 작성하라. "
-            "추측하지 말고, 누락 정보는 확인 필요로 표현하라. "
-            "반드시 JSON 객체만 출력하라. JSON 스키마: "
+            "Write a concise Korean BDA situation report using only the structured "
+            "mission summary below. Do not infer missing facts. If information is "
+            "missing, say confirmation is required. Return only one JSON object "
+            "that matches this schema: "
             f"{json.dumps(schema, ensure_ascii=False)} "
-            "입력 요약: "
+            "Mission summary: "
             f"{json.dumps(summary, ensure_ascii=False)}"
         )
 
+        gemini_schema = _sanitize_response_schema(schema)
         config = types.GenerateContentConfig(
             temperature=0.2,
+            system_instruction=self.system_prompt,
             response_mime_type="application/json",
-            response_schema=schema,
+            response_schema=gemini_schema,
         )
         response = client.models.generate_content(
             model=self.model,
@@ -51,4 +83,3 @@ class GeminiReportClient:
         if not text:
             raise RuntimeError("Gemini response did not contain text")
         return json.loads(text)
-

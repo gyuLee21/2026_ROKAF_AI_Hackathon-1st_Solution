@@ -61,6 +61,8 @@ GEMINI_API_KEY=your_key_here
 
 Gemini SDK 패키지는 `google-genai`를 사용합니다.
 
+Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 수정합니다.
+
 ## Dry Run
 
 모델, ADB, Gemini key 없이 전체 파이프라인을 검증합니다.

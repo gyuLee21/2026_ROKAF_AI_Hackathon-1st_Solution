@@ -33,6 +33,11 @@ homography:
   allow_manual_fallback: true
 gemini:
   enabled: true
-  model: "gemini-2.0-flash"
+  model: "gemini-2.5-flash"
   timeout_sec: 20
   fallback_to_template: true
+  system_prompt: >
+    You are a Korean military BDA reporting assistant. Use only the structured
+    mission summary provided by the pipeline. Do not infer facts that are not
+    present. If information is missing, write that confirmation is required.
+    Return JSON only and match the provided schema.

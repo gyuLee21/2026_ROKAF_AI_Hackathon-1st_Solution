@@ -148,8 +148,9 @@ def _generate_report(
             },
         }
         payload = GeminiReportClient(
-            model=gemini_cfg.get("model", "gemini-2.0-flash"),
+            model=gemini_cfg.get("model", "gemini-2.5-flash"),
             timeout_sec=int(gemini_cfg.get("timeout_sec", 20)),
+            system_prompt=gemini_cfg.get("system_prompt"),
             logger=logger,
         ).generate_report(summary, schema)
         report = payload.get("report")
@@ -344,4 +345,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
