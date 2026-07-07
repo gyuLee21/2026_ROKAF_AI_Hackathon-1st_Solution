@@ -284,7 +284,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     analysis_t = time.perf_counter()
     result = ResultAggregator().build_result(mission_code, all_craters, all_facilities, all_uxos, warnings)
-    result.runway_available_length = RunwayAnalyzer(zone_mapper).available_length_cm(result.craters)
+    result.runway_available_length_m = RunwayAnalyzer(zone_mapper).available_length_m(result.craters)
     timings["analysis_time"] = time.perf_counter() - analysis_t
     _state(logger, "ANALYSIS_DONE")
 

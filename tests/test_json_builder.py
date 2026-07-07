@@ -27,7 +27,7 @@ def test_json_builder_writes_eight_files(tmp_path: Path):
                 image_name="sample.jpg",
             )
         ],
-        runway_available_length=450,
+        runway_available_length_m=1800,
         report_text="테스트 보고",
     )
 
@@ -39,4 +39,3 @@ def test_json_builder_writes_eight_files(tmp_path: Path):
     validator.validate_files(paths)
     for path in paths:
         assert '"mission_code"' in path.read_text(encoding="utf-8")
-

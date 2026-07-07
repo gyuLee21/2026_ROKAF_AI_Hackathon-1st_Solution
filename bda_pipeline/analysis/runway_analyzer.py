@@ -10,7 +10,8 @@ class RunwayAnalyzer:
     def __init__(self, zone_mapper: ZoneMapper):
         self.zone_mapper = zone_mapper
 
-    def available_length_cm(self, craters: list[Detection]) -> int:
+    def available_length_m(self, craters: list[Detection]) -> int:
+        """Return the longest continuous usable runway length in real meters."""
         runway_zones = sorted([z for z in self.zone_mapper.all_zones() if z.startswith("RW-")])
         damaged = {det.zone for det in craters if det.zone and det.zone.startswith("RW-")}
         best_run = 0
@@ -23,8 +24,7 @@ class RunwayAnalyzer:
                 best_run = max(best_run, current)
         if not runway_zones:
             return 0
-        first_center = self.zone_mapper.zone_center(runway_zones[0])
-        second_center = self.zone_mapper.zone_center(runway_zones[1]) if len(runway_zones) > 1 else first_center
-        segment_cm = abs(second_center[0] - first_center[0]) if len(runway_zones) > 1 else 50.0
-        return int(round(best_run * segment_cm))
-
+        field_cfg = self.zone_mapper.field_map.get("field", {})
+        real_width_m = float(field_cfg.get("real_width_m", 3000))
+        segment_m = real_width_m / len(runway_zones)
+        return int(round(best_run * segment_m))

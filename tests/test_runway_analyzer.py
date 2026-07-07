@@ -1,0 +1,41 @@
+from bda_pipeline.analysis.crater_analyzer import CraterAnalyzer
+from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
+from bda_pipeline.core.config_loader import load_yaml
+from bda_pipeline.core.models import Detection
+from bda_pipeline.vision.zone_mapper import ZoneMapper
+
+
+def _crater(zone: str, confidence: float = 0.9, size: str = "medium") -> Detection:
+    return Detection(
+        task="crater",
+        label="crater",
+        confidence=confidence,
+        bbox_xyxy=(0, 0, 10, 10),
+        center_px=(5, 5),
+        center_world=None,
+        zone=zone,
+        size=size,
+        status=None,
+        image_name="sample.jpg",
+    )
+
+
+def test_runway_available_length_m_uses_real_meters():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    analyzer = RunwayAnalyzer(mapper)
+
+    assert analyzer.available_length_m([_crater("RW-04")]) == 1800
+    assert analyzer.available_length_m([_crater("RW-03"), _crater("RW-07")]) == 900
+
+
+def test_crater_dedupe_keeps_one_detection_per_zone():
+    detections = [
+        _crater("RW-02", confidence=0.40, size="small"),
+        _crater("RW-02", confidence=0.95, size="big"),
+    ]
+
+    deduped = CraterAnalyzer().dedupe(detections)
+
+    assert len(deduped) == 1
+    assert deduped[0].size == "big"
+    assert CraterAnalyzer().runway_count(detections) == 1

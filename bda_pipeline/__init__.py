@@ -1,4 +1,3 @@
-"""MAICON BDA competition pipeline."""
+"""Airbase BDA competition pipeline."""
 
 __version__ = "0.1.0"
-

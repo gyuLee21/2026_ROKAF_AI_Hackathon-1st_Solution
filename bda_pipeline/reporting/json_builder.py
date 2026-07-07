@@ -56,7 +56,7 @@ class MissionJsonBuilder:
     def build_runway_status(self, result: MissionResult) -> dict:
         return {
             "mission_code": result.mission_code,
-            "runway_status": int(result.runway_available_length or 0),
+            "runway_status": int(result.runway_available_length_m or 0),
         }
 
     def build_facility_status(self, result: MissionResult) -> dict:
@@ -106,4 +106,3 @@ class MissionJsonBuilder:
     def write_all(self, result: MissionResult, out_dir: Path) -> list[Path]:
         payloads = self.build_all(result)
         return [atomic_write_json(out_dir / name, payloads[name]) for name in JSON_FILENAMES]
-

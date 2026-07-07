@@ -54,11 +54,10 @@ class MissionResult:
     craters: list[Detection] = field(default_factory=list)
     facilities: list[Detection] = field(default_factory=list)
     uxos: list[Detection] = field(default_factory=list)
-    runway_available_length: int | float | None = None
+    runway_available_length_m: int | float | None = None
     report_text: str | None = None
     timings: dict[str, float] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-

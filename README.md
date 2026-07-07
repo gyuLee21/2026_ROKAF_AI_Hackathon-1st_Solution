@@ -78,7 +78,7 @@ python scripts/check_environment.py
 이미 만들어둔 기존 환경을 계속 쓴다면:
 
 ```bash
-conda activate maicon-bda
+conda activate airbase-bda
 python -m pip install -r requirements.txt
 python scripts/check_environment.py
 ```
