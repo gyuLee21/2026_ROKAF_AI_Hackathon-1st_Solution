@@ -159,6 +159,8 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 기존 `run_mission` 기본 흐름은 여러 이미지를 한 번에 모아 8개 JSON을 생성하는 batch 모드입니다. 실제 대회 중 새 사진이 계속 들어오는 상황은 `--event-mode`로 처리합니다.
 
+자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조는 `docs/pipeline-design.md`에 계속 추적합니다.
+
 ```bash
 python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --dry-run --max-images 20
 python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --watch --dry-run
