@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -37,3 +38,19 @@ def save_image(path: Path, image: np.ndarray) -> bool:
     except Exception:
         return False
 
+
+def undistort_if_configured(image: np.ndarray, config: dict[str, Any]) -> np.ndarray:
+    if not config.get("undistort_enabled", False):
+        return image
+    camera_matrix = config.get("camera_matrix")
+    distortion_coeffs = config.get("distortion_coeffs")
+    if camera_matrix is None or distortion_coeffs is None:
+        return image
+    try:
+        import cv2
+
+        k = np.array(camera_matrix, dtype=float)
+        d = np.array(distortion_coeffs, dtype=float)
+        return cv2.undistort(image, k, d)
+    except Exception:
+        return image

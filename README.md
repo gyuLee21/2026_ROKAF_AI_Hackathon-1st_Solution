@@ -155,6 +155,46 @@ DJI/스마트폰 앨범에서 이미지를 pull하는 흐름입니다. `configs/
 python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dry-run
 ```
 
+## Event Mode: Overview / Low-Alt 자동 라우팅
+
+기존 `run_mission` 기본 흐름은 여러 이미지를 한 번에 모아 8개 JSON을 생성하는 batch 모드입니다. 실제 대회 중 새 사진이 계속 들어오는 상황은 `--event-mode`로 처리합니다.
+
+```bash
+python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --dry-run --max-images 20
+python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --watch --dry-run
+python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --event-mode --watch --send
+```
+
+event mode의 판단 기준은 단순하게 유지합니다.
+
+```text
+새 이미지 수신
+-> ArUco 예상 ID 4개 검출
+   -> overview pipeline
+      -> H_overview_to_map 계산
+      -> BEV map 생성
+      -> RW/TW 중심 candidate crop 3~4개 생성
+      -> crater/facility 분석
+      -> state 변경 시 관련 JSON만 전송
+-> ArUco 4개 미검출
+   -> low-alt pipeline
+      -> 현재 BEV map이 없으면 pending 저장
+      -> SIFT + USAC_MAGSAC으로 H_low_to_map 계산
+      -> UXO YOLO/SAHI는 저고도 원본 또는 undistort 이미지에서 실행
+      -> bbox 중심만 H_low_to_map으로 map 좌표 변환
+      -> RW/TW polygon 내부 UXO만 state 반영
+      -> state 변경 시 uxo_detect.json / uxo_count.json 전송
+```
+
+중요한 구분:
+
+- overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
+- low-alt 이미지는 UXO YOLO 전에 BEV로 펴지 않습니다. 작은 UXO가 보간으로 흐려질 수 있기 때문입니다.
+- low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
+- lens undistort는 `configs/mission.yaml`의 `event_pipeline.preprocessing`에서 켤 수 있습니다. 단, 학습 이미지와 추론 이미지가 같은 전처리 방식을 써야 합니다.
+- SAHI-style sliced inference 설정은 `event_pipeline.sahi_uxo`에서 조절합니다.
+- SIFT/MAGSAC threshold, candidate crop margin, UXO cluster 병합 거리는 모두 `event_pipeline` 설정에서 조절합니다.
+
 ## Homography Calibration
 
 대회장에서 기준 이미지를 촬영한 뒤 ArUco marker로 Homography를 저장합니다.

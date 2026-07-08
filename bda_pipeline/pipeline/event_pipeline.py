@@ -1,0 +1,376 @@
+"""Event-driven overview/low-altitude mission pipeline."""
+
+from __future__ import annotations
+
+import logging
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from bda_pipeline.core.event_models import GeoMatchResult, RawDetection, UxoObservation
+from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
+from bda_pipeline.core.time_utils import timestamp_for_path
+from bda_pipeline.detectors.crater_detector import CraterDetector
+from bda_pipeline.detectors.facility_detector import FacilityDetector
+from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
+from bda_pipeline.io.dashboard_client import DashboardClient
+from bda_pipeline.io.drone_receiver import ADBDroneReceiver
+from bda_pipeline.io.file_archive import RunArchive
+from bda_pipeline.io.json_store import atomic_write_json
+from bda_pipeline.io.local_image_source import LocalImageSource
+from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
+from bda_pipeline.reporting.json_builder import MissionJsonBuilder
+from bda_pipeline.reporting.schema_validator import SchemaValidator
+from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
+from bda_pipeline.vision.candidate_crops import CandidateCropBuilder
+from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
+from bda_pipeline.vision.low_alt_registration import LowAltRegistrar
+from bda_pipeline.vision.map_geometry import transform_point
+from bda_pipeline.vision.overview_map import OverviewMapBuilder, homography_result_from_overview
+from bda_pipeline.vision.preprocess import load_image, undistort_if_configured
+from bda_pipeline.vision.zone_mapper import ZoneMapper
+
+
+class EventMissionPipeline:
+    def __init__(
+        self,
+        config: dict[str, Any],
+        archive: RunArchive,
+        logger: logging.Logger,
+        dry_run: bool,
+        skip_validation: bool,
+    ):
+        self.config = config
+        self.archive = archive
+        self.logger = logger
+        self.dry_run = dry_run
+        self.skip_validation = skip_validation
+        self.mission_code = str(config["mission"]["mission_code"])
+        self.event_cfg = config.get("event_pipeline", {})
+        self.zone_mapper = ZoneMapper(config["field_map"])
+        self.json_builder = MissionJsonBuilder(self.zone_mapper, config.get("class_map", {}))
+        self.validator = SchemaValidator(Path("configs/schemas"))
+        server_cfg = config["server"]
+        self.dashboard = DashboardClient(
+            url=server_cfg["dashboard_json_url"],
+            timeout_sec=int(server_cfg.get("timeout_sec", 10)),
+            retry_count=int(server_cfg.get("retry_count", 3)),
+            retry_sleep_sec=float(server_cfg.get("retry_sleep_sec", 1)),
+            dry_run=dry_run,
+            sent_dir=Path(config["paths"]["sent"]),
+            failed_dir=Path(config["paths"]["failed"]),
+            logger=logger,
+        )
+        self.state = MissionState(
+            mission_code=self.mission_code,
+            zone_mapper=self.zone_mapper,
+            class_map=config.get("class_map", {}),
+            uxo_merge_distance_cm=float(self.event_cfg.get("state", {}).get("uxo_merge_distance_cm", 30.0)),
+        )
+        self.changed_sender = ChangedJsonSender(
+            state=self.state,
+            builder=self.json_builder,
+            validator=self.validator,
+            dashboard=self.dashboard,
+            outbox=Path(config["paths"]["ai_outbox"]),
+            archive=archive,
+            skip_validation=skip_validation,
+            send_report_on_change=bool(self.event_cfg.get("state", {}).get("send_report_on_change", False)),
+            logger=logger,
+        )
+        self.aruco_estimator = ArucoHomographyEstimator(
+            field_map=config["field_map"],
+            dictionary_name=config.get("homography", {}).get("aruco_dictionary", "DICT_4X4_50"),
+            min_markers=int(config.get("homography", {}).get("min_markers", 4)),
+            cache_file=Path(config.get("homography", {}).get("cache_file", "data/archive/homography_cache.json")),
+            logger=logger,
+        )
+        overview_cfg = self.event_cfg.get("overview", {})
+        self.overview_builder = OverviewMapBuilder(
+            field_map=config["field_map"],
+            scale_px_per_cm=float(self.event_cfg.get("map_scale_px_per_cm", 10)),
+            expected_aruco_ids=list(overview_cfg.get("expected_aruco_ids", [1, 2, 3, 4])),
+            min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
+            logger=logger,
+        )
+        crop_cfg = self.event_cfg.get("candidate_crops", {})
+        self.crop_builder = CandidateCropBuilder(
+            zone_mapper=self.zone_mapper,
+            scale_px_per_cm=float(self.event_cfg.get("map_scale_px_per_cm", 10)),
+            margin_px=int(crop_cfg.get("margin_px", 250)),
+            max_crops=int(crop_cfg.get("max_crops", 4)),
+            logger=logger,
+        )
+        self.registrar = LowAltRegistrar(self.event_cfg.get("registration", {}), logger=logger)
+        self.crop_cache = []
+        self.crater_detector, self.facility_detector = self._make_overview_detectors()
+        self.uxo_detector = self._make_sahi_uxo_detector()
+        self.timings: dict[str, float] = {}
+        self.processed_count = 0
+
+    def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
+        started = time.perf_counter()
+        self.changed_sender.send_start_once()
+        if watch:
+            self._watch(source, max_images, latest_only, poll_sec)
+        else:
+            for path in self._collect_once(source, max_images, latest_only):
+                self.process_image(path)
+        self.timings["total_time"] = time.perf_counter() - started
+        self.archive.save_json("mission_result.json", self.state.to_mission_result().to_dict())
+        self.archive.save_json("timings.json", self.timings)
+        if self.state.map_state is not None:
+            self.archive.save_json("map_state.json", self.state.map_state.to_dict())
+        self.logger.info("event pipeline done processed=%s archive=%s", self.processed_count, self.archive.root)
+        return 0
+
+    def process_image(self, image_path: Path) -> None:
+        image_id = self._make_image_id(image_path)
+        self.processed_count += 1
+        image = load_image(image_path)
+        self.archive.copy_input(image_path)
+        image = undistort_if_configured(image, self.event_cfg.get("preprocessing", {}))
+        markers = self.aruco_estimator.detect_markers(image)
+        self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
+        if self.overview_builder.is_overview(markers):
+            self._process_overview(image_id, image_path, image, markers)
+        else:
+            self._process_low_alt(image_id, image_path, image)
+
+    def _process_overview(self, image_id: str, image_path: Path, image, markers) -> None:
+        started = time.perf_counter()
+        map_version = self.state.map_version + 1
+        overview, bev = self.overview_builder.build(
+            image_id=image_id,
+            image=image,
+            markers=markers,
+            out_dir=self.archive.warped_dir,
+            map_version=map_version,
+        )
+        if overview is None or bev is None:
+            self.logger.warning("overview failed image_id=%s", image_id)
+            return
+        crops = self.crop_builder.build(bev, self.archive.debug_dir / "crops")
+        self.crop_cache = self.crop_builder.build_cache(
+            bev,
+            crops,
+            sift_nfeatures=int(self.event_cfg.get("registration", {}).get("sift_nfeatures", 4000)),
+        )
+        self.state.update_map(overview, crops)
+        homography = homography_result_from_overview(overview, tuple(image.shape[:2]))
+        draw_homography_debug(image, homography, self.archive.debug_dir / f"{image_id}_overview_homography.jpg")
+
+        crater_results = self.crater_detector.predict(image, image_path.name, homography, self.zone_mapper)
+        facility_results = self.facility_detector.predict(image, image_path.name, homography, self.zone_mapper)
+        draw_detections(image, crater_results + facility_results, self.archive.debug_dir / f"{image_id}_overview_detections.jpg")
+        changed = self.state.update_overview_detections(crater_results, facility_results)
+        if not facility_results:
+            changed |= FACILITY_CHANGED_JSONS
+        self.changed_sender.send_changed(changed)
+        self._save_overview_debug(image_id, overview, crops)
+        self.timings["last_overview_time"] = time.perf_counter() - started
+        self.logger.info(
+            "overview updated image_id=%s map_version=%s crops=%s sharpness=%s reprojection_error=%s",
+            image_id,
+            overview.map_version,
+            len(crops),
+            overview.sharpness,
+            overview.reprojection_error,
+        )
+        if self.event_cfg.get("low_alt", {}).get("pending_reprocess_on_map_update", True):
+            for pending in self.state.pop_pending_low_alt():
+                self.logger.info("reprocess pending low-alt image=%s", pending)
+                self.process_image(pending)
+
+    def _process_low_alt(self, image_id: str, image_path: Path, image) -> None:
+        started = time.perf_counter()
+        if not self.state.has_valid_map() or self.state.map_state is None:
+            self.state.add_pending_low_alt(image_path)
+            self.logger.warning("low-alt pending image_id=%s reason=no_valid_overview_map", image_id)
+            return
+
+        run_parallel = bool(self.event_cfg.get("low_alt", {}).get("run_geo_and_yolo_parallel", True))
+        if run_parallel:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                geo_future = executor.submit(self.registrar.estimate, image_id, image, self.crop_cache, self.state.map_state)
+                uxo_future = executor.submit(self.uxo_detector.predict_raw, image, image_path.name)
+                geo = geo_future.result()
+                raw_uxos = uxo_future.result()
+        else:
+            geo = self.registrar.estimate(image_id, image, self.crop_cache, self.state.map_state)
+            raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
+
+        accepted, rejected = self._map_and_filter_uxos(image_id, raw_uxos, geo)
+        if geo.ok:
+            changed = self.state.update_uxos(accepted)
+            self.changed_sender.send_changed(changed)
+        self._save_low_alt_debug(image_id, geo, raw_uxos, accepted, rejected)
+        self.timings["last_low_alt_time"] = time.perf_counter() - started
+        self.logger.info(
+            "low-alt processed image_id=%s geo_ok=%s best_crop=%s accepted_uxo=%s rejected_uxo=%s",
+            image_id,
+            geo.ok,
+            geo.best_crop_id,
+            len(accepted),
+            rejected,
+        )
+
+    def _map_and_filter_uxos(
+        self,
+        image_id: str,
+        raw_uxos: list[RawDetection],
+        geo: GeoMatchResult,
+    ) -> tuple[list[UxoObservation], int]:
+        if not geo.ok or geo.h_low_to_world_cm is None or self.state.map_state is None:
+            return [], len(raw_uxos)
+        accepted: list[UxoObservation] = []
+        rejected = 0
+        for det in raw_uxos:
+            x1, y1, x2, y2 = det.bbox_xyxy
+            cx = (x1 + x2) / 2.0
+            cy = (y1 + y2) / 2.0
+            world = transform_point(geo.h_low_to_world_cm, (cx, cy))
+            zone = self.zone_mapper.point_to_zone(*world)
+            if zone is None or not zone.startswith(("RW-", "TW-")):
+                rejected += 1
+                continue
+            accepted.append(
+                UxoObservation(
+                    uxo_type=det.label,
+                    confidence=det.confidence,
+                    bbox_xyxy=det.bbox_xyxy,
+                    center_low_xy=(float(cx), float(cy)),
+                    center_world_cm=world,
+                    zone=zone,
+                    source_image=image_id,
+                    map_version=self.state.map_version,
+                    best_crop_id=geo.best_crop_id,
+                    inlier_count=geo.inlier_count,
+                    inlier_ratio=geo.inlier_ratio,
+                    reprojection_error=geo.reprojection_error,
+                )
+            )
+        return accepted, rejected
+
+    def _collect_once(self, source: str, max_images: int, latest_only: bool) -> list[Path]:
+        local_inbox = Path(self.config["paths"]["local_inbox"])
+        if source == "adb":
+            receiver = ADBDroneReceiver(
+                shell_path=self.config.get("adb", {}).get("shell_path", "/sdcard/DCIM/DJI Album"),
+                local_inbox=local_inbox,
+                poll_sec=float(self.config.get("adb", {}).get("poll_sec", 3)),
+                ignore_existing_on_start=bool(self.config.get("adb", {}).get("ignore_existing_on_start", True)),
+            )
+            images = receiver.poll_new_images()
+            if not images:
+                try:
+                    images = [receiver.wait_for_new_image(timeout_sec=15)]
+                except Exception as exc:
+                    self.logger.warning("ADB image wait failed: %s", exc)
+                    images = []
+        else:
+            source_obj = LocalImageSource(local_inbox)
+            if latest_only:
+                latest = source_obj.get_latest_image()
+                images = [latest] if latest else []
+            else:
+                images = source_obj.get_unprocessed_images()
+        return [path for path in images[:max_images] if path is not None]
+
+    def _watch(self, source: str, max_images: int, latest_only: bool, poll_sec: float) -> None:
+        processed = 0
+        local_source = LocalImageSource(Path(self.config["paths"]["local_inbox"])) if source == "local" else None
+        receiver = None
+        if source == "adb":
+            receiver = ADBDroneReceiver(
+                shell_path=self.config.get("adb", {}).get("shell_path", "/sdcard/DCIM/DJI Album"),
+                local_inbox=Path(self.config["paths"]["local_inbox"]),
+                poll_sec=float(self.config.get("adb", {}).get("poll_sec", 3)),
+                ignore_existing_on_start=bool(self.config.get("adb", {}).get("ignore_existing_on_start", True)),
+            )
+        while max_images <= 0 or processed < max_images:
+            if source == "adb" and receiver is not None:
+                images = receiver.poll_new_images()
+            elif local_source is not None:
+                images = local_source.get_unprocessed_images()
+                if latest_only and images:
+                    images = [images[-1]]
+            else:
+                images = []
+            for path in images:
+                self.process_image(path)
+                processed += 1
+                if max_images > 0 and processed >= max_images:
+                    return
+            time.sleep(poll_sec)
+
+    def _save_overview_debug(self, image_id: str, overview, crops) -> None:
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_overview.json",
+            {
+                "image_id": image_id,
+                "overview": overview.to_dict(),
+                "candidate_crops": [crop.to_dict() for crop in crops],
+            },
+        )
+
+    def _save_low_alt_debug(
+        self,
+        image_id: str,
+        geo: GeoMatchResult,
+        raw_uxos: list[RawDetection],
+        accepted: list[UxoObservation],
+        rejected: int,
+    ) -> None:
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_low_alt.json",
+            {
+                "image_id": image_id,
+                "geo": geo.to_dict(),
+                "raw_uxo_count": len(raw_uxos),
+                "accepted_uxo_count": len(accepted),
+                "rejected_uxo_count": rejected,
+                "accepted_uxos": [obs.to_dict() for obs in accepted],
+            },
+        )
+
+    def _make_image_id(self, path: Path) -> str:
+        safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)
+        return f"{timestamp_for_path()}_{self.processed_count + 1:04d}_{safe_stem}"
+
+    def _make_overview_detectors(self):
+        class_map = self.config.get("class_map", {})
+        model_paths = self.config.get("model_paths", {}).get("models", {})
+        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True))
+        crater_cfg = model_paths.get("crater", {})
+        facility_cfg = model_paths.get("facility", {})
+        return (
+            CraterDetector(
+                Path(crater_cfg.get("path", "models/crater/best.pt")),
+                int(crater_cfg.get("imgsz", 960)),
+                float(crater_cfg.get("conf", 0.25)),
+                class_map,
+                dummy_if_missing=dummy,
+                logger=self.logger,
+            ),
+            FacilityDetector(
+                Path(facility_cfg.get("path", "models/facility/best.pt")),
+                int(facility_cfg.get("imgsz", 640)),
+                float(facility_cfg.get("conf", 0.25)),
+                class_map,
+                dummy_if_missing=dummy,
+                logger=self.logger,
+            ),
+        )
+
+    def _make_sahi_uxo_detector(self) -> SahiUXODetector:
+        model_paths = self.config.get("model_paths", {}).get("models", {})
+        uxo_cfg = model_paths.get("uxo", {})
+        return SahiUXODetector(
+            model_path=Path(uxo_cfg.get("path", "models/uxo/best.pt")),
+            class_map=self.config.get("class_map", {}),
+            config=self.event_cfg.get("sahi_uxo", {}),
+            dummy_if_missing=bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True)),
+            logger=self.logger,
+        )

@@ -22,6 +22,7 @@ from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.io.local_image_source import LocalImageSource
+from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
 from bda_pipeline.reporting.gemini_report_client import GeminiReportClient
 from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
 from bda_pipeline.reporting.report_builder import ReportBuilder, summarize_for_report
@@ -183,6 +184,29 @@ def run_pipeline(args: argparse.Namespace) -> int:
     logger = setup_logging(archive.logs_dir / "pipeline.log", debug=args.debug)
     _state(logger, "IDLE")
 
+    if args.event_mode:
+        event_cfg = config.setdefault("event_pipeline", {})
+        if args.watch:
+            event_cfg["watch"] = True
+        if args.poll_sec is not None:
+            event_cfg["poll_sec"] = args.poll_sec
+        if args.max_images is not None:
+            event_cfg["max_images"] = args.max_images
+        pipeline = EventMissionPipeline(
+            config=config,
+            archive=archive,
+            logger=logger,
+            dry_run=dry_run,
+            skip_validation=args.skip_validation,
+        )
+        return pipeline.run(
+            source=config["pipeline"].get("source", "local"),
+            max_images=int(event_cfg.get("max_images", config["pipeline"].get("max_images", 20))),
+            latest_only=bool(config["pipeline"].get("process_latest_only", True)),
+            watch=bool(event_cfg.get("watch", False)),
+            poll_sec=float(event_cfg.get("poll_sec", 2)),
+        )
+
     timings: dict[str, float] = {}
     total_start = time.perf_counter()
     zone_mapper = ZoneMapper(config["field_map"])
@@ -334,6 +358,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-gemini", action="store_true")
     parser.add_argument("--skip-validation", action="store_true")
     parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--event-mode", action="store_true", help="Process each incoming image through overview/low-alt routing.")
+    parser.add_argument("--watch", action="store_true", help="Keep watching the image source in event mode.")
+    parser.add_argument("--poll-sec", type=float, default=None, help="Polling interval for --watch event mode.")
     return parser
 
 

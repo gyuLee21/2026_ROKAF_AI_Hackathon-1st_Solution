@@ -18,4 +18,4 @@ dependencies:
       - ultralytics
       - torch
       - google-genai
-
+      - sahi

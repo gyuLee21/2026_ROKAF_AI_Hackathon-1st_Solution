@@ -21,6 +21,7 @@ REQUIRED_MODULES = [
     ("ultralytics", "ultralytics"),
     ("torch", "torch"),
     ("google.genai", "google-genai"),
+    ("sahi", "sahi"),
     ("pytest", "pytest"),
 ]
 
