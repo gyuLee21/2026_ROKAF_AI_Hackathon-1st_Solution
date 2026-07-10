@@ -48,7 +48,10 @@ class EventMissionPipeline:
         self.skip_validation = skip_validation
         self.mission_code = str(config["mission"]["mission_code"])
         self.event_cfg = config.get("event_pipeline", {})
-        self.zone_mapper = ZoneMapper(config["field_map"])
+        self.zone_mapper = ZoneMapper(
+            config["field_map"],
+            nearest_zone_max_distance_cm=config.get("zone_mapping", {}).get("nearest_zone_max_distance_cm"),
+        )
         self.json_builder = MissionJsonBuilder(self.zone_mapper, config.get("class_map", {}))
         self.validator = SchemaValidator(Path("configs/schemas"))
         server_cfg = config["server"]

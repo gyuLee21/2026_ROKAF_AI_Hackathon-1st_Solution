@@ -71,6 +71,8 @@ event_pipeline:
   state:
     uxo_merge_distance_cm: 30.0
     send_report_on_change: false
+zone_mapping:
+  nearest_zone_max_distance_cm: 50.0
 homography:
   mode: "aruco"
   aruco_dictionary: "DICT_4X4_50"

@@ -209,7 +209,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     timings: dict[str, float] = {}
     total_start = time.perf_counter()
-    zone_mapper = ZoneMapper(config["field_map"])
+    zone_mapper = ZoneMapper(
+        config["field_map"],
+        nearest_zone_max_distance_cm=config.get("zone_mapping", {}).get("nearest_zone_max_distance_cm"),
+    )
     json_builder = MissionJsonBuilder(zone_mapper, config.get("class_map", {}))
     validator = SchemaValidator(Path("configs/schemas"))
 
