@@ -1,18 +1,83 @@
-from bda_pipeline.core.models import ArucoMarker
-from bda_pipeline.vision.overview_map import has_expected_markers
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+from bda_pipeline.core.config_loader import load_yaml
+from bda_pipeline.core.event_models import GeoMatchResult
+from bda_pipeline.core.mission_state import MissionState
+from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
+from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
-def _marker(marker_id: int) -> ArucoMarker:
-    return ArucoMarker(marker_id=marker_id, corners_px=[], center_px=(0.0, 0.0))
+class _Sender:
+    def __init__(self):
+        self.calls = []
+
+    def send_changed(self, changed):
+        self.calls.append(changed)
 
 
-def test_expected_four_aruco_markers_routes_overview():
-    markers = [_marker(1), _marker(2), _marker(3), _marker(4)]
+def _pipeline(geo: GeoMatchResult, events: list[str]) -> EventMissionPipeline:
+    pipeline = object.__new__(EventMissionPipeline)
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.state.map_state = SimpleNamespace(map_version=1)
+    pipeline.state.candidate_crops = [SimpleNamespace(crop_id="test")]
+    pipeline.zone_mapper = mapper
+    pipeline.crop_cache = []
+    pipeline.registrar = SimpleNamespace(
+        estimate=lambda *args: events.append("sift") or geo,
+    )
+    pipeline.uxo_detector = SimpleNamespace(
+        predict_raw=lambda *args: events.append("uxo_sahi") or [],
+    )
+    pipeline.changed_sender = _Sender()
+    pipeline.event_cfg = {}
+    pipeline.timings = {}
+    pipeline.logger = logging.getLogger("test_event_routing")
+    pipeline._save_low_alt_debug = lambda *args: None
+    pipeline._save_facility_target_debug = lambda *args: None
+    return pipeline
 
-    assert has_expected_markers(markers, [1, 2, 3, 4], min_expected=4)
+
+def _geo_with_translation(y_offset: float) -> GeoMatchResult:
+    return GeoMatchResult(
+        ok=True,
+        image_id="low_001",
+        h_low_to_world_cm=[[1.0, 0.0, 0.0], [0.0, 1.0, y_offset], [0.0, 0.0, 1.0]],
+        inlier_count=50,
+        inlier_ratio=0.5,
+        footprint_ok=True,
+    )
 
 
-def test_missing_aruco_marker_routes_low_alt():
-    markers = [_marker(1), _marker(2), _marker(3)]
+def test_geo_failure_does_not_run_any_gpu_detector():
+    events: list[str] = []
+    pipeline = _pipeline(GeoMatchResult(ok=False, image_id="low_001", reason="no_match"), events)
 
-    assert not has_expected_markers(markers, [1, 2, 3, 4], min_expected=4)
+    pipeline._process_low_alt("low_001", Path("low.jpg"), np.zeros((100, 100, 3), dtype=np.uint8))
+
+    assert events == ["sift"]
+
+
+def test_fa_position_arms_next_image_without_running_uxo():
+    events: list[str] = []
+    pipeline = _pipeline(_geo_with_translation(0.0), events)
+
+    pipeline._process_low_alt("nadir_fa", Path("fa.jpg"), np.zeros((100, 100, 3), dtype=np.uint8))
+
+    assert events == ["sift"]
+    assert pipeline.state.pending_facility_closeup is not None
+    assert pipeline.state.pending_facility_closeup.zone == "FA-01"
+
+
+def test_rw_tw_route_runs_uxo_sahi_only_after_sift():
+    events: list[str] = []
+    pipeline = _pipeline(_geo_with_translation(150.0), events)
+
+    pipeline._process_low_alt("low_rw", Path("rw.jpg"), np.zeros((100, 100, 3), dtype=np.uint8))
+
+    assert events == ["sift", "uxo_sahi"]
+    assert pipeline.state.pending_facility_closeup is None

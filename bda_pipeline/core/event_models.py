@@ -78,6 +78,17 @@ class GeoMatchResult:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class FacilityCloseupTarget:
+    zone: str
+    world_cm: tuple[float, float]
+    source_image_id: str
+    map_version: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 @dataclass
 class RawDetection:
     label: str

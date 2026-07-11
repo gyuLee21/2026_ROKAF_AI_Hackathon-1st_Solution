@@ -1,0 +1,164 @@
+"""Reusable lazy-loaded SAHI inference for image-level routing flows."""
+
+from __future__ import annotations
+
+import inspect
+import logging
+import os
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from bda_pipeline.core.event_models import RawDetection
+
+
+class SahiInferenceEngine:
+    """Run sliced inference and keep the selected model resident for reuse."""
+
+    def __init__(
+        self,
+        *,
+        task_name: str,
+        model_path: Path,
+        class_names: dict[int, str],
+        config: dict[str, Any],
+        normalize_label: Callable[[str], str] | None = None,
+        dummy_factory: Callable[[np.ndarray, str], list[RawDetection]] | None = None,
+        dummy_if_missing: bool = True,
+        logger: logging.Logger | None = None,
+    ):
+        self.task_name = task_name
+        self.model_path = model_path
+        self.class_names = class_names
+        self.config = config
+        self.normalize_label = normalize_label or (lambda value: value.lower())
+        self.dummy_factory = dummy_factory
+        self.dummy_if_missing = dummy_if_missing
+        self.logger = logger or logging.getLogger("bda_pipeline")
+        self._model = None
+        self._model_failed = False
+        self._plain_model = None
+
+    def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
+        started = time.perf_counter()
+        model = self._load_model()
+        if model is None:
+            detections = self._dummy(image, image_name)
+            self._log_result(detections, started, "dummy")
+            return detections
+
+        try:
+            from sahi.predict import get_sliced_prediction
+
+            kwargs = {
+                "image": image,
+                "detection_model": model,
+                "slice_height": int(self.config.get("slice_height", 1024)),
+                "slice_width": int(self.config.get("slice_width", 1024)),
+                "overlap_height_ratio": float(self.config.get("overlap_height_ratio", 0.20)),
+                "overlap_width_ratio": float(self.config.get("overlap_width_ratio", 0.20)),
+                "postprocess_match_threshold": float(self.config.get("postprocess_match_threshold", 0.45)),
+                "verbose": 0,
+            }
+            if "batch_size" in inspect.signature(get_sliced_prediction).parameters:
+                kwargs["batch_size"] = int(self.config.get("batch_size", 4))
+            result = get_sliced_prediction(**kwargs)
+            detections = [self._to_raw(obj) for obj in result.object_prediction_list]
+            self._log_result(detections, started, "sahi")
+            return detections
+        except Exception as exc:
+            self.logger.warning("%s SAHI failed; trying plain YOLO: %s", self.task_name, exc)
+            detections = self._predict_plain_yolo(image)
+            self._log_result(detections, started, "fallback")
+            return detections
+
+    def _load_model(self):
+        if self._model is not None:
+            return self._model
+        if self._model_failed:
+            return None
+        if not self.model_path.exists():
+            self.logger.warning("%s model missing for SAHI", self.task_name)
+            self._model_failed = True
+            return None
+        try:
+            os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
+            from sahi import AutoDetectionModel
+
+            self._model = AutoDetectionModel.from_pretrained(
+                model_type="ultralytics",
+                model_path=str(self.model_path),
+                confidence_threshold=float(self.config.get("conf", 0.20)),
+                device=str(self.config.get("device", "cuda")),
+            )
+            return self._model
+        except Exception as exc:
+            self.logger.warning("%s SAHI model load failed: %s", self.task_name, exc)
+            self._model_failed = True
+            return None
+
+    def _to_raw(self, obj) -> RawDetection:
+        category_name = str(getattr(obj.category, "name", "unknown")).lower()
+        try:
+            category_id = int(getattr(obj.category, "id"))
+            label = self.class_names.get(category_id, category_name)
+        except Exception:
+            label = category_name
+        return RawDetection(
+            label=self.normalize_label(label),
+            confidence=float(obj.score.value),
+            bbox_xyxy=tuple(float(value) for value in obj.bbox.to_xyxy()),  # type: ignore[arg-type]
+            metadata={"mode": "sahi", "task": self.task_name},
+        )
+
+    def _predict_plain_yolo(self, image: np.ndarray) -> list[RawDetection]:
+        if not self.model_path.exists():
+            return []
+        try:
+            if self._plain_model is None:
+                from ultralytics import YOLO
+
+                self._plain_model = YOLO(str(self.model_path))
+            results = self._plain_model.predict(
+                image,
+                imgsz=int(self.config.get("imgsz", self.config.get("slice_width", 1024))),
+                conf=float(self.config.get("conf", 0.20)),
+                verbose=False,
+            )
+            detections: list[RawDetection] = []
+            for result in results:
+                boxes = getattr(result, "boxes", None)
+                if boxes is None:
+                    continue
+                for box in boxes:
+                    class_id = int(box.cls[0])
+                    detections.append(
+                        RawDetection(
+                            label=self.normalize_label(self.class_names.get(class_id, str(class_id))),
+                            confidence=float(box.conf[0]),
+                            bbox_xyxy=tuple(float(value) for value in box.xyxy[0].tolist()),  # type: ignore[arg-type]
+                            metadata={"mode": "plain_yolo_fallback", "task": self.task_name},
+                        )
+                    )
+            return detections
+        except Exception as exc:
+            self.logger.warning("%s plain YOLO fallback failed: %s", self.task_name, exc)
+            return []
+
+    def _dummy(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
+        if not self.dummy_if_missing or self.dummy_factory is None:
+            return []
+        return self.dummy_factory(image, image_name)
+
+    def _log_result(self, detections: list[RawDetection], started: float, mode: str) -> None:
+        self.logger.info(
+            "sahi_%s detections=%s time=%.3fs mode=%s",
+            self.task_name,
+            len(detections),
+            time.perf_counter() - started,
+            mode,
+        )

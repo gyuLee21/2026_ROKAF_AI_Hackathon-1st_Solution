@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import math
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
-from bda_pipeline.core.event_models import CandidateCrop, OverviewMap, UxoCluster, UxoObservation
+from bda_pipeline.core.event_models import (
+    CandidateCrop,
+    FacilityCloseupTarget,
+    OverviewMap,
+    UxoCluster,
+    UxoObservation,
+)
 from bda_pipeline.core.models import Detection, MissionResult
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
@@ -48,7 +53,7 @@ class MissionState:
     runway_available_length_m: int | float | None = None
     report_text: str | None = None
     warnings: list[str] = field(default_factory=list)
-    last_known_position: dict | None = None
+    pending_facility_closeup: FacilityCloseupTarget | None = None
 
     def has_valid_map(self) -> bool:
         return self.map_state is not None and bool(self.candidate_crops)
@@ -70,31 +75,27 @@ class MissionState:
         self.pending_low_alt.clear()
         return pending
 
-    def update_last_known_position(
+    def arm_facility_closeup(
         self,
+        zone: str,
         world_cm: tuple[float, float],
-        image_id: str,
-        timestamp: float | None = None,
-    ) -> None:
-        """Record the position of the most recent successful low-alt registration.
+        source_image_id: str,
+    ) -> FacilityCloseupTarget:
+        if not zone.startswith("FA-"):
+            raise ValueError(f"facility close-up target must be an FA zone: {zone}")
+        target = FacilityCloseupTarget(
+            zone=zone,
+            world_cm=(float(world_cm[0]), float(world_cm[1])),
+            source_image_id=source_image_id,
+            map_version=self.map_version,
+        )
+        self.pending_facility_closeup = target
+        return target
 
-        Used to carry the location of a nadir confirmation shot forward onto the
-        oblique facility close-up shot taken immediately after it.
-        """
-        self.last_known_position = {
-            "world_cm": (float(world_cm[0]), float(world_cm[1])),
-            "image_id": image_id,
-            "timestamp": timestamp if timestamp is not None else time.time(),
-        }
-
-    def recent_known_position(self, max_age_sec: float) -> tuple[float, float] | None:
-        pos = self.last_known_position
-        if pos is None:
-            return None
-        age = time.time() - float(pos["timestamp"])
-        if age > max_age_sec:
-            return None
-        return pos["world_cm"]
+    def consume_facility_closeup(self) -> FacilityCloseupTarget | None:
+        target = self.pending_facility_closeup
+        self.pending_facility_closeup = None
+        return target
 
     def _facility_status_priority(self) -> dict[str, int]:
         """rules-summary.md: 파손과 화재가 동시 발생한 시설물은 화재로 최종 판정."""

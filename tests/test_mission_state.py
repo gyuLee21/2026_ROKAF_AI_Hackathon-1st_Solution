@@ -55,21 +55,15 @@ def test_mission_state_merges_nearby_uxo_observations():
     assert result.uxos[0].metadata["cluster_id"] == "UXO-001"
 
 
-def test_recent_known_position_expires_after_max_age(monkeypatch):
-    import bda_pipeline.core.mission_state as mission_state_module
-
+def test_facility_closeup_target_is_consumed_once():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
 
-    assert state.recent_known_position(max_age_sec=5.0) is None
+    target = state.arm_facility_closeup("FA-02", (200.0, 40.0), "nadir_001")
 
-    state.update_last_known_position((80.0, 40.0), image_id="nadir_001", timestamp=100.0)
-
-    monkeypatch.setattr(mission_state_module.time, "time", lambda: 103.0)
-    assert state.recent_known_position(max_age_sec=5.0) == (80.0, 40.0)
-
-    monkeypatch.setattr(mission_state_module.time, "time", lambda: 200.0)
-    assert state.recent_known_position(max_age_sec=5.0) is None
+    assert target.zone == "FA-02"
+    assert state.consume_facility_closeup() == target
+    assert state.consume_facility_closeup() is None
 
 
 def test_apply_facility_closeup_upgrades_status_but_never_downgrades():

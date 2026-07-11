@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from bda_pipeline.core.event_models import GeoMatchResult, RawDetection, UxoObservation
+from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.crater_detector import CraterDetector
@@ -22,6 +21,7 @@ from bda_pipeline.io.image_watcher import DirectoryImageWatcher, ImageWatchServi
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.io.local_image_source import LocalImageSource
 from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
+from bda_pipeline.pipeline.image_router import ImageRoute, ImageRouter
 from bda_pipeline.reporting.json_builder import MissionJsonBuilder
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
@@ -108,6 +108,7 @@ class EventMissionPipeline:
             logger=logger,
         )
         self.registrar = LowAltRegistrar(self.event_cfg.get("registration", {}), logger=logger)
+        self.image_router = ImageRouter()
         self.crop_cache = []
         self.crater_detector, self.facility_detector = self._make_overview_detectors()
         self.uxo_detector = self._make_sahi_uxo_detector()
@@ -144,8 +145,17 @@ class EventMissionPipeline:
         image = undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
         markers = self.aruco_estimator.detect_markers(image)
         self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
-        if self.overview_builder.is_overview(markers):
+        route = self.image_router.route(
+            is_overview=self.overview_builder.is_overview(markers),
+            facility_closeup_pending=self.state.pending_facility_closeup is not None,
+        )
+        self.logger.info("image_id=%s route=%s", image_id, route.value)
+        if route is ImageRoute.OVERVIEW:
             self._process_overview(image_id, image_path, image, markers)
+        elif route is ImageRoute.FACILITY_CLOSEUP:
+            target = self.state.consume_facility_closeup()
+            if target is not None:
+                self._process_facility_closeup(image_id, image_path, image, target)
         else:
             self._process_low_alt(image_id, image_path, image)
 
@@ -201,25 +211,35 @@ class EventMissionPipeline:
             self.logger.warning("low-alt pending image_id=%s reason=no_valid_overview_map", image_id)
             return
 
-        run_parallel = bool(self.event_cfg.get("low_alt", {}).get("run_geo_and_yolo_parallel", True))
-        if run_parallel:
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                geo_future = executor.submit(self.registrar.estimate, image_id, image, self.crop_cache, self.state.map_state)
-                uxo_future = executor.submit(self.uxo_detector.predict_raw, image, image_path.name)
-                geo = geo_future.result()
-                raw_uxos = uxo_future.result()
-        else:
-            geo = self.registrar.estimate(image_id, image, self.crop_cache, self.state.map_state)
-            raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
-
+        geo = self.registrar.estimate(image_id, image, self.crop_cache, self.state.map_state)
         if not geo.ok:
-            # No ArUco markers and the ground-plane registration failed: treat this as
-            # an oblique facility close-up shot rather than a failed low-alt UXO shot.
-            self._process_facility_closeup(image_id, image_path, image, geo)
+            self._save_low_alt_debug(image_id, geo, [], [], 0)
+            self.logger.warning("low-alt geo failed image_id=%s reason=%s", image_id, geo.reason)
             self.timings["last_low_alt_time"] = time.perf_counter() - started
             return
 
-        self._update_last_known_position(image_id, image, geo)
+        position = self._image_center_position(image, geo)
+        if position is None:
+            self.logger.warning("low-alt missing world transform image_id=%s", image_id)
+            return
+        world, zone = position
+        if zone is not None and zone.startswith("FA-"):
+            target = self.state.arm_facility_closeup(zone, world, image_id)
+            self._save_facility_target_debug(image_id, geo, target)
+            self.timings["last_low_alt_time"] = time.perf_counter() - started
+            self.logger.info(
+                "facility position confirmed image_id=%s zone=%s; next non-overview image is close-up",
+                image_id,
+                zone,
+            )
+            return
+        if zone is None or not zone.startswith(("RW-", "TW-")):
+            self._save_low_alt_debug(image_id, geo, [], [], 0)
+            self.timings["last_low_alt_time"] = time.perf_counter() - started
+            self.logger.info("low-alt ignored image_id=%s center_zone=%s", image_id, zone)
+            return
+
+        raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
         accepted, rejected = self._map_and_filter_uxos(image_id, raw_uxos, geo)
         changed = self.state.update_uxos(accepted)
         self.changed_sender.send_changed(changed)
@@ -234,15 +254,25 @@ class EventMissionPipeline:
             rejected,
         )
 
-    def _update_last_known_position(self, image_id: str, image, geo: GeoMatchResult) -> None:
+    def _image_center_position(
+        self,
+        image,
+        geo: GeoMatchResult,
+    ) -> tuple[tuple[float, float], str | None] | None:
         if geo.h_low_to_world_cm is None:
-            return
+            return None
         h, w = image.shape[:2]
         center_world = transform_point(geo.h_low_to_world_cm, (w / 2.0, h / 2.0))
-        self.state.update_last_known_position(center_world, image_id)
+        return center_world, self.zone_mapper.point_to_zone(*center_world)
 
-    def _process_facility_closeup(self, image_id: str, image_path: Path, image, geo: GeoMatchResult) -> None:
-        results = self.facility_closeup_detector.predict(image, image_path.name, self.state, self.zone_mapper)
+    def _process_facility_closeup(
+        self,
+        image_id: str,
+        image_path: Path,
+        image,
+        target: FacilityCloseupTarget,
+    ) -> None:
+        results = self.facility_closeup_detector.predict(image, image_path.name, target)
         draw_detections(image, results, self.archive.debug_dir / f"{image_id}_facility_closeup_detections.jpg")
         changed: set[str] = set()
         for det in results:
@@ -252,11 +282,11 @@ class EventMissionPipeline:
             changed |= self.state.apply_facility_closeup(det.zone, det.status or "normal")
         if changed:
             self.changed_sender.send_changed(changed)
-        self._save_facility_closeup_debug(image_id, geo, results)
+        self._save_facility_closeup_debug(image_id, target, results)
         self.logger.info(
-            "facility_closeup processed image_id=%s geo_reason=%s detections=%s changed=%s",
+            "facility_closeup processed image_id=%s target_zone=%s detections=%s changed=%s",
             image_id,
-            geo.reason,
+            target.zone,
             len(results),
             sorted(changed),
         )
@@ -402,13 +432,28 @@ class EventMissionPipeline:
             },
         )
 
-    def _save_facility_closeup_debug(self, image_id: str, geo: GeoMatchResult, results) -> None:
+    def _save_facility_target_debug(
+        self,
+        image_id: str,
+        geo: GeoMatchResult,
+        target: FacilityCloseupTarget,
+    ) -> None:
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_facility_target.json",
+            {"image_id": image_id, "geo": geo.to_dict(), "target": target.to_dict()},
+        )
+
+    def _save_facility_closeup_debug(
+        self,
+        image_id: str,
+        target: FacilityCloseupTarget,
+        results,
+    ) -> None:
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_facility_closeup.json",
             {
                 "image_id": image_id,
-                "geo_reason": geo.reason,
-                "last_known_position": self.state.last_known_position,
+                "target": target.to_dict(),
                 "detections": [det.to_dict() for det in results],
             },
         )
@@ -452,7 +497,7 @@ class EventMissionPipeline:
             int(closeup_model_cfg.get("imgsz", 640)),
             float(closeup_model_cfg.get("conf", 0.25)),
             self.config.get("class_map", {}),
-            max_position_age_sec=float(closeup_cfg.get("max_position_age_sec", 5.0)),
+            sahi_config=closeup_cfg.get("sahi", {}),
             dummy_if_missing=dummy,
             logger=self.logger,
         )
