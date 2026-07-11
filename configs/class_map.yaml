@@ -1,16 +1,19 @@
 crater:
-  classes:
-    0: "crater"
   size_by_area:
-    # Physical bbox area after image->world Homography. Initial thresholds are
-    # midpoints between the nominal small/medium/big top-view bounding areas.
-    # Recalibrate with real detector boxes at the venue.
+    # Diagnostic estimate only. Final event-mode size comes from the
+    # crater_small/crater_medium/crater_big model class.
     small_max_bbox_area_cm2: 170
     medium_max_bbox_area_cm2: 300
 overview_damage:
   classes:
-    0: "crater"
-    1: "fire"
+    0: "crater_small"
+    1: "crater_medium"
+    2: "crater_big"
+    3: "fire"
+  crater_sizes:
+    crater_small: "small"
+    crater_medium: "medium"
+    crater_big: "big"
 facility:
   # State values. Overview fire comes from overview_damage; destroy comes from
   # the two-image facility_closeup flow; missing facilities default to normal.

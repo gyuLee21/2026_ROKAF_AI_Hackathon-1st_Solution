@@ -1,4 +1,4 @@
-"""Single overview YOLO for crater and facility-fire detections on BEV images."""
+"""Four-class overview YOLO for crater sizes and facility fire on a full BEV."""
 
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ class OverviewDamageDetector(BaseDetector):
     def __init__(self, model_path: Path, imgsz: int, conf: float, class_map: dict, **kwargs):
         self.damage_config = class_map.get("overview_damage", {})
         self.size_config = class_map.get("crater", {}).get("size_by_area", {})
+        self.crater_sizes = {
+            str(label).lower(): str(size)
+            for label, size in self.damage_config.get("crater_sizes", {}).items()
+        }
         super().__init__(
             model_path,
             imgsz,
@@ -59,8 +63,13 @@ class OverviewDamageDetector(BaseDetector):
             detection.metadata["bbox_world_area_cm2"] = world_area
             detection.metadata["bbox_world_polygon_cm"] = polygon
         detection.label = "crater"
-        detection.size = crater_size_from_world_area(world_area, self.size_config)
+        detection.size = self.crater_sizes.get(normalized)
         detection.metadata["source"] = "overview_damage"
+        detection.metadata["source_class"] = normalized
+        detection.metadata["size_source"] = "model_class"
+        geometry_size = crater_size_from_world_area(world_area, self.size_config)
+        detection.metadata["bbox_geometry_size_estimate"] = geometry_size
+        detection.metadata["size_geometry_agrees"] = detection.size == geometry_size
         return detection
 
     def _dummy_predictions(
@@ -88,7 +97,11 @@ class OverviewDamageDetector(BaseDetector):
         accepted: list[Detection] = []
         for detection in detections:
             zone = detection.zone or ""
-            if detection.task == "crater" and zone.startswith(("RW-", "TW-")):
+            if (
+                detection.task == "crater"
+                and detection.size in {"small", "medium", "big"}
+                and zone.startswith(("RW-", "TW-"))
+            ):
                 accepted.append(detection)
             elif detection.task == "facility" and zone.startswith("FA-"):
                 detection.metadata.setdefault("facility_id", zone)

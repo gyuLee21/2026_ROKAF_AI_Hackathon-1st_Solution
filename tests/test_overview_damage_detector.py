@@ -32,7 +32,7 @@ def test_overview_damage_maps_crater_and_fire_to_separate_tasks():
     detector = _detector()
     mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     crater = detector._map_yolo_detection(
-        "crater",
+        "crater_small",
         0.9,
         (700.0, 1950.0, 800.0, 2050.0),
         "overview.jpg",
@@ -53,27 +53,40 @@ def test_overview_damage_maps_crater_and_fire_to_separate_tasks():
     assert [item.task for item in accepted] == ["crater", "facility"]
     assert crater.zone == "RW-02"
     assert crater.size == "small"
+    assert crater.metadata["size_source"] == "model_class"
     assert fire.zone == "FA-01"
     assert fire.status == "fire"
 
 
 @pytest.mark.parametrize(
-    ("bbox", "expected_size"),
+    ("label", "expected_size"),
     [
-        ((700.0, 1950.0, 800.0, 2050.0), "small"),
-        ((650.0, 1925.0, 800.0, 2075.0), "medium"),
-        ((650.0, 1905.0, 840.0, 2095.0), "big"),
+        ("crater_small", "small"),
+        ("crater_medium", "medium"),
+        ("crater_big", "big"),
     ],
 )
-def test_crater_size_is_derived_only_from_bev_world_area(bbox, expected_size):
+def test_crater_size_is_derived_from_model_class(label, expected_size):
     detector = _detector()
     crater = detector._map_yolo_detection(
-        "crater",
+        label,
         0.9,
-        bbox,
+        (700.0, 1950.0, 800.0, 2050.0),
         "overview.jpg",
         _bev_homography(),
         ZoneMapper(load_yaml("configs/field_map.yaml")),
     )
 
     assert crater.size == expected_size
+    assert crater.metadata["source_class"] == label
+
+
+def test_overview_class_map_has_four_expected_classes():
+    classes = load_yaml("configs/class_map.yaml")["overview_damage"]["classes"]
+
+    assert classes == {
+        0: "crater_small",
+        1: "crater_medium",
+        2: "crater_big",
+        3: "fire",
+    }
