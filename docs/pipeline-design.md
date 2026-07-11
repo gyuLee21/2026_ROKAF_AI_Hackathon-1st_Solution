@@ -4,30 +4,306 @@
 
 폴더별 역할, 사전 준비 데이터 경로, calibration/labeling/dataset 경계는 `docs/project-structure.md`를 기준으로 관리합니다.
 
-## 2026-07-11 최신 확정: SIFT 우선 순차 라우팅
+## 2026-07-11 현행 전체 구조 설계
 
-이 절이 event mode의 현재 기준입니다. 아래에 남아 있는 `정합 실패 -> facility_closeup` 논의는 변경 과정을 보존한 과거 기록이며 현재 코드에는 적용되지 않습니다.
+이 절이 실제 대회 event mode의 권위 있는 기준입니다. 아래쪽 날짜별 섹션은 설계가 바뀐 과정을 보존한 기록이며, 내용이 충돌하면 이 절을 우선합니다. 특히 과거의 `SIFT 정합 실패 -> facility_closeup` 방식은 폐기되었습니다.
+
+### 1. 설계 목표와 경계
+
+프로그램은 준비 시간에 한 번 실행한 뒤 사람이 노트북을 다시 조작하지 않아도 다음 과정을 계속 수행해야 합니다.
 
 ```text
-원본 이미지들은 FIFO queue에서 한 장씩 처리
--> 모든 이미지에 저장된 DJI Neo2 profile로 undistort
--> ArUco 4개면 overview
--> ArUco 4개가 아니고 facility target이 예약되어 있으면 facility-closeup SAHI
--> 그 외에는 CPU SIFT + USAC_MAGSAC 정합부터 실행
-   -> 정합 실패: detector 미실행, geo_failed 기록
-   -> 이미지 중심이 FA: 현재 사진은 위치 확인샷, 다음 비-overview 이미지 예약
-   -> 이미지 중심이 RW/TW: UXO SAHI 실행 후 bbox 좌표 변환
-   -> 어느 구역도 아님: detector 미실행
+이미지 수신
+-> 안정화 확인 및 FIFO queue 저장
+-> 중앙 ImageRouter
+-> 필요한 flow 하나 선택
+-> 분석 결과를 MissionState에 병합
+-> 대회 JSON으로 mapping
+-> 이전에 성공적으로 보낸 payload와 달라진 JSON만 전송
+-> 로그, 입력, 좌표 정합, 탐지 결과, JSON 백업
 ```
 
-원본 사진 여러 장을 모델 batch로 한꺼번에 처리하지는 않습니다. 사진마다 SIFT 결과에 따라 실행할 모델이 달라지기 때문입니다. 대신 폴더 watcher는 추론과 독립적으로 다음 사진을 계속 queue에 넣습니다. 여기서 SAHI batch는 **한 원본 사진을 tile로 자른 뒤 여러 tile을 GPU batch로 추론**한다는 뜻입니다.
+모듈 경계는 다음과 같습니다.
 
-CPU/GPU 정책:
+- `io/`: 이미지 수신, 폴더 감시, queue, HTTP 전송
+- `pipeline/image_router.py`: 현재 이미지가 들어갈 1차 flow만 결정
+- `pipeline/event_pipeline.py`: flow 간 실행 순서와 state transition 조정
+- `vision/`: ArUco, Homography, BEV, SIFT/MAGSAC, 좌표 변환, polygon 판정
+- `detectors/`: crater, facility fire/status, UXO, facility close-up 모델 추론
+- `core/mission_state.py`: 지금까지 확정된 임무 결과와 다음 촬영 예약 상태 관리
+- `reporting/`: state를 8개 대회 JSON 형식으로 변환하고 schema 검증
+- `pipeline/changed_sender.py`: payload hash 비교, 변경 전송, 실패 재시도
 
-- 한 이미지 안에서는 `SIFT -> route 판정 -> 선택된 GPU detector 하나` 순서로 실행합니다.
-- UXO와 시설 파손 모델은 lazy-load하고, 한 번 로드된 모델은 다음 호출에서 재사용합니다.
-- 정합 실패/FA 위치 확인/RW-TW 밖 사진에는 불필요한 GPU 추론을 실행하지 않습니다.
-- 이전의 SIFT/UXO 병렬 실행은 제거했습니다. 위치를 모른 채 잘못된 detector를 먼저 실행하는 비용을 피하기 위해서입니다.
+라우터는 모델 내부 구현을 알지 않습니다. detector도 JSON 전송을 알지 않습니다. 좌표 변환 코드도 YOLO를 직접 호출하지 않습니다. 이 경계를 유지해야 대회장에서 모델, threshold, 촬영 순서 또는 서버 주소가 바뀌어도 해당 모듈만 교체할 수 있습니다.
+
+### 2. 프로그램 시작과 첫 이미지 규칙
+
+준비 시간에 프로그램을 시작하면 먼저 `start.json`을 생성·검증·전송하고, 그 다음 이미지 inbox 감시를 시작합니다.
+
+대회 촬영 절차상 **첫 번째 입력 이미지는 반드시 고고도 overview 사진**이어야 합니다.
+
+```text
+first image
+-> required undistort
+-> 예상 ArUco ID 4개 검출
+-> 성공: overview flow 및 기준 map 초기화
+-> 실패: 첫 overview 실패로 기록하고 재촬영 필요
+```
+
+현재 코드는 첫 이미지에서 ArUco가 부족하면 map이 없으므로 low-alt pending으로 보관하는 수준입니다. `first_image_requires_overview`로 명시적으로 거부하고 경고 상태를 남기는 강한 검증은 아직 구현해야 합니다.
+
+### 3. 중앙 ImageRouter
+
+특정 경로에 사진이 들어오면 `DirectoryImageWatcher`가 파일 크기와 수정 시간이 안정됐는지 확인합니다. 완성된 이미지만 `ImageQueue`에 넣고, `EventMissionPipeline.process_image()`가 한 장씩 `ImageRouter`로 전달합니다.
+
+1차 라우팅 입력은 두 가지뿐입니다.
+
+- 현재 이미지에서 예상 ArUco marker 4개가 모두 검출됐는가
+- `MissionState.pending_facility_closeup`에 직전 시설 위치 확인샷이 예약한 target이 있는가
+
+```text
+ArUco 4개 검출
+-> OVERVIEW
+
+ArUco 4개 미검출 + facility target 있음
+-> FACILITY_CLOSEUP
+
+ArUco 4개 미검출 + facility target 없음
+-> GEOLOCATE
+```
+
+`GEOLOCATE`에서는 SIFT + USAC_MAGSAC 결과로 2차 라우팅합니다.
+
+```text
+정합 성공 + 이미지 중심이 FA polygon
+-> FACILITY_POSITION_CONFIRMATION
+
+정합 성공 + 이미지 중심이 RW/TW polygon
+-> LOW_ALT_UXO
+
+정합 실패 또는 어느 polygon에도 속하지 않음
+-> detector 실행 없이 실패/무시 로그
+```
+
+정합 실패를 시설 근접샷으로 해석하지 않습니다. 실제 UXO 사진도 blur, 조명, overlap 부족으로 정합에 실패할 수 있기 때문입니다.
+
+### 4. 고고도 Overview Flow
+
+촬영 시나리오:
+
+```text
+드론 고고도 상승
+-> 경기장 전체 top-view 촬영
+-> ArUco marker 4개 검출
+-> H_overview_to_world_cm 계산
+-> H_overview_to_bev_px 계산
+-> warpPerspective로 5000 x 4000 BEV map 생성
+```
+
+BEV map은 실제로 평면화한 기준 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. world 좌표는 `500cm x 400cm`, BEV 이미지 좌표는 scale 10을 적용한 `5000px x 4000px`입니다.
+
+기준 map 생성 후 사전에 정의된 RW/TW/FA polygon과 margin을 이용해 crop을 만듭니다.
+
+```text
+FA crop
+-> facility/fire YOLO
+-> normal / destroy / fire 상태 판정
+
+RW/TW crop
+-> crater YOLO
+-> 폭파구 위치와 크기 판정
+-> 활주로 폭파구 개수 및 가용 길이 재계산
+
+RW/TW/FA 넓은 candidate crop
+-> 이후 저고도 SIFT 정합용 descriptor cache 생성
+```
+
+목표 설계는 detector별 crop 추론입니다. 현재 구현은 crop과 descriptor cache는 만들지만 crater/facility detector를 원본 overview 이미지에 실행하고 Homography로 좌표를 옮기는 단계이므로, `FA crop -> facility`, `RW/TW crop -> crater` dispatch는 보강 대상입니다.
+
+### 5. 저고도 위치 정합과 UXO Flow
+
+저고도 사진은 YOLO 입력용으로 BEV 평면화하지 않습니다. 작은 UXO가 `warpPerspective` 보간으로 흐려질 수 있기 때문입니다. 다만 위치 확인을 위한 Homography는 필요합니다.
+
+```text
+undistorted low-alt image
+-> SIFT feature 추출
+-> BEV map에서 미리 만든 겹치는 candidate crop과 descriptor matching
+-> Lowe ratio test
+-> USAC_MAGSAC Homography와 inlier 계산
+-> best crop 선택
+-> crop offset을 합성해 H_low_to_map 계산
+```
+
+개념적으로는 전체 map과 SIFT 정합하는 것이지만, 5000x4000 map 전체를 매번 직접 비교하지 않습니다. RW/TW/FA를 포함하는 3~6개 후보 crop과 비교하고 crop offset을 다시 붙여 전체 map 좌표를 얻습니다. 이 방식이 더 빠르고 feature 오매칭 범위도 줄입니다.
+
+현재 한 이미지 안의 실행 순서는 다음과 같습니다.
+
+```text
+CPU SIFT/MAGSAC 완료
+-> 이미지 중심 map 좌표와 zone 확인
+-> RW/TW일 때만 GPU UXO SAHI 실행
+-> UXO bbox center를 H_low_to_map으로 map/world 좌표 변환
+-> RW/TW polygon 내부 detection만 accept
+-> MissionState에 병합
+```
+
+즉 `SIFT -> UXO SAHI` 순차 실행입니다. 이전에 고려했던 SIFT/YOLO 동시 실행은 제거했습니다. 먼저 위치를 알아야 UXO와 시설 파손 중 올바른 모델 하나만 실행할 수 있기 때문입니다.
+
+### 6. 시설 외벽 파손 2장 촬영 Flow
+
+시설 외벽 파손은 사진 한 장만으로 zone과 파손 상태를 동시에 결정하지 않습니다. 반드시 연속된 두 장을 사용합니다.
+
+첫 번째 사진은 위치 확인샷입니다.
+
+```text
+건물 바로 위에서 수직에 가깝게 촬영
+-> SIFT/MAGSAC으로 map 위치 확인
+-> 이미지 중심이 FA-xx polygon인지 확인
+-> FacilityCloseupTarget(zone, world_cm, map_version, source_image_id) 생성
+-> MissionState.pending_facility_closeup에 저장
+-> 이 사진에는 파손 YOLO를 실행하지 않음
+```
+
+두 번째 사진은 외벽 파손샷입니다.
+
+```text
+짐벌을 기울여 같은 건물 외벽과 파손 부위를 촬영
+-> 다음 비-overview 이미지가 inbox에 들어옴
+-> pending target이 있으므로 SIFT 없이 FACILITY_CLOSEUP route
+-> facility damage SAHI/YOLO 실행
+-> target에 저장된 FA-xx zone을 결과에 적용
+-> normal 또는 destroy 상태를 MissionState에 병합
+-> pending target은 한 번 소비하고 제거
+```
+
+overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
+
+### 7. SAHI 공통 실행기의 의미
+
+`detectors/sahi_inference.py`는 UXO 모델과 시설 파손 모델을 합친 모델이 아닙니다.
+
+```text
+SahiUXODetector
+  - models/uxo/best.pt
+  - cluster / dumb / missile class 해석
+
+FacilityCloseupDetector
+  - models/building_exterior/best.pt
+  - normal / damage class 해석
+```
+
+두 detector가 공통으로 필요로 하는 아래 실행 절차만 `SahiInferenceEngine`으로 분리했습니다.
+
+- 원본 이미지에서 겹치는 tile 생성
+- tile 크기와 overlap 설정 적용
+- 지원되는 SAHI API의 `batch_size`로 여러 tile을 한 GPU batch에서 추론
+- tile bbox를 원본 이미지 좌표로 복원
+- overlap detection 후처리
+- 모델을 최초 사용 시 한 번만 lazy-load하고 이후 재사용
+- SAHI 실패 시 plain YOLO fallback
+- 모델 파일이 없는 개발 환경의 dummy 처리
+
+task별 모델 경로, class 이름, dummy 결과, 최종 `Detection` 변환은 각 wrapper detector에 남아 있습니다. 따라서 UXO SAHI 설정이나 파손 SAHI 설정을 독립적으로 바꿀 수 있습니다.
+
+여기서 batch는 여러 원본 사진을 한 번에 추론한다는 뜻이 아닙니다.
+
+```text
+여러 원본 사진: FIFO로 한 장씩 route
+한 원본 사진 내부: SAHI tile 여러 개를 GPU batch로 추론
+```
+
+### 8. 여러 사진, overlap, CPU/GPU 정책
+
+여러 원본 사진이 한꺼번에 들어오면 watcher thread는 모두 FIFO queue에 넣습니다. main consumer는 한 장씩 순차 처리하지만 watcher는 추론 중에도 다음 파일을 계속 발견할 수 있습니다.
+
+CPU/GPU 실행 원칙:
+
+- undistort와 SIFT/MAGSAC은 CPU 단계입니다.
+- 위치 판정 후 UXO 또는 시설 파손 GPU 모델 하나만 실행합니다.
+- crater/facility overview 모델은 overview flow에서만 실행합니다.
+- detector 모델은 lazy-load 후 메모리에 유지해 매 사진마다 다시 로드하지 않습니다.
+- 정합 실패, FA 위치 확인샷, map 밖 사진에는 불필요한 GPU 추론을 실행하지 않습니다.
+
+저고도 사진 overlap 때문에 같은 UXO가 여러 장에 잡히면 다음 기준으로 하나의 cluster에 병합합니다.
+
+- 같은 zone이어야 함
+- map/world 좌표 거리가 설정값 이하여야 함
+- 대표 관측은 inlier 수, confidence, reprojection error를 비교해 선택
+- source image 목록과 관측 횟수는 누적
+- 새 사진에서 미검출됐다는 이유만으로 기존 UXO를 바로 삭제하지 않음
+
+### 9. MissionState와 변경 JSON 전송
+
+detector 결과를 곧바로 JSON으로 보내지 않습니다. 모든 결과는 먼저 `MissionState`에 병합합니다.
+
+```text
+MissionState
+  - map_state / map_version
+  - candidate_crops
+  - pending_low_alt
+  - pending_facility_closeup
+  - craters
+  - facilities
+  - uxo_clusters
+  - runway_available_length
+```
+
+UXO 규칙:
+
+- 불발탄은 RW/TW 구역 내부 결과만 저장
+- 대회 규정상 한 구역에는 최대 1개
+- 같은 구역의 중복 관측은 confidence와 geo quality 기준으로 대표값 갱신
+- 추가 촬영으로 새 UXO가 확인되거나 종류/구역/개수가 달라지면 state 변경
+
+현재 구현은 같은 zone + 거리 기준 cluster 병합까지 되어 있지만, 같은 zone에서 멀리 떨어진 두 cluster가 생기는 것을 막는 **zone별 최대 1개 강제 정책은 아직 구현해야 합니다.**
+
+시설 규칙:
+
+- `fire > destroy > normal` 우선순위 적용
+- 근접샷에서 확인한 destroy/fire를 이후 overview normal이 덮어쓰지 않음
+- 위치 확인샷은 시설 상태를 바꾸지 않고 target만 예약
+
+JSON 전송:
+
+```text
+state update
+-> 관련 JSON payload 생성
+-> schema validation
+-> stable hash 계산
+-> 마지막 성공 payload hash와 비교
+-> 다르면 저장 및 서버 전송
+-> 같으면 전송 생략
+```
+
+변경 관계:
+
+- UXO 추가/종류/구역 변경: `uxo_detect.json`
+- 활주로 UXO 개수 변경: `uxo_count.json`
+- 폭파구 변경: `crater_detect.json`, `crater_count.json`, `runway_status.json`
+- 시설 상태 변경: `facility_status.json`
+- 보고서 자동 재전송 여부: config 정책으로 관리
+
+서버 전송 실패 시 HTTP client가 즉시 재시도하고, 계속 실패하면 pending 목록에 남겨 다음 이미지 처리 전과 종료 시 다시 시도합니다. process 재시작 후에도 pending을 복구하는 디스크 영속 queue는 아직 보강 대상입니다.
+
+### 10. 대회장 변경에 대비한 원칙
+
+- marker ID와 실제 좌표는 config에서 변경
+- RW/TW/FA polygon은 field map config에서 변경
+- SIFT/MAGSAC threshold와 후보 crop 수는 config에서 변경
+- UXO와 파손 SAHI tile/batch/confidence는 각각 config에서 변경
+- detector는 공통 interface 뒤에 두어 모델 교체가 router에 영향을 주지 않게 함
+- router는 flow 선택만 하고 vision/model/JSON 세부 로직을 갖지 않음
+- training과 calibration은 main event pipeline에서 import하거나 실행하지 않음
+- 모든 실패는 route, image_id, geo quality, target, state change와 함께 로그로 남김
+
+현장 우선 보강 순서는 다음입니다.
+
+1. 첫 이미지 overview 강제 정책
+2. overview의 FA/RW/TW crop별 detector dispatch
+3. UXO zone별 최대 1개 state 제약
+4. facility target 취소/만료 및 잘못된 촬영 순서 복구
+5. 실패 JSON과 마지막 성공 hash의 디스크 영속화
+6. 실제 모델과 GPU 환경에서 SAHI batch size 및 VRAM 튜닝
 
 ## 2026-07-08 현재 핵심 결정
 
@@ -96,9 +372,10 @@ low-alt 처리 흐름:
 
 ```text
 low-alt image
--> optional undistort
+-> required undistort
 -> CPU: SIFT + USAC_MAGSAC으로 H_low_to_map 계산
--> GPU: 원본 또는 undistort low-alt image에서 UXO YOLO/SAHI 실행
+-> map 중심 zone으로 UXO / 시설 위치 확인 / 무시 route 결정
+-> RW/TW인 경우에만 undistorted low-alt image에서 UXO YOLO/SAHI 실행
 -> UXO bbox center만 H_low_to_map으로 world/map 좌표 변환
 -> RW/TW polygon 내부면 accept
 -> FA/building/map 밖이면 reject
@@ -252,10 +529,12 @@ python -m bda_pipeline.app.run_mission \
 4. 이미지 수신
 5. image_id 생성
 6. 이미지 로드
-7. optional undistort
+7. required undistort
 8. ArUco 탐지
 9. expected ArUco 4개 있으면 overview
-10. 없으면 low-alt
+10. marker가 없고 facility target이 있으면 facility-closeup
+11. marker와 target이 없으면 SIFT/MAGSAC geolocation
+12. geolocation zone에 따라 FA 위치 확인 또는 RW/TW UXO flow
 ```
 
 overview:
