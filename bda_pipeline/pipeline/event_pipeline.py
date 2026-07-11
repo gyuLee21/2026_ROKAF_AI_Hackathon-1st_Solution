@@ -12,6 +12,11 @@ from bda_pipeline.core.exceptions import InitialOverviewRequiredError
 from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
+from bda_pipeline.detectors.factory import (
+    make_facility_closeup_detector,
+    make_overview_damage_detector,
+    make_uxo_detector,
+)
 from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
 from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
@@ -541,41 +546,10 @@ class EventMissionPipeline:
         return f"{timestamp_for_path()}_{self.processed_count + 1:04d}_{safe_stem}"
 
     def _make_overview_damage_detector(self) -> OverviewDamageDetector:
-        class_map = self.config.get("class_map", {})
-        model_paths = self.config.get("model_paths", {}).get("models", {})
-        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
-        damage_cfg = model_paths.get("overview_damage", {})
-        return OverviewDamageDetector(
-            Path(damage_cfg.get("path", "models/overview_damage/best.pt")),
-            int(damage_cfg.get("imgsz", 1280)),
-            float(damage_cfg.get("conf", 0.25)),
-            class_map,
-            dummy_if_missing=dummy,
-            logger=self.logger,
-        )
+        return make_overview_damage_detector(self.config, self.logger)
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
-        model_paths = self.config.get("model_paths", {}).get("models", {})
-        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
-        closeup_model_cfg = model_paths.get("facility_closeup", {})
-        closeup_cfg = self.event_cfg.get("facility_closeup", {})
-        return FacilityCloseupDetector(
-            Path(closeup_model_cfg.get("path", "models/building_exterior/best.pt")),
-            int(closeup_model_cfg.get("imgsz", 640)),
-            float(closeup_model_cfg.get("conf", 0.25)),
-            self.config.get("class_map", {}),
-            sahi_config=closeup_cfg.get("sahi", {}),
-            dummy_if_missing=dummy,
-            logger=self.logger,
-        )
+        return make_facility_closeup_detector(self.config, self.logger)
 
     def _make_sahi_uxo_detector(self) -> SahiUXODetector:
-        model_paths = self.config.get("model_paths", {}).get("models", {})
-        uxo_cfg = model_paths.get("uxo", {})
-        return SahiUXODetector(
-            model_path=Path(uxo_cfg.get("path", "models/uxo/best.pt")),
-            class_map=self.config.get("class_map", {}),
-            config=self.event_cfg.get("sahi_uxo", {}),
-            dummy_if_missing=bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False)),
-            logger=self.logger,
-        )
+        return make_uxo_detector(self.config, self.logger)
