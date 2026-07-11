@@ -30,7 +30,7 @@ class CandidateCropBuilder:
         zone_mapper: ZoneMapper,
         scale_px_per_cm: float,
         margin_px: int = 250,
-        max_crops: int = 4,
+        max_crops: int = 6,
         logger: logging.Logger | None = None,
     ):
         self.zone_mapper = zone_mapper
@@ -47,6 +47,10 @@ class CandidateCropBuilder:
             ("tw_a", [z for z in self.zone_mapper.all_zones() if z.startswith("TW-A")]),
             ("tw_b", [z for z in self.zone_mapper.all_zones() if z.startswith("TW-B")]),
             ("rw_tw", [z for z in self.zone_mapper.all_zones() if z.startswith(("RW-", "TW-A", "TW-B"))]),
+            # FA-01/02/03 (경기장 위쪽)과 FA-04/05/06 (아래쪽)은 활주로/유도로를 사이에 두고
+            # 양 끝에 떨어져 있어 tw_a/tw_b와 같은 이유로 하나의 crop으로 합치지 않는다.
+            ("fa_top", [z for z in self.zone_mapper.all_zones() if z in ("FA-01", "FA-02", "FA-03")]),
+            ("fa_bottom", [z for z in self.zone_mapper.all_zones() if z in ("FA-04", "FA-05", "FA-06")]),
         ]
         crops: list[CandidateCrop] = []
         for crop_id, zones in specs[: self.max_crops]:
@@ -125,7 +129,7 @@ class CandidateCropBuilder:
     def _zones_intersecting_crop(self, crop_bbox: tuple[int, int, int, int]) -> list[str]:
         related: list[str] = []
         for zone in self.zone_mapper.all_zones():
-            if not zone.startswith(("RW-", "TW-A", "TW-B")):
+            if not zone.startswith(("RW-", "TW-A", "TW-B", "FA-")):
                 continue
             poly = [(int(x * self.scale), int(y * self.scale)) for x, y in self._zone_polygon(zone)]
             zone_bbox = tuple(int(v) for v in _bbox_from_points(poly))

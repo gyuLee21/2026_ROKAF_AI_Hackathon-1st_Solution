@@ -44,7 +44,7 @@ event_pipeline:
   candidate_crops:
     margin_px: 250
     overlap_ratio: 0.35
-    max_crops: 4
+    max_crops: 6
   registration:
     sift_nfeatures: 4000
     lowe_ratio: 0.75
