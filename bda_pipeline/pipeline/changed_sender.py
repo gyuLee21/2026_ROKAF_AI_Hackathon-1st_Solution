@@ -38,14 +38,15 @@ class ChangedJsonSender:
         self.send_report_on_change = send_report_on_change
         self.logger = logger or logging.getLogger("bda_pipeline")
         self.last_hashes: dict[str, str] = {}
+        self.pending_filenames: set[str] = set()
 
     def send_start_once(self) -> list[Path]:
         return self.send_changed({"start.json"}, force=True)
 
     def send_changed(self, filenames: set[str], force: bool = False) -> list[Path]:
-        if not filenames:
+        if not filenames and not self.pending_filenames:
             return []
-        targets = set(filenames)
+        targets = set(filenames) | self.pending_filenames
         if self.send_report_on_change and any(name != "start.json" for name in targets):
             targets.add("report.json")
         payloads = self.builder.build_all(self.state.to_mission_result())
@@ -62,12 +63,19 @@ class ChangedJsonSender:
                 self.validator.validate_payload(name, payload)
             path = atomic_write_json(self.outbox / name, payload)
             self.archive.copy_json(path)
-            self.last_hashes[name] = digest
-            self.dashboard.send_json_file(path)
+            if self.dashboard.send_json_file(path):
+                self.last_hashes[name] = digest
+                self.pending_filenames.discard(name)
+            else:
+                self.pending_filenames.add(name)
+                self.logger.warning("JSON remains pending after send failure: %s", name)
             written.append(path)
         if written:
             self.logger.info("changed JSON written/sent: %s", ", ".join(path.name for path in written))
         return written
+
+    def retry_pending(self) -> list[Path]:
+        return self.send_changed(set())
 
     def _payload_hash(self, payload: dict) -> str:
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")

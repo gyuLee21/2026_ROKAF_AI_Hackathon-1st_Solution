@@ -17,6 +17,7 @@ from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
+from bda_pipeline.io.image_watcher import DirectoryImageWatcher, ImageWatchService
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.io.local_image_source import LocalImageSource
 from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
@@ -116,7 +117,8 @@ class EventMissionPipeline:
             self._watch(source, max_images, latest_only, poll_sec)
         else:
             for path in self._collect_once(source, max_images, latest_only):
-                self.process_image(path)
+                self._dispatch_image(path)
+        self.changed_sender.retry_pending()
         self.timings["total_time"] = time.perf_counter() - started
         self.archive.save_json("mission_result.json", self.state.to_mission_result().to_dict())
         self.archive.save_json("timings.json", self.timings)
@@ -124,6 +126,10 @@ class EventMissionPipeline:
             self.archive.save_json("map_state.json", self.state.map_state.to_dict())
         self.logger.info("event pipeline done processed=%s archive=%s", self.processed_count, self.archive.root)
         return 0
+
+    def _dispatch_image(self, image_path: Path) -> None:
+        self.changed_sender.retry_pending()
+        self.process_image(image_path)
 
     def process_image(self, image_path: Path) -> None:
         image_id = self._make_image_id(image_path)
@@ -276,11 +282,37 @@ class EventMissionPipeline:
                 images = [latest] if latest else []
             else:
                 images = source_obj.get_unprocessed_images()
-        return [path for path in images[:max_images] if path is not None]
+        if max_images > 0:
+            images = images[:max_images]
+        return [path for path in images if path is not None]
 
     def _watch(self, source: str, max_images: int, latest_only: bool, poll_sec: float) -> None:
+        if source == "local":
+            if latest_only:
+                self.logger.warning("latest_only is ignored in watch mode so incoming images are not dropped")
+            watcher_cfg = self.event_cfg.get("watcher", {})
+            watcher = DirectoryImageWatcher(
+                directory=Path(self.config["paths"]["local_inbox"]),
+                stable_polls=int(watcher_cfg.get("stable_polls", 2)),
+                ignore_existing_on_start=bool(watcher_cfg.get("ignore_existing_on_start", False)),
+                logger=self.logger,
+            )
+            service = ImageWatchService(
+                watcher=watcher,
+                poll_sec=poll_sec,
+                queue_size=int(watcher_cfg.get("queue_size", 0)),
+                logger=self.logger,
+            )
+            stats = service.run(self._dispatch_image, max_images=max_images)
+            self.logger.info(
+                "local image watch stopped discovered=%s processed=%s failed=%s",
+                stats.discovered,
+                stats.processed,
+                stats.failed,
+            )
+            return
+
         processed = 0
-        local_source = LocalImageSource(Path(self.config["paths"]["local_inbox"])) if source == "local" else None
         receiver = None
         if source == "adb":
             receiver = ADBDroneReceiver(
@@ -292,14 +324,10 @@ class EventMissionPipeline:
         while max_images <= 0 or processed < max_images:
             if source == "adb" and receiver is not None:
                 images = receiver.poll_new_images()
-            elif local_source is not None:
-                images = local_source.get_unprocessed_images()
-                if latest_only and images:
-                    images = [images[-1]]
             else:
                 images = []
             for path in images:
-                self.process_image(path)
+                self._dispatch_image(path)
                 processed += 1
                 if max_images > 0 and processed >= max_images:
                     return

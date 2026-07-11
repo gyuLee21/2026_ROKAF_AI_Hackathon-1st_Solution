@@ -29,7 +29,11 @@ event_pipeline:
   enabled: false
   watch: false
   poll_sec: 2
-  max_images: 20
+  max_images: 0  # 0 means keep watching until interrupted
+  watcher:
+    stable_polls: 2
+    queue_size: 0  # 0 means unbounded; every completed image is kept
+    ignore_existing_on_start: false
   map_scale_px_per_cm: 10
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
