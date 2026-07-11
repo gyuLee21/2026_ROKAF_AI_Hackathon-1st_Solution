@@ -1,11 +1,21 @@
 mission:
   mission_code: "TEST1234"
+execution:
+  mode: "event"  # event: incoming image routing, batch: one-shot analysis
+  source: "local"  # local or adb
+  watch: true
+  send: false  # set true only for the real competition server
+  max_images: 0  # 0 means keep watching until interrupted
+  latest_only: false
+  poll_sec: 2
+  skip_gemini: false
+  skip_validation: false
+  debug: false
 server:
   dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
   timeout_sec: 10
   retry_count: 3
   retry_sleep_sec: 1
-  send_enabled: false
 paths:
   local_inbox: "data/local_inbox"
   ai_outbox: "data/ai_outbox"
@@ -19,17 +29,9 @@ adb:
   poll_sec: 3
   ignore_existing_on_start: true
 pipeline:
-  source: "local"
-  dry_run: true
-  max_images: 3
-  process_latest_only: true
   save_debug_images: true
   dummy_if_model_missing: true
 event_pipeline:
-  enabled: false
-  watch: false
-  poll_sec: 2
-  max_images: 0  # 0 means keep watching until interrupted
   watcher:
     stable_polls: 2
     queue_size: 0  # 0 means unbounded; every completed image is kept

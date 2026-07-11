@@ -24,6 +24,10 @@ def main(argv: list[str] | None = None) -> int:
         args.config,
         "--source",
         "local",
+        "--batch-mode",
+        "--no-watch",
+        "--max-images",
+        "0",
         "--dry-run",
         "--skip-gemini",
     ]
@@ -34,4 +38,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

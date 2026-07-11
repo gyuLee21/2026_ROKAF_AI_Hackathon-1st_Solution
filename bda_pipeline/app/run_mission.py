@@ -12,6 +12,7 @@ from typing import Any
 from bda_pipeline.analysis.result_aggregator import ResultAggregator
 from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
 from bda_pipeline.core.config_loader import ensure_directories, load_all_configs
+from bda_pipeline.core.execution_settings import ExecutionSettings
 from bda_pipeline.core.logging_utils import setup_logging
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.detectors.crater_detector import CraterDetector
@@ -170,41 +171,54 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     if args.mission_code:
         config["mission"]["mission_code"] = args.mission_code
-    if args.source:
-        config["pipeline"]["source"] = args.source
-    if args.max_images is not None:
-        config["pipeline"]["max_images"] = args.max_images
-    if args.latest_only:
-        config["pipeline"]["process_latest_only"] = True
+
+    mode_override = None
+    if args.event_mode is True:
+        mode_override = "event"
+    elif args.event_mode is False:
+        mode_override = "batch"
+    settings = ExecutionSettings.from_config(config).with_overrides(
+        mode=mode_override,
+        source=args.source,
+        watch=args.watch,
+        send=args.send,
+        max_images=args.max_images,
+        latest_only=args.latest_only,
+        poll_sec=args.poll_sec,
+        skip_gemini=args.skip_gemini,
+        skip_validation=args.skip_validation,
+        debug=args.debug,
+    )
 
     mission_code = config["mission"]["mission_code"]
-    dry_run = bool(args.dry_run or not args.send)
+    dry_run = not settings.send
     outbox = Path(config["paths"]["ai_outbox"])
     archive = RunArchive(Path(config["paths"]["runs"]))
-    logger = setup_logging(archive.logs_dir / "pipeline.log", debug=args.debug)
+    logger = setup_logging(archive.logs_dir / "pipeline.log", debug=settings.debug)
+    logger.info(
+        "execution mode=%s source=%s watch=%s send=%s max_images=%s",
+        settings.mode,
+        settings.source,
+        settings.watch,
+        settings.send,
+        settings.max_images,
+    )
     _state(logger, "IDLE")
 
-    if args.event_mode:
-        event_cfg = config.setdefault("event_pipeline", {})
-        if args.watch:
-            event_cfg["watch"] = True
-        if args.poll_sec is not None:
-            event_cfg["poll_sec"] = args.poll_sec
-        if args.max_images is not None:
-            event_cfg["max_images"] = args.max_images
+    if settings.event_mode:
         pipeline = EventMissionPipeline(
             config=config,
             archive=archive,
             logger=logger,
             dry_run=dry_run,
-            skip_validation=args.skip_validation,
+            skip_validation=settings.skip_validation,
         )
         return pipeline.run(
-            source=config["pipeline"].get("source", "local"),
-            max_images=int(event_cfg.get("max_images", config["pipeline"].get("max_images", 20))),
-            latest_only=bool(config["pipeline"].get("process_latest_only", True)),
-            watch=bool(event_cfg.get("watch", False)),
-            poll_sec=float(event_cfg.get("poll_sec", 2)),
+            source=settings.source,
+            max_images=settings.max_images,
+            latest_only=settings.latest_only,
+            watch=settings.watch,
+            poll_sec=settings.poll_sec,
         )
 
     timings: dict[str, float] = {}
@@ -220,7 +234,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     timings["start_json_time"] = time.perf_counter() - start_t
     _state(logger, "START_JSON_CREATED")
 
-    if not args.skip_validation:
+    if not settings.skip_validation:
         validator.validate_file(start_path)
 
     server_cfg = config["server"]
@@ -234,7 +248,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         failed_dir=Path(config["paths"]["failed"]),
         logger=logger,
     )
-    if args.send:
+    if settings.send:
         dashboard.send_json_file(start_path)
 
     _state(logger, "WAITING_IMAGE")
@@ -242,9 +256,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
     try:
         images = _collect_images(
             config,
-            source=config["pipeline"].get("source", "local"),
-            max_images=int(config["pipeline"].get("max_images", 3)),
-            latest_only=bool(config["pipeline"].get("process_latest_only", True)),
+            source=settings.source,
+            max_images=settings.max_images,
+            latest_only=settings.latest_only,
             logger=logger,
         )
     except Exception as exc:
@@ -313,7 +327,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     _state(logger, "ANALYSIS_DONE")
 
     report_t = time.perf_counter()
-    result.report_text = _generate_report(result, json_builder, config, args.skip_gemini, logger)
+    result.report_text = _generate_report(result, json_builder, config, settings.skip_gemini, logger)
     timings["gemini_report_time"] = time.perf_counter() - report_t
     _state(logger, "REPORT_DONE")
 
@@ -324,15 +338,15 @@ def run_pipeline(args: argparse.Namespace) -> int:
     timings["json_write_time"] = time.perf_counter() - write_t
     _state(logger, "JSON_WRITTEN")
 
-    if not args.skip_validation:
+    if not settings.skip_validation:
         validator.validate_files(json_paths)
         _state(logger, "JSON_VALIDATED")
 
     send_t = time.perf_counter()
     send_paths = [outbox / name for name in JSON_FILENAMES]
-    dashboard.send_json_files(send_paths if args.send else [])
+    dashboard.send_json_files(send_paths if settings.send else [])
     timings["send_time"] = time.perf_counter() - send_t
-    if args.send:
+    if settings.send:
         _state(logger, "SENT")
 
     timings["total_time"] = time.perf_counter() - total_start
@@ -351,15 +365,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--mission-code", required=False)
     parser.add_argument("--source", choices=["local", "adb"], default=None)
     parser.add_argument("--config", default="configs/mission.yaml")
-    parser.add_argument("--send", action="store_true", help="Actually send JSON files to dashboard_json.")
-    parser.add_argument("--dry-run", action="store_true", help="Do not send JSON files.")
+    send_group = parser.add_mutually_exclusive_group()
+    send_group.add_argument("--send", dest="send", action="store_true", default=None, help="Override YAML and send JSON files.")
+    send_group.add_argument("--dry-run", dest="send", action="store_false", help="Override YAML and disable network sends.")
     parser.add_argument("--max-images", type=int, default=None)
-    parser.add_argument("--latest-only", action="store_true")
-    parser.add_argument("--skip-gemini", action="store_true")
-    parser.add_argument("--skip-validation", action="store_true")
-    parser.add_argument("--debug", action="store_true")
-    parser.add_argument("--event-mode", action="store_true", help="Process each incoming image through overview/low-alt routing.")
-    parser.add_argument("--watch", action="store_true", help="Keep watching the image source in event mode.")
+    latest_group = parser.add_mutually_exclusive_group()
+    latest_group.add_argument("--latest-only", dest="latest_only", action="store_true", default=None)
+    latest_group.add_argument("--all-images", dest="latest_only", action="store_false")
+    gemini_group = parser.add_mutually_exclusive_group()
+    gemini_group.add_argument("--skip-gemini", dest="skip_gemini", action="store_true", default=None)
+    gemini_group.add_argument("--use-gemini", dest="skip_gemini", action="store_false")
+    validation_group = parser.add_mutually_exclusive_group()
+    validation_group.add_argument("--skip-validation", dest="skip_validation", action="store_true", default=None)
+    validation_group.add_argument("--validate", dest="skip_validation", action="store_false")
+    parser.add_argument("--debug", action="store_true", default=None)
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--event-mode", dest="event_mode", action="store_true", default=None, help="Override YAML and use event routing.")
+    mode_group.add_argument("--batch-mode", dest="event_mode", action="store_false", help="Override YAML and use one-shot batch analysis.")
+    watch_group = parser.add_mutually_exclusive_group()
+    watch_group.add_argument("--watch", dest="watch", action="store_true", default=None, help="Override YAML and keep watching for images.")
+    watch_group.add_argument("--no-watch", dest="watch", action="store_false", help="Override YAML and collect images once.")
     parser.add_argument("--poll-sec", type=float, default=None, help="Polling interval for --watch event mode.")
     return parser
 
