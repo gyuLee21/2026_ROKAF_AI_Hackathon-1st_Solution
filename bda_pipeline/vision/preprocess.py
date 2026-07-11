@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -39,18 +40,22 @@ def save_image(path: Path, image: np.ndarray) -> bool:
         return False
 
 
-def undistort_if_configured(image: np.ndarray, config: dict[str, Any]) -> np.ndarray:
+def undistort_if_configured(
+    image: np.ndarray,
+    config: dict[str, Any],
+    logger: logging.Logger | None = None,
+) -> np.ndarray:
+    logger = logger or logging.getLogger("bda_pipeline")
     if not config.get("undistort_enabled", False):
         return image
-    camera_matrix = config.get("camera_matrix")
-    distortion_coeffs = config.get("distortion_coeffs")
-    if camera_matrix is None or distortion_coeffs is None:
+    camera_profile = config.get("camera_profile")
+    if not camera_profile:
+        logger.warning("undistort enabled but camera_profile is not configured; using raw image")
         return image
     try:
-        import cv2
+        from bda_pipeline.calibration.undistort import undistort_with_profile_path
 
-        k = np.array(camera_matrix, dtype=float)
-        d = np.array(distortion_coeffs, dtype=float)
-        return cv2.undistort(image, k, d)
-    except Exception:
+        return undistort_with_profile_path(image, Path(camera_profile), logger=logger)
+    except Exception as exc:
+        logger.warning("undistort preprocessing failed; using raw image: %s", exc)
         return image

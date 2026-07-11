@@ -39,8 +39,7 @@ event_pipeline:
     save_bev: true
   preprocessing:
     undistort_enabled: false
-    camera_matrix: null
-    distortion_coeffs: null
+    camera_profile: "configs/camera/dji_neo2.yaml"
   candidate_crops:
     margin_px: 250
     overlap_ratio: 0.35

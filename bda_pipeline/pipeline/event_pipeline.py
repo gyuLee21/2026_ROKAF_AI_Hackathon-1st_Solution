@@ -130,7 +130,7 @@ class EventMissionPipeline:
         self.processed_count += 1
         image = load_image(image_path)
         self.archive.copy_input(image_path)
-        image = undistort_if_configured(image, self.event_cfg.get("preprocessing", {}))
+        image = undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
         markers = self.aruco_estimator.detect_markers(image)
         self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
         if self.overview_builder.is_overview(markers):
