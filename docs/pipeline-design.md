@@ -533,8 +533,9 @@ MissionState
 ChangedJsonSender
   - MissionState -> MissionResult -> JSON payload
   - payload hash 비교
-  - 이전 전송과 다르면 저장/전송
+  - 마지막 전송 성공 payload와 다르면 저장/전송
   - 같으면 전송 생략
+  - 전송 실패 payload는 pending으로 유지하고 다음 이미지 전/종료 시 재시도
 ```
 
 목표 보강:
@@ -559,6 +560,8 @@ Facility:
 | 항목 | 현재 상태 | 비고 |
 | --- | --- | --- |
 | 중앙 라우터 | 부분 구현 | `EventMissionPipeline.process_image()`가 ArUco 기준 라우팅 |
+| local inbox 지속 감시 | 구현 | 안정화 검사 후 별도 watcher thread에서 FIFO queue 적재 |
+| 다중 이미지 동시 유입 | 구현 | 모든 완성 이미지를 queue에 넣고 라우터는 순차 처리 |
 | 첫 이미지 overview 강제 | 미구현 | 현재는 marker 없으면 low-alt pending |
 | ArUco 4개 overview 판별 | 구현 | `OverviewMapBuilder.is_overview()` |
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
@@ -573,7 +576,7 @@ Facility:
 | RW/TW 내부 UXO만 반영 | 구현 | zone prefix filter |
 | overlap 이미지 UXO merge | 부분 구현 | 같은 zone + 거리 기준 |
 | 한 구간 UXO 최대 1개 | 미구현 | state policy 보강 필요 |
-| 변경 시 JSON 재전송 | 구현 | `ChangedJsonSender` hash 비교 |
+| 변경 시 JSON 재전송 | 구현 | 성공 hash 비교, 실패 payload pending 재시도 |
 | 건물 외벽 파손 flow | 미구현 | 별도 router branch/model/state 필요 |
 | tilted camera 판별 | 미구현 | metadata/EXIF/gimbal angle 또는 heuristic 필요 |
 

@@ -176,6 +176,19 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --
 python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --event-mode --watch --send
 ```
 
+local watch mode는 `data/local_inbox`를 계속 감시합니다. 파일 크기와 수정 시각이 설정된 횟수만큼 연속으로 같아야 완성된 이미지로 인정하며, `.part` 파일은 처리하지 않습니다. 여러 이미지가 한 번에 들어오면 감시 스레드가 모두 FIFO queue에 넣고 `EventMissionPipeline.process_image()` 라우터가 한 장씩 순서대로 처리합니다. 추론 중에도 감시는 계속됩니다.
+
+```yaml
+event_pipeline:
+  max_images: 0  # 0이면 Ctrl+C까지 계속 감시
+  watcher:
+    stable_polls: 2
+    queue_size: 0  # 0이면 queue 크기 제한 없음
+    ignore_existing_on_start: false
+```
+
+watch mode에서는 `--latest-only`를 지정해도 사진 유실 방지를 위해 모든 새 이미지를 처리합니다. 프로그램을 다시 시작했을 때 이전 파일을 무시하려면 `ignore_existing_on_start: true`로 설정합니다.
+
 event mode의 판단 기준은 단순하게 유지합니다.
 
 ```text
