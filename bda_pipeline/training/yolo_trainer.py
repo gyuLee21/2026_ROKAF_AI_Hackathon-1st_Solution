@@ -10,7 +10,7 @@ from typing import Any
 from bda_pipeline.core.config_loader import load_yaml
 
 
-SUPPORTED_TASKS = ("crater", "facility", "uxo")
+SUPPORTED_TASKS = ("overview_damage", "uxo", "facility_closeup")
 
 
 @dataclass(frozen=True)
