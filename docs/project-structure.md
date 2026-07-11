@@ -121,6 +121,7 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 
 - 이미지 단위 event pipeline
 - `image_router.py`의 overview / geolocate / facility-closeup routing
+- 전체 BEV SIFT cache와 저고도 단일 FLANN/MAGSAC 정합
 - SIFT 위치 판정 후 UXO 또는 시설 파손 detector 선택
 - state 변경 시 JSON 전송
 

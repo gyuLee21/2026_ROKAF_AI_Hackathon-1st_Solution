@@ -228,7 +228,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
    -> overview pipeline
       -> H_overview_to_map 계산
       -> BEV map 생성
-      -> RW/TW 중심 candidate crop 3~4개 생성
+      -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
       -> crater/facility 분석
       -> state 변경 시 관련 JSON만 전송
 -> ArUco 4개 미검출
@@ -253,7 +253,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
 - UXO SAHI는 `event_pipeline.sahi_uxo`, 시설 근접샷 SAHI는 `event_pipeline.facility_closeup.sahi`에서 조절합니다.
-- SIFT/MAGSAC threshold, candidate crop margin, UXO cluster 병합 거리는 모두 `event_pipeline` 설정에서 조절합니다.
+- 전체-map/저고도 SIFT 특징 수, MAGSAC threshold, UXO cluster 병합 거리는 모두 `event_pipeline` 설정에서 조절합니다.
 
 여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 한 이미지 내부에서는 CPU SIFT가 먼저 위치를 확정하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
 

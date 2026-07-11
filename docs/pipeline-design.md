@@ -114,11 +114,11 @@ RW/TW crop
 -> 폭파구 위치와 크기 판정
 -> 활주로 폭파구 개수 및 가용 길이 재계산
 
-RW/TW/FA 넓은 candidate crop
--> 이후 저고도 SIFT 정합용 descriptor cache 생성
+전체 5000x4000 BEV map
+-> 이후 저고도 정합용 SIFT descriptor와 FLANN index 1회 생성
 ```
 
-목표 설계는 detector별 crop 추론입니다. 현재 구현은 crop과 descriptor cache는 만들지만 crater/facility detector를 원본 overview 이미지에 실행하고 Homography로 좌표를 옮기는 단계이므로, `FA crop -> facility`, `RW/TW crop -> crater` dispatch는 보강 대상입니다.
+목표 설계는 overview detector별 crop 추론입니다. 현재 crater/facility detector는 원본 overview 이미지에 실행하고 Homography로 좌표를 옮기므로, `FA crop -> facility`, `RW/TW crop -> crater` dispatch는 별도 보강 대상입니다. 이 detector crop은 저고도 SIFT 정합과 관계가 없습니다.
 
 ### 5. 저고도 위치 정합과 UXO Flow
 
@@ -127,14 +127,55 @@ RW/TW/FA 넓은 candidate crop
 ```text
 undistorted low-alt image
 -> SIFT feature 추출
--> BEV map에서 미리 만든 겹치는 candidate crop과 descriptor matching
+-> 전체 BEV map의 캐시된 descriptor/FLANN index와 matching 1회
 -> Lowe ratio test
 -> USAC_MAGSAC Homography와 inlier 계산
--> best crop 선택
--> crop offset을 합성해 H_low_to_map 계산
+-> H_low_to_bev 직접 계산
+-> BEV scale inverse를 합성해 H_low_to_world 계산
 ```
 
-개념적으로는 전체 map과 SIFT 정합하는 것이지만, 5000x4000 map 전체를 매번 직접 비교하지 않습니다. RW/TW/FA를 포함하는 3~6개 후보 crop과 비교하고 crop offset을 다시 붙여 전체 map 좌표를 얻습니다. 이 방식이 더 빠르고 feature 오매칭 범위도 줄입니다.
+5000x4000 map의 SIFT 특징 추출과 FLANN train은 overview map이 갱신될 때 한 번만 수행합니다. 저고도 사진마다 map을 다시 분석하지 않으며, 저고도 SIFT 1회, 캐시된 map index와 FLANN 1회, MAGSAC 1회만 실행합니다. map keypoint가 처음부터 전역 BEV 좌표이므로 crop offset은 필요하지 않습니다.
+
+#### SIFT, FLANN, MAGSAC 역할
+
+세 알고리즘은 대체 관계가 아니라 연속된 세 단계입니다.
+
+```text
+SIFT
+-> 이미지에서 코너/무늬 같은 keypoint 탐지
+-> 회전과 크기 변화에 비교적 강한 128차원 descriptor 생성
+
+FLANN + Lowe ratio test
+-> 저고도 descriptor와 전체 BEV descriptor 중 가까운 후보를 빠르게 검색
+-> 1등과 2등 후보가 너무 비슷한 애매한 match 제거
+
+USAC_MAGSAC
+-> 남은 match 중 하나의 평면 Homography로 설명되는 inlier만 선택
+-> 오매칭을 버리고 H_low_to_bev 계산
+```
+
+SIFT만으로는 두 이미지의 점이 어느 점과 대응하는지 알 수 없고, FLANN만으로는 우연히 비슷한 무늬를 제거할 수 없으며, MAGSAC은 descriptor가 없으면 대응 후보 자체를 만들 수 없습니다. 따라서 세 단계가 모두 필요합니다.
+
+#### LoFTR fallback 판단
+
+LoFTR는 keypoint detector 없이 두 이미지의 dense correspondence를 coarse-to-fine Transformer로 계산합니다. 낮은 texture나 반복 무늬에서 SIFT보다 많은 대응점을 만들 가능성이 있어 fallback 후보로 적합합니다.
+
+다만 LoFTR 특징은 두 이미지의 cross-attention으로 함께 계산되므로 전체 BEV descriptor를 SIFT처럼 완전히 미리 캐시해 두고 저고도 사진마다 가볍게 검색할 수 없습니다. 5000x4000 BEV와 저고도 원본을 그대로 넣는 것도 GPU 메모리와 시간 부담이 큽니다.
+
+따라서 기본 설계는 다음과 같습니다.
+
+```text
+1차: 전체-map SIFT + FLANN + MAGSAC
+-> 품질 통과: 즉시 사용
+-> 품질 실패: geo_failed
+
+선택적 2차 fallback(실제 사진 benchmark 후):
+-> BEV/저고도 이미지를 LoFTR 입력 크기로 축소 또는 제한된 검색 영역 사용
+-> outdoor weight로 pair matching
+-> 동일한 MAGSAC/품질 검사를 다시 통과한 경우에만 사용
+```
+
+현재 기본 코드에는 LoFTR를 넣지 않습니다. 추가 weight와 `kornia`, CUDA PyTorch가 필요하고, 현재 프로젝트 환경의 PyTorch가 CPU build인 문제도 먼저 해결해야 하기 때문입니다.
 
 현재 한 이미지 안의 실행 순서는 다음과 같습니다.
 
@@ -239,7 +280,6 @@ detector 결과를 곧바로 JSON으로 보내지 않습니다. 모든 결과는
 ```text
 MissionState
   - map_state / map_version
-  - candidate_crops
   - pending_low_alt
   - pending_facility_closeup
   - craters
@@ -289,7 +329,7 @@ state update
 
 - marker ID와 실제 좌표는 config에서 변경
 - RW/TW/FA polygon은 field map config에서 변경
-- SIFT/MAGSAC threshold와 후보 crop 수는 config에서 변경
+- 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 config에서 변경
 - UXO와 파손 SAHI tile/batch/confidence는 각각 config에서 변경
 - detector는 공통 interface 뒤에 두어 모델 교체가 router에 영향을 주지 않게 함
 - router는 flow 선택만 하고 vision/model/JSON 세부 로직을 갖지 않음
@@ -335,7 +375,7 @@ world coordinate:
 BEV image coordinate:
   - 단위: pixel
   - 범위: x=0~5000, y=0~4000
-  - SIFT candidate crop, debug image, map matching에 사용
+  - 전체-map SIFT cache, debug image, map matching에 사용
   - world cm 좌표에 scale 10을 곱한 좌표계
 ```
 
@@ -474,7 +514,7 @@ bda_pipeline/
 │
 ├─ core/
 │  ├─ event_models.py
-│  │  - OverviewMap, CandidateCrop, GeoMatchResult, UxoObservation 등
+│  │  - OverviewMap, GlobalMapFeatures, GeoMatchResult, UxoObservation 등
 │  └─ mission_state.py
 │     - map_state, pending_low_alt, crater/facility/uxo state 관리
 │     - UXO cluster merge
@@ -483,10 +523,10 @@ bda_pipeline/
 │  ├─ overview_map.py
 │  │  - ArUco 4개 기반 overview Homography
 │  │  - 5000 x 4000 BEV map 생성
-│  ├─ candidate_crops.py
-│  │  - RW/TW 중심 SIFT 후보 crop 생성
+│  ├─ global_map_features.py
+│  │  - 전체 BEV SIFT descriptor cache 생성
 │  ├─ low_alt_registration.py
-│  │  - low-alt image와 BEV crop 사이 SIFT + USAC_MAGSAC 정합
+│  │  - low-alt image와 전체 BEV 사이 SIFT + FLANN + USAC_MAGSAC 정합
 │  ├─ map_geometry.py
 │  │  - Homography 합성, point/polygon transform, footprint check
 │  ├─ aruco_homography.py
@@ -498,7 +538,7 @@ bda_pipeline/
 │  ├─ crater_detector.py
 │  ├─ facility_detector.py
 │  ├─ facility_closeup_detector.py
-│  │  - 근접 사각(오블리크) 파손 이진 탐지, zone은 last_known_position에서 가져옴
+│  │  - 근접 사각(오블리크) 파손 이진 탐지, zone은 pending target에서 가져옴
 │  ├─ uxo_detector.py
 │  └─ sahi_uxo_detector.py
 │     - low-alt UXO sliced inference wrapper
@@ -543,8 +583,7 @@ overview:
 1. H_overview_to_world_cm 계산
 2. H_overview_to_bev_px 계산
 3. 5000 x 4000 BEV map 저장
-4. RW/TW candidate crop 생성
-5. crop SIFT descriptor cache 생성
+4. 전체 BEV SIFT descriptor/FLANN index cache 생성
 6. crater/facility detector 실행
 7. MissionState 갱신
 8. 변경 JSON만 저장/전송
@@ -555,10 +594,9 @@ low-alt (ArUco 4개 없음):
 
 ```text
 1. 유효한 overview map이 없으면 pending 저장
-2. SIFT/MAGSAC으로 best crop 선택 (RW/TW/FA candidate crop 포함)
-3. H_low_to_crop_px 계산, inlier 분포(coverage) 검증
-4. crop offset을 붙여 H_low_to_bev_px 계산
-5. scale inverse를 붙여 H_low_to_world_cm 계산
+2. 저고도 SIFT와 전체 BEV FLANN matching 1회
+3. USAC_MAGSAC으로 H_low_to_bev_px 계산 및 inlier coverage 검증
+4. scale inverse를 붙여 H_low_to_world_cm 계산
 6. 정합 실패면 detector 없이 geo_failed 기록
 7. 정합 성공 후 이미지 중심의 world zone 판정
 8a. FA zone:
@@ -587,13 +625,13 @@ event_pipeline:
     required: true
     camera_profile: configs/camera/dji_neo2.yaml
   registration:
+    map_sift_nfeatures: 12000
+    low_sift_nfeatures: 4000
     min_good_matches: 50
     min_inliers: 35
     min_inlier_ratio: 0.25
     max_reprojection_error_px: 5.0
     min_inlier_coverage_ratio: 0.30
-  candidate_crops:
-    max_crops: 6
   facility_closeup:
     sahi:
       slice_height: 1024
@@ -704,7 +742,7 @@ image
 
 ### 명시적으로 반려/보류한 것
 
-- crop-per-zone 방식을 활주로/유도로(20개 구역)까지 확장하는 것: 반려. 추론 호출이 20배로 늘어나 비효율적. 크레이터/활주로는 기존 overview 전체 1회 추론 + polygon hit-test(+ 최근접 폴백) 방식 유지. crop 방식은 low-alt 정합(RW/TW/FA candidate crop)에만 적용.
+- crop-per-zone 방식을 활주로/유도로까지 확장하는 것: 반려. 저고도 정합도 후보 crop 반복 비교 대신 전체 BEV descriptor cache와 단일 FLANN/MAGSAC을 사용한다.
 - 고고도 overview에서도 불발탄을 같이 학습/탐지: 보류(우선순위 낮음). 핵심 흐름 안정화 후 시간 남으면 추가 검토.
 - "구간당 불발탄 최대 1개" 등 불확실한 규정은 코드에 하드코딩하지 않고 config 값으로 분리, 대회 당일 공지 확인 후 조정.
 - 건물 외형(종류)으로 시설물을 식별하는 방식: 반려. 위 참고.
@@ -714,7 +752,7 @@ image
 - 실제 드론 calibration 값 K, D 확보
 - raw vs undistort UXO 학습/추론 성능 비교
 - overview ArUco center 4점 방식과 marker corner 16점 방식 비교
-- 실제 대회장 BEV map에서 candidate crop 위치 튜닝
+- 실제 대회장 BEV map에서 전체-map SIFT 특징 수와 정합 threshold 튜닝
 - SIFT/MAGSAC threshold 현장 이미지 기준으로 조정
 - low-alt geo 실패 이미지 재처리/리포트 강화
 - UXO cluster merge distance 현장 스케일 기준 재조정
@@ -831,8 +869,8 @@ new image
   - ArUco 4개 기반 overview routing
   - H_overview_to_world_cm 계산
   - 5000 x 4000 BEV map 생성
-  - RW/TW/FA candidate crop 생성
-  - crop SIFT descriptor cache 생성
+  - 전체 BEV SIFT descriptor cache 생성
+  - map version별 FLANN index 재생성
   - crater/facility detector 실행
   - MissionState 갱신
   - 변경 JSON만 전송
@@ -868,7 +906,7 @@ new image
 구현됨:
   - low-alt image 입력
   - 유효한 BEV map이 없으면 pending_low_alt 저장
-  - BEV candidate crop과 low-alt image 사이 SIFT + USAC_MAGSAC 정합
+  - 전체 BEV cache와 low-alt image 사이 SIFT + FLANN + USAC_MAGSAC 정합
   - H_low_to_crop_px -> H_low_to_bev_px -> H_low_to_world_cm 합성
   - SAHI-style UXO detector wrapper
   - bbox center를 world/map 좌표로 변환
@@ -918,7 +956,7 @@ classes:
 
 ```text
 구현됨:
-  - FA 영역을 포함한 low-alt registration candidate crop
+  - 전체 BEV 정합 결과의 중심 좌표로 FA 위치 확인
   - 정합 성공한 이미지 중심이 FA이면 FacilityCloseupTarget 저장
   - 다음 비-overview 이미지 한 장을 facility_closeup flow로 라우팅
   - 근접샷 파손/정상 SAHI detector와 dummy fallback
@@ -964,7 +1002,7 @@ MissionState
   - uxo_clusters
   - runway_available_length_m
   - map_state
-  - candidate_crops
+  - global_map_features (pipeline cache)
   - pending_low_alt
   - pending_facility_closeup
 
@@ -1003,8 +1041,8 @@ Facility:
 | 첫 이미지 overview 강제 | 미구현 | 현재는 marker 없으면 low-alt pending |
 | ArUco 4개 overview 판별 | 구현 | `OverviewMapBuilder.is_overview()` |
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
-| 시설물 정합 crop 생성 | 구현 | `fa_top`, `fa_bottom` candidate crop 포함 |
-| RW/TW crop 생성 | 구현 | `CandidateCropBuilder` |
+| 전체 BEV SIFT cache | 구현 | map 갱신 시 descriptor/FLANN index 1회 생성 |
+| 단일 global map 정합 | 구현 | 저고도 사진마다 FLANN/MAGSAC 각 1회 |
 | 건물 화재 YOLO | 부분 구현 | detector는 있으나 건물 crop별 실행 아님 |
 | 폭파구 YOLO | 부분 구현 | detector는 있으나 RW/TW crop 전용 실행 아님 |
 | overview UXO 선택 탐지 | 미구현 | 추후 optional detector dispatch |
