@@ -337,7 +337,9 @@ state update
 - 활주로 UXO 개수 변경: `uxo_count.json`
 - 폭파구 변경: `crater_detect.json`, `crater_count.json`, `runway_status.json`
 - 시설 상태 변경: `facility_status.json`
-- 첫 overview 분석 완료 또는 후속 overview의 폭파구/가용 길이 변경: `report.json`
+- 첫 overview에서 보고서 필수 정보가 완성되거나, 이후 활주로 폭파구 개수/가용 길이/상태/운용 여부가 변경: `report.json`
+
+`report.json`은 파일 이벤트 자체가 아니라 보고서에 실제로 포함되는 규칙 기반 값의 signature를 비교한다. 보고 시각은 생성된 문장에는 포함하지만 signature에서는 제외하여, 시간이 흘렀다는 이유로 Gemini를 다시 호출하지 않는다. 현재 보고서에 포함되지 않는 시설/UXO state만 바뀐 경우에도 재전송하지 않는다.
 
 상황보고는 event mode에서도 실제 Gemini API를 호출합니다.
 
@@ -379,6 +381,12 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 4. facility target 취소/만료 및 잘못된 촬영 순서 복구
 5. 실패 JSON과 마지막 성공 hash의 디스크 영속화
 6. 실제 모델과 GPU 환경에서 SAHI batch size 및 VRAM 튜닝
+
+### 모델별 실전 추론 진단
+
+`bda_pipeline.app.benchmark_model`은 한 번에 하나의 detector만 생성하고 실제 mission config와 detector factory를 재사용한다. overview는 undistort/ArUco/BEV를 포함하고, UXO와 facility close-up은 undistort 후 각 task의 SAHI 설정을 그대로 사용한다. SIFT와 router는 task 선택 속도에 해당하므로 모델 단독 진단에서 제외한다.
+
+진단 JSON은 첫 lazy-load 추론, 후속 warm 추론, 전처리, P50/P95/최대 시간과 CUDA peak VRAM을 기록한다. 이 결과로 4070에서 180초 임무 여유를 실측하며, 시간에 따라 `imgsz`나 tile을 자동으로 낮추는 동적 저정밀 모드는 정확도 변동 위험 때문에 사용하지 않는다.
 
 ## 2026-07-08 현재 핵심 결정
 

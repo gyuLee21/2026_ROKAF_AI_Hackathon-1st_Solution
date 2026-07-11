@@ -374,6 +374,24 @@ models/building_exterior/best.pt
 
 현재 입력 크기는 학습과 추론 모두 overview `1280`, UXO `1024`, facility close-up `1024`로 맞춰져 있습니다. UXO와 facility close-up은 1024 tile을 SAHI로 처리합니다.
 
+## 모델별 실전 추론 점검
+
+전체 mission을 실행하지 않고 모델 하나만 GPU에 로드해, 실전과 같은 전처리와 추론 결과를 확인할 수 있습니다.
+
+```bash
+python -m bda_pipeline.app.benchmark_model --task overview_damage --images data/datasets/overview_damage/images/val
+python -m bda_pipeline.app.benchmark_model --task uxo --images data/datasets/uxo/images/val
+python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/datasets/building_exterior/images/val
+```
+
+- `overview_damage`: undistort → ArUco 4개 검출 → 5000x4000 BEV → overview YOLO
+- `uxo`: undistort → 실전 SAHI 설정 → UXO YOLO
+- `facility_closeup`: undistort → 실전 SAHI 설정 → 시설 파손 YOLO
+
+라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. 첫 `inference_sec`에는 lazy model load와 CUDA 초기화 시간이 포함되고, 이후 값은 메모리에 유지된 모델의 warm inference입니다.
+
+결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
+
 ## Server Send
 
 `--send`가 있을 때만 실제 서버에 전송합니다. 기본 서버 URL은 `configs/mission.yaml`에 있습니다.
