@@ -50,6 +50,13 @@ def test_undistort_zero_distortion_preserves_shape():
     assert output.shape == image.shape
 
 
+def test_strict_undistort_rejects_camera_resolution_mismatch():
+    image = np.zeros((9, 9, 3), dtype=np.uint8)
+
+    with pytest.raises(RuntimeError, match="does not match"):
+        undistort_image(image, _profile(), strict=True)
+
+
 def test_undistort_if_disabled_returns_raw_object():
     image = np.zeros((3, 4, 3), dtype=np.uint8)
 

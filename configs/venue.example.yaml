@@ -1,0 +1,30 @@
+# Copy this file to configs/venue.yaml and edit only the venue-supplied values.
+# The full routing/inference policy is inherited from mission.yaml.
+extends: "mission.yaml"
+
+mission:
+  mission_code: "TEST1234"  # replace with the assigned 8-character code
+
+execution:
+  source: "local"           # local transfer folder or adb
+  send: false                # keep false; enable explicitly with --send
+
+server:
+  dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
+  multipart_field: "file"
+
+paths:
+  local_inbox: "data/local_inbox"
+
+model_paths:
+  models:
+    overview_damage:
+      path: "models/overview_damage/best.pt"
+    uxo:
+      path: "models/uxo/best.pt"
+    facility_closeup:
+      path: "models/building_exterior/best.pt"
+
+event_pipeline:
+  preprocessing:
+    camera_profile: "configs/camera/dji_neo2.yaml"

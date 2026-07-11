@@ -1,5 +1,7 @@
 ﻿from pathlib import Path
 
+import pytest
+
 from bda_pipeline.core.config_loader import load_yaml
 from bda_pipeline.core.models import Detection, MissionResult
 from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
@@ -100,3 +102,78 @@ def test_uxo_json_accepts_only_runway_and_taxiway_zones():
         {"zone": "TW-A1", "type": "dumb"},
     ]
     assert builder.build_uxo_count(result)["uxo_count"] == 1
+
+
+def test_schema_rejects_noncanonical_enum_spellings():
+    validator = SchemaValidator(Path("configs/schemas"))
+
+    with pytest.raises(ValueError, match="validation failed"):
+        validator.validate_payload(
+            "uxo_detect.json",
+            {
+                "mission_code": "TEST1234",
+                "uxo_detect": [{"zone": "RW-01", "type": "invalid_type"}],
+            },
+        )
+
+
+def test_json_builder_rejects_noncanonical_wire_alias():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    builder = MissionJsonBuilder(
+        mapper,
+        load_yaml("configs/class_map.yaml"),
+        {"values": {"uxo_type": {"missile": "invalid_type"}}},
+    )
+    result = MissionResult(
+        mission_code="TEST1234",
+        uxos=[
+            Detection(
+                task="uxo",
+                label="missile",
+                confidence=0.9,
+                bbox_xyxy=(0, 0, 10, 10),
+                center_px=(5, 5),
+                center_world=(5, 5),
+                zone="RW-01",
+                size=None,
+                status=None,
+                image_name="uxo.jpg",
+            )
+        ],
+    )
+
+    with pytest.raises(ValueError, match="non-canonical wire value"):
+        builder.build_uxo_detect(result)
+
+
+def test_uxo_json_caps_false_positive_burst_at_competition_maximum():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    builder = MissionJsonBuilder(mapper, load_yaml("configs/class_map.yaml"))
+    uxos = [
+        Detection(
+            task="uxo",
+            label="missile",
+            confidence=index / 10,
+            bbox_xyxy=(0, 0, 10, 10),
+            center_px=(5, 5),
+            center_world=(5, 5),
+            zone=f"RW-{index:02d}",
+            size=None,
+            status=None,
+            image_name=f"uxo_{index}.jpg",
+        )
+        for index in range(1, 8)
+    ]
+
+    payload = builder.build_uxo_detect(MissionResult("TEST1234", uxos=uxos))
+
+    assert len(payload["uxo_detect"]) == 6
+    assert {item["zone"] for item in payload["uxo_detect"]} == {
+        "RW-02",
+        "RW-03",
+        "RW-04",
+        "RW-05",
+        "RW-06",
+        "RW-07",
+    }
+    SchemaValidator(Path("configs/schemas")).validate_payload("uxo_detect.json", payload)

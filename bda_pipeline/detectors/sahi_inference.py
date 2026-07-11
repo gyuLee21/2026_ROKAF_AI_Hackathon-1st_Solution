@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from bda_pipeline.core.event_models import RawDetection
+from bda_pipeline.detectors.base_detector import validate_model_class_names
 
 
 class SahiInferenceEngine:
@@ -76,6 +77,18 @@ class SahiInferenceEngine:
             self._log_result(detections, started, "fallback")
             return detections
 
+    def warmup(self) -> None:
+        """Warm the configured tile size and GPU batch before mission start."""
+        if self._load_model() is None:
+            raise RuntimeError(f"{self.task_name} model did not preload")
+        height = max(int(self.config.get("slice_height", 1024)), 64)
+        slice_width = max(int(self.config.get("slice_width", 1024)), 64)
+        batch_size = max(min(int(self.config.get("batch_size", 1)), 4), 1)
+        self.predict_raw(
+            np.zeros((height, slice_width * batch_size, 3), dtype=np.uint8),
+            f"__{self.task_name}_warmup__.jpg",
+        )
+
     def _load_model(self):
         if self._model is not None:
             return self._model
@@ -98,6 +111,7 @@ class SahiInferenceEngine:
                 device=str(self.config.get("device", "cuda")),
                 image_size=int(self.config.get("imgsz", self.config.get("slice_width", 640))),
             )
+            validate_model_class_names(self._model, self.class_names, self.task_name)
             return self._model
         except Exception as exc:
             if self.dummy_if_missing:

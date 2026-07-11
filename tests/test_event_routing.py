@@ -84,6 +84,7 @@ def test_rw_tw_route_runs_uxo_sahi_only_after_sift():
 
     assert events == ["sift", "uxo_sahi"]
     assert pipeline.state.pending_facility_closeup is None
+    assert pipeline.changed_sender.calls[-1] == {"uxo_detect.json", "uxo_count.json"}
 
 
 def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_path):
@@ -107,3 +108,13 @@ def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_pa
 
     with pytest.raises(InitialOverviewRequiredError, match="initial overview required"):
         pipeline.process_image(tmp_path / "low_alt.jpg")
+
+
+def test_processing_deadline_reserves_final_upload_time():
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.config = {
+        "execution": {"mission_duration_sec": 180, "finalize_reserve_sec": 8}
+    }
+    pipeline.logger = logging.getLogger("test_deadline")
+
+    assert pipeline._processing_deadline(1000.0) == 1172.0

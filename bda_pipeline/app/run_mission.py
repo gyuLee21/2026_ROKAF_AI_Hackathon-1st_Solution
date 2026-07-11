@@ -15,6 +15,7 @@ from bda_pipeline.core.config_loader import ensure_directories, load_all_configs
 from bda_pipeline.core.execution_settings import ExecutionSettings
 from bda_pipeline.core.logging_utils import setup_logging
 from bda_pipeline.core.models import MissionResult
+from bda_pipeline.core.runtime_preflight import assert_operational_ready
 from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
 from bda_pipeline.detectors.uxo_detector import UXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
@@ -78,6 +79,7 @@ def _make_detectors(config: dict[str, Any], logger: logging.Logger):
             int(overview_cfg.get("imgsz", 1280)),
             float(overview_cfg.get("conf", 0.25)),
             class_map,
+            device=str(overview_cfg.get("device", "cuda")),
             dummy_if_missing=dummy,
             logger=logger,
         ),
@@ -86,6 +88,7 @@ def _make_detectors(config: dict[str, Any], logger: logging.Logger):
             int(uxo_cfg.get("imgsz", 960)),
             float(uxo_cfg.get("conf", 0.20)),
             class_map,
+            device=str(uxo_cfg.get("device", "cuda")),
             dummy_if_missing=dummy,
             logger=logger,
         ),
@@ -145,6 +148,23 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     if settings.send and config.get("pipeline", {}).get("dummy_if_model_missing", False):
         raise ValueError("dummy model mode is forbidden when server sending is enabled")
+    if settings.send and not settings.event_mode:
+        raise ValueError("real server sending requires event mode for the staged 180-second mission")
+    if settings.send and not settings.watch:
+        raise ValueError("real server sending requires watch mode so every new mission image is processed")
+    if settings.send and settings.skip_validation:
+        raise ValueError("JSON schema validation cannot be disabled when server sending is enabled")
+    if settings.send:
+        if settings.source == "local":
+            isolate_round = bool(
+                config.get("event_pipeline", {})
+                .get("watcher", {})
+                .get("ignore_existing_on_start", True)
+            )
+        else:
+            isolate_round = bool(config.get("adb", {}).get("ignore_existing_on_start", True))
+        if not isolate_round:
+            raise ValueError("real server sending requires ignore_existing_on_start=true")
 
     mission_code = config["mission"]["mission_code"]
     dry_run = not settings.send
@@ -160,6 +180,16 @@ def run_pipeline(args: argparse.Namespace) -> int:
         settings.max_images,
     )
     _state(logger, "IDLE")
+
+    if settings.send:
+        preflight = assert_operational_ready(
+            config,
+            require_gemini=(
+                bool(config.get("gemini", {}).get("enabled", False))
+                and not settings.skip_gemini
+            ),
+        )
+        logger.info("competition preflight passed checks=%s", ",".join(preflight.checks))
 
     if settings.event_mode:
         pipeline = EventMissionPipeline(
@@ -184,8 +214,12 @@ def run_pipeline(args: argparse.Namespace) -> int:
         config["field_map"],
         nearest_zone_max_distance_cm=config.get("zone_mapping", {}).get("nearest_zone_max_distance_cm"),
     )
-    json_builder = MissionJsonBuilder(zone_mapper, config.get("class_map", {}))
-    validator = SchemaValidator(Path("configs/schemas"))
+    json_builder = MissionJsonBuilder(
+        zone_mapper,
+        config.get("class_map", {}),
+        config.get("wire_format", {}),
+    )
+    validator = SchemaValidator(Path(config.get("schema_dir", "configs/schemas")))
 
     start_t = time.perf_counter()
     start_payload = {"mission_code": mission_code}
@@ -203,6 +237,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         timeout_sec=int(server_cfg.get("timeout_sec", 10)),
         retry_count=int(server_cfg.get("retry_count", 3)),
         retry_sleep_sec=float(server_cfg.get("retry_sleep_sec", 1)),
+        multipart_field=str(server_cfg.get("multipart_field", "file")),
         dry_run=dry_run,
         sent_dir=Path(config["paths"]["sent"]),
         failed_dir=Path(config["paths"]["failed"]),

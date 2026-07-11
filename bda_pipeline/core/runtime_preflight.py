@@ -1,0 +1,373 @@
+"""Fail-fast checks for a real competition mission."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from bda_pipeline.calibration.camera_profile import load_camera_profile
+from bda_pipeline.core.models import MissionResult
+from bda_pipeline.reporting.json_builder import (
+    CANONICAL_WIRE_VALUES,
+    JSON_FILENAMES,
+    MissionJsonBuilder,
+)
+from bda_pipeline.reporting.schema_validator import SchemaValidator
+from bda_pipeline.vision.zone_mapper import ZoneMapper
+
+
+MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
+MODEL_NAMES = ("overview_damage", "uxo", "facility_closeup")
+EXPECTED_CLASSES = {
+    "overview_damage": ["crater_small", "crater_medium", "crater_big", "fire"],
+    "uxo": ["cluster", "dumb", "missile"],
+    "facility_closeup": ["normal", "damage"],
+}
+
+
+@dataclass
+class PreflightReport:
+    checks: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "checks": list(self.checks),
+            "errors": list(self.errors),
+            "warnings": list(self.warnings),
+        }
+
+
+def _resolve(root: Path, raw_path: str | Path) -> Path:
+    path = Path(raw_path)
+    return path if path.is_absolute() else root / path
+
+
+def _ordered_class_names(value: Any) -> list[str]:
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    if isinstance(value, dict):
+        indexed = {int(key): str(name) for key, name in value.items()}
+        if sorted(indexed) != list(range(len(indexed))):
+            raise ValueError(f"class IDs must be contiguous from zero: {sorted(indexed)}")
+        return [indexed[index] for index in range(len(indexed))]
+    raise ValueError("class mapping must be a list or ID-to-name mapping")
+
+
+def _check_configuration(
+    config: dict[str, Any],
+    report: PreflightReport,
+    *,
+    root: Path,
+    operational: bool,
+    check_models: bool,
+) -> None:
+    mission_code = str(config.get("mission", {}).get("mission_code", ""))
+    if not MISSION_CODE_PATTERN.fullmatch(mission_code):
+        report.errors.append("mission_code must contain exactly eight ASCII letters or digits")
+    elif operational and mission_code == "TEST1234":
+        report.errors.append("replace the placeholder mission_code TEST1234 with the assigned code")
+    else:
+        report.checks.append("mission_code")
+
+    server_cfg = config.get("server", {})
+    server_url = str(server_cfg.get("dashboard_json_url", ""))
+    parsed = urlparse(server_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        report.errors.append("server.dashboard_json_url must be a complete http(s) URL")
+    else:
+        report.checks.append("server_url")
+    if not str(server_cfg.get("multipart_field", "")).strip():
+        report.errors.append("server.multipart_field must not be empty")
+    if float(server_cfg.get("timeout_sec", 0)) <= 0:
+        report.errors.append("server.timeout_sec must be greater than zero")
+    if int(server_cfg.get("retry_count", 0)) < 1:
+        report.errors.append("server.retry_count must be at least one")
+
+    execution_cfg = config.get("execution", {})
+    mission_duration = float(execution_cfg.get("mission_duration_sec", 0))
+    finalize_reserve = float(execution_cfg.get("finalize_reserve_sec", 0))
+    flush_timeout = float(server_cfg.get("async_flush_timeout_sec", 0))
+    if operational and mission_duration != 180:
+        report.errors.append("execution.mission_duration_sec must be 180 for this competition")
+    if finalize_reserve <= 0 or finalize_reserve >= mission_duration:
+        report.errors.append("execution.finalize_reserve_sec must be between zero and mission_duration_sec")
+    elif flush_timeout > finalize_reserve:
+        report.errors.append("server.async_flush_timeout_sec must not exceed finalize_reserve_sec")
+    else:
+        report.checks.append("mission_deadline_and_flush_reserve")
+
+    configured_wire = config.get("wire_format", {}).get("values", {})
+    for category, allowed in CANONICAL_WIRE_VALUES.items():
+        mappings = configured_wire.get(category, {})
+        unexpected = set(mappings) - allowed
+        if unexpected:
+            report.errors.append(
+                f"wire_format.values.{category} has unsupported keys: {sorted(unexpected)}"
+            )
+        for canonical in allowed:
+            configured = str(mappings.get(canonical, canonical))
+            if configured != canonical:
+                report.errors.append(
+                    f"wire value {category}.{canonical} must be exactly {canonical!r}, not {configured!r}"
+                )
+    if not any(error.startswith("wire") for error in report.errors):
+        report.checks.append("canonical_wire_values")
+
+    class_map = config.get("class_map", {})
+    for task, expected in EXPECTED_CLASSES.items():
+        try:
+            actual = _ordered_class_names(class_map.get(task, {}).get("classes", {}))
+        except Exception as exc:
+            report.errors.append(f"invalid {task} class map: {exc}")
+            continue
+        if actual != expected:
+            report.errors.append(
+                f"{task} class order mismatch: expected={expected}, actual={actual}"
+            )
+    if not any("class" in error for error in report.errors):
+        report.checks.append("model_class_order")
+
+    if check_models:
+        models = config.get("model_paths", {}).get("models", {})
+        for name in MODEL_NAMES:
+            raw_path = models.get(name, {}).get("path")
+            if not raw_path:
+                report.errors.append(f"model path is missing for {name}")
+                continue
+            path = _resolve(root, raw_path)
+            if not path.is_file() or path.stat().st_size <= 0:
+                report.errors.append(f"model file is missing or empty for {name}: {path}")
+        if not any(error.startswith("model ") for error in report.errors):
+            report.checks.append("model_files")
+
+    preprocessing = config.get("event_pipeline", {}).get("preprocessing", {})
+    if preprocessing.get("undistort_enabled", False):
+        raw_profile = preprocessing.get("camera_profile")
+        if not raw_profile:
+            report.errors.append("undistort is enabled but camera_profile is not configured")
+        else:
+            profile_path = _resolve(root, raw_profile)
+            try:
+                profile = load_camera_profile(profile_path)
+                matrix_ok = len(profile.camera_matrix) == 3 and all(
+                    len(row) == 3 for row in profile.camera_matrix
+                )
+                if profile.image_width <= 0 or profile.image_height <= 0 or not matrix_ok:
+                    raise ValueError("invalid image size or 3x3 camera matrix")
+                if not profile.distortion_coeffs:
+                    raise ValueError("distortion_coeffs is empty")
+                report.checks.append("camera_profile")
+            except Exception as exc:
+                report.errors.append(f"camera profile is missing or invalid: {profile_path}: {exc}")
+
+    try:
+        mapper = ZoneMapper(config["field_map"])
+        builder = MissionJsonBuilder(mapper, class_map, config.get("wire_format", {}))
+        validator = SchemaValidator(
+            _resolve(root, config.get("schema_dir", "configs/schemas"))
+        )
+        validation_code = mission_code if MISSION_CODE_PATTERN.fullmatch(mission_code) else "ABCDEFGH"
+        payloads = builder.build_all(
+            MissionResult(
+                mission_code=validation_code,
+                runway_available_length_m=3000,
+            )
+        )
+        for filename, payload in payloads.items():
+            validator.validate_payload(filename, payload)
+        report.checks.append("eight_json_contracts")
+
+        sample_dir = _resolve(root, config.get("sample_json_dir", "configs/samples"))
+        for filename in JSON_FILENAMES:
+            sample_path = sample_dir / filename
+            if not sample_path.is_file():
+                raise FileNotFoundError(f"sample JSON is missing: {sample_path}")
+            validator.validate_file(sample_path)
+        report.checks.append("eight_sample_json_files")
+    except Exception as exc:
+        report.errors.append(f"JSON/schema contract self-test failed: {exc}")
+
+
+_ENVIRONMENT_SMOKE = r"""
+import json
+import sys
+
+require_cuda = sys.argv[1] == "1"
+require_gemini = sys.argv[2] == "1"
+
+import cv2
+import numpy as np
+import torch
+from sahi import AutoDetectionModel
+from ultralytics import YOLO
+
+if require_gemini:
+    from google import genai
+
+if not hasattr(cv2, "aruco"):
+    raise RuntimeError("cv2.aruco is unavailable; install opencv-contrib-python")
+
+inverse = np.linalg.inv(np.eye(3, dtype=np.float64))
+if not np.allclose(inverse, np.eye(3)):
+    raise RuntimeError("NumPy linear algebra returned an invalid result")
+
+source = np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])
+homography, _ = cv2.findHomography(source, source)
+if homography is None:
+    raise RuntimeError("OpenCV homography smoke test failed")
+
+if require_cuda:
+    if not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested by mission.yaml but torch.cuda.is_available() is false")
+    tensor = torch.ones(1, device="cuda")
+    if float(tensor.cpu()[0]) != 1.0:
+        raise RuntimeError("CUDA tensor smoke test failed")
+    torch.cuda.synchronize()
+
+print(json.dumps({
+    "numpy": np.__version__,
+    "opencv": cv2.__version__,
+    "torch": torch.__version__,
+    "cuda": bool(torch.cuda.is_available()),
+    "cuda_device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+}))
+"""
+
+
+def run_environment_smoke(
+    *,
+    require_cuda: bool,
+    require_gemini: bool,
+    timeout_sec: float = 60.0,
+) -> tuple[bool, str]:
+    """Run native-library checks in a child process so a DLL crash is reportable."""
+    env = os.environ.copy()
+    env.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
+    try:
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                _ENVIRONMENT_SMOKE,
+                "1" if require_cuda else "0",
+                "1" if require_gemini else "0",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env=env,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return False, f"Python/native environment smoke test timed out after {timeout_sec:.0f}s"
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "no child-process output").strip()
+        return False, f"Python/native environment smoke test failed (exit={completed.returncode}): {detail[-1500:]}"
+    return True, completed.stdout.strip()
+
+
+def _cuda_required(config: dict[str, Any]) -> bool:
+    event_cfg = config.get("event_pipeline", {})
+    devices = [
+        str(
+            config.get("model_paths", {})
+            .get("models", {})
+            .get("overview_damage", {})
+            .get("device", "cpu")
+        ),
+        str(event_cfg.get("sahi_uxo", {}).get("device", "cpu")),
+        str(event_cfg.get("facility_closeup", {}).get("sahi", {}).get("device", "cpu")),
+    ]
+    return any(device.lower().startswith("cuda") for device in devices)
+
+
+def _check_server_tcp(config: dict[str, Any], timeout_sec: float) -> str | None:
+    parsed = urlparse(str(config.get("server", {}).get("dashboard_json_url", "")))
+    if not parsed.hostname:
+        return "server TCP check skipped because the URL is invalid"
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        with socket.create_connection((parsed.hostname, port), timeout=timeout_sec):
+            return None
+    except OSError as exc:
+        return f"dashboard TCP connection failed for {parsed.hostname}:{port}: {exc}"
+
+
+def run_preflight(
+    config: dict[str, Any],
+    *,
+    root: Path | None = None,
+    operational: bool = True,
+    check_models: bool = True,
+    check_environment: bool = True,
+    require_gemini: bool = False,
+    check_server_tcp: bool = False,
+    server_timeout_sec: float = 2.0,
+) -> PreflightReport:
+    workspace = (root or Path.cwd()).resolve()
+    report = PreflightReport()
+    _check_configuration(
+        config,
+        report,
+        root=workspace,
+        operational=operational,
+        check_models=check_models,
+    )
+    if check_environment:
+        ok, detail = run_environment_smoke(
+            require_cuda=_cuda_required(config),
+            require_gemini=require_gemini,
+        )
+        if ok:
+            report.checks.append("python_native_cuda_environment")
+            if detail:
+                report.warnings.append(f"environment: {detail}")
+        else:
+            report.errors.append(detail)
+    if check_server_tcp:
+        issue = _check_server_tcp(config, server_timeout_sec)
+        if issue:
+            report.errors.append(issue)
+        else:
+            report.checks.append("dashboard_tcp_reachable")
+    else:
+        report.warnings.append(
+            "dashboard URL syntax was checked, but live TCP/POST acceptance was not tested"
+        )
+    return report
+
+
+def assert_operational_ready(
+    config: dict[str, Any],
+    *,
+    require_gemini: bool,
+    root: Path | None = None,
+) -> PreflightReport:
+    report = run_preflight(
+        config,
+        root=root,
+        operational=True,
+        check_models=True,
+        check_environment=True,
+        require_gemini=require_gemini,
+    )
+    if not report.ok:
+        details = "\n".join(f"- {error}" for error in report.errors)
+        raise RuntimeError(f"competition preflight failed before start.json:\n{details}")
+    return report

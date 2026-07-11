@@ -3,6 +3,7 @@ models:
     path: "models/overview_damage/best.pt"
     imgsz: 1280
     conf: 0.25
+    device: "cuda"
   facility_closeup:
     path: "models/building_exterior/best.pt"
     imgsz: 1024

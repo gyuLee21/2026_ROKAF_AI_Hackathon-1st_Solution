@@ -5,6 +5,6 @@
   "required": ["mission_code"],
   "additionalProperties": false,
   "properties": {
-    "mission_code": {"type": "string", "minLength": 1}
+    "mission_code": {"type": "string", "pattern": "^[A-Za-z0-9]{8}$"}
   }
 }

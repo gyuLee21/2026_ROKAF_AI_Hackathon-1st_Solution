@@ -13,6 +13,19 @@ def test_dashboard_client_dry_run_does_not_post(tmp_path: Path):
         post.assert_not_called()
 
 
+def test_dashboard_client_dry_run_does_not_mark_payload_as_sent(tmp_path: Path):
+    path = atomic_write_json(tmp_path / "start.json", {"mission_code": "TEST1234"})
+    sent_dir = tmp_path / "sent"
+    client = DashboardClient(
+        "http://example.test/dashboard_json",
+        dry_run=True,
+        sent_dir=sent_dir,
+    )
+
+    assert client.send_json_file(path) is True
+    assert not (sent_dir / "start.json").exists()
+
+
 def test_dashboard_client_posts_multipart(tmp_path: Path):
     path = atomic_write_json(tmp_path / "start.json", {"mission_code": "TEST1234"})
     response = Mock()
@@ -29,6 +42,22 @@ def test_dashboard_client_posts_multipart(tmp_path: Path):
         assert kwargs["files"]["file"][2] == "application/json"
 
 
+def test_dashboard_client_uses_configured_multipart_field(tmp_path: Path):
+    path = atomic_write_json(tmp_path / "start.json", {"mission_code": "TEST1234"})
+    response = Mock(status_code=200, text="ok")
+    response.raise_for_status.return_value = None
+    client = DashboardClient(
+        "http://example.test/dashboard_json",
+        dry_run=False,
+        retry_count=1,
+        multipart_field="payload",
+    )
+
+    with patch("bda_pipeline.io.dashboard_client.requests.post", return_value=response) as post:
+        assert client.send_json_file(path) is True
+        assert "payload" in post.call_args.kwargs["files"]
+
+
 def test_dashboard_client_retries_failure(tmp_path: Path):
     path = atomic_write_json(tmp_path / "start.json", {"mission_code": "TEST1234"})
     client = DashboardClient(
@@ -40,4 +69,3 @@ def test_dashboard_client_retries_failure(tmp_path: Path):
     with patch("bda_pipeline.io.dashboard_client.requests.post", side_effect=RuntimeError("boom")) as post:
         assert client.send_json_file(path) is False
         assert post.call_count == 2
-

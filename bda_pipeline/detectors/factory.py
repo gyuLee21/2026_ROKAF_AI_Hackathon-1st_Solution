@@ -18,6 +18,7 @@ def make_overview_damage_detector(config: dict[str, Any], logger: logging.Logger
         int(model_cfg.get("imgsz", 1280)),
         float(model_cfg.get("conf", 0.25)),
         config.get("class_map", {}),
+        device=str(model_cfg.get("device", "cuda")),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )

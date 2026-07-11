@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bda_pipeline.analysis.crater_analyzer import CraterAnalyzer
 from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
 from bda_pipeline.core.event_models import (
     FacilityCloseupTarget,
@@ -167,7 +168,10 @@ class MissionState:
         old_craters = {_det_key(det) for det in self.craters}
         old_facilities = {_det_key(det) for det in self.facilities}
 
-        self.craters = craters
+        # The competition contains at most five craters; keep the strongest
+        # per-zone observations so one false-positive burst cannot invalidate
+        # every later JSON payload against maxItems=5.
+        self.craters = CraterAnalyzer().dedupe(craters)
         self.facilities = self._merge_facility_detections(facilities)
         self.runway_available_length_m = RunwayAnalyzer(self.zone_mapper).available_length_m(self.craters)
 

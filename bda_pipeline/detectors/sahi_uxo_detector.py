@@ -33,7 +33,23 @@ class SahiUXODetector:
         )
 
     def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
-        return self.engine.predict_raw(image, image_name)
+        allowed = {"cluster", "dumb", "missile"}
+        detections = self.engine.predict_raw(image, image_name)
+        accepted = [det for det in detections if det.label in allowed]
+        if len(accepted) != len(detections):
+            self.engine.logger.warning(
+                "discarded %s UXO detections with unsupported class labels",
+                len(detections) - len(accepted),
+            )
+        return accepted
+
+    def preload(self) -> None:
+        """Load the operational model before start.json begins the mission."""
+        if self.engine._load_model() is None:
+            raise RuntimeError("UXO model did not preload")
+
+    def warmup(self) -> None:
+        self.engine.warmup()
 
     @staticmethod
     def _dummy_predictions(image: np.ndarray, image_name: str) -> list[RawDetection]:
@@ -50,7 +66,4 @@ class SahiUXODetector:
 
     @staticmethod
     def _normalize_label(label: str) -> str:
-        value = label.lower()
-        if value == "misile":
-            return "missile"
-        return value if value in {"cluster", "dumb", "missile"} else "missile"
+        return label.lower()

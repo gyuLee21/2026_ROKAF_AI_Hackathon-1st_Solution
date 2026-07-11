@@ -62,15 +62,15 @@ teamaf/
 실제 대회장에서는 가상환경을 못 쓴다는 조건을 반영했습니다. 대회장 PC에서는 기본 Python 환경에 바로 설치합니다.
 
 ```powershell
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python scripts/check_environment.py
+powershell -ExecutionPolicy Bypass -File scripts/install_competition_windows.ps1 -TorchCuda cu130
 ```
 
-Windows PowerShell에서는 스크립트로도 실행할 수 있습니다.
+스크립트는 CUDA PyTorch를 먼저 설치한 뒤 나머지 패키지를 설치하고, 마지막에 CUDA tensor와 NumPy/OpenCV native 연산까지 검사합니다. `nvidia-smi`의 드라이버가 CUDA 13.0 wheel을 지원하지 않는 대회장 노트북이라면 `-TorchCuda cu126`으로 실행합니다. 설치 작업은 이 저장소 검증 과정에서 자동 실행하지 않으며 대회장 노트북에서만 직접 실행합니다.
+
+환경 점검만 다시 실행하려면:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/install_competition_windows.ps1
+python scripts/check_environment.py --require-cuda
 ```
 
 ### 로컬 개발/검증 방식: 현재는 conda 사용 가능
@@ -120,7 +120,7 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 12. bbox 중심 pixel 좌표를 world coordinate로 변환
 13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
 14. crater/runway/facility/uxo 분석 수행
-15. 규칙 기반 보고 요소를 확정한 뒤 Gemini 보고서 생성, 규격 실패 시 1회 재시도 후 template fallback
+15. 규칙 기반 보고 요소로 로컬 template 보고서 생성; `--use-gemini`일 때만 Gemini 호출 후 규격 검증/fallback
 16. 8개 JSON 생성
 17. JSON schema validation
 18. --send가 있으면 /dashboard_json으로 multipart 전송
@@ -196,7 +196,7 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 두 모드는 동시에 실행되지 않습니다. 실제 대회는 event mode를 기준으로 합니다.
 
-event mode는 첫 overview 분석 후, 그리고 후속 overview에서 활주로 폭파구/가용 길이가 바뀌었을 때 Gemini를 호출합니다. 코드가 먼저 보고 시각, 활주로 폭파구 개수, 가용 길이, 상태/운용 여부를 계산하고 Gemini는 이 값을 바꾸지 않은 50~100자 문장만 생성합니다. API 실패나 규격 위반은 1회 재시도 후 같은 규격의 템플릿으로 대체됩니다.
+event mode는 첫 overview 분석 후, 그리고 후속 overview에서 활주로 폭파구/가용 길이가 바뀌었을 때 50~100자 보고서를 갱신합니다. 실전 기본값은 로컬 template입니다. `--use-gemini`를 명시한 경우에도 코드가 먼저 보고 시각, 폭파구 개수, 가용 길이, 상태/운용 여부를 확정하며, API 실패나 규격 위반은 같은 규격의 template으로 대체됩니다.
 
 자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
@@ -209,10 +209,10 @@ event_pipeline:
   watcher:
     stable_polls: 2
     queue_size: 0  # 0이면 queue 크기 제한 없음
-    ignore_existing_on_start: false
+    ignore_existing_on_start: true
 ```
 
-감시 종료 조건인 `max_images`는 `execution.max_images`에 있으며 `0`이면 Ctrl+C까지 계속 감시합니다.
+감시 종료 조건인 `max_images`는 `execution.max_images`에 있습니다. 실전 설정에서 `0`은 이미지 개수 제한이 없다는 뜻이며, 감시는 180초 mission clock과 `finalize_reserve_sec`에 의해 자동 종료됩니다. dry-run에서는 Ctrl+C로 먼저 종료할 수도 있습니다.
 
 watch mode에서는 `--latest-only`를 지정해도 사진 유실 방지를 위해 모든 새 이미지를 처리합니다. 프로그램을 다시 시작했을 때 이전 파일을 무시하려면 `ignore_existing_on_start: true`로 설정합니다.
 
@@ -388,17 +388,53 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 - `uxo`: undistort → 실전 SAHI 설정 → UXO YOLO
 - `facility_closeup`: undistort → 실전 SAHI 설정 → 시설 파손 YOLO
 
-라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. 첫 `inference_sec`에는 lazy model load와 CUDA 초기화 시간이 포함되고, 이후 값은 메모리에 유지된 모델의 warm inference입니다.
+라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 세 모델을 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
 
 ## Server Send
 
-`--send`가 있을 때만 실제 서버에 전송합니다. 기본 서버 URL은 `configs/mission.yaml`에 있습니다.
+`--send`가 있을 때만 실제 서버에 전송합니다. 실전 모드에서는 event/watch, JSON schema 검증, 회차 격리가 강제됩니다. 모델 3개, 카메라 profile, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema가 하나라도 준비되지 않으면 `start.json`을 보내기 전에 종료합니다.
+
+대회장에서는 먼저 예시 설정을 복사하고 배정값만 바꿉니다.
+
+```powershell
+Copy-Item configs/venue.example.yaml configs/venue.yaml
+```
+
+수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 3개 경로, 카메라 profile 경로입니다. enum은 `big`, `destroy`, `missile`을 포함한 정식 철자만 사용하며 별칭이나 오타는 허용하지 않습니다.
+
+실제 전송 전에 서버 TCP를 포함한 사전 점검을 실행합니다. TCP 점검은 서버까지 연결 가능한지만 확인하고 JSON을 전송하지 않습니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/preflight_competition.ps1
+```
+
+통과 후 실전 실행:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/run_competition.ps1
+```
+
+또는 직접 실행할 수 있습니다.
 
 ```bash
-python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --send
+python -m bda_pipeline.app.run_mission --config configs/venue.yaml --event-mode --watch --send
 ```
+
+실전 기본값은 외부 Gemini 호출을 끄고 로컬 규칙 기반 50~100자 보고서를 만듭니다. 따라서 인터넷 API 지연이 다음 사진 처리를 막지 않습니다. Gemini가 꼭 필요하고 현장에서 별도 검증을 마친 경우에만 `--use-gemini`를 명시합니다.
+
+180초 사람 조종 촬영 순서는 다음과 같습니다.
+
+1. 이륙 후 ArUco 4개가 모두 보이는 고고도 overview를 먼저 촬영합니다. 이 사진이 성공하기 전 저고도 사진은 처리하지 않습니다.
+2. 활주로/유도로를 저고도로 겹치게 촬영합니다. 미탐 구역은 같은 구역을 다시 촬영해도 기존 양성 탐지를 지우지 않고 더 좋은 관측으로 갱신합니다.
+3. 파손 의심 건물 바로 위에서 수직 위치 확인샷을 촬영합니다.
+4. 이어서 같은 건물의 파손 부분 근접샷을 촬영합니다. 위치 확인샷 다음의 첫 비-overview 사진이 해당 건물 근접샷으로 연결됩니다.
+5. 시설 판정이 안 되면 같은 건물에서 `수직 위치 확인샷 → 파손 부분 근접샷` 두 장을 다시 촬영합니다. UXO 미탐 구역도 재방문해 다시 촬영합니다.
+
+`start.json` 요청 시점부터 180초 mission clock을 기록합니다. 기본 설정은 마지막 8초를 전송 마무리 시간으로 남겨 172초에 새 사진 소비를 멈추고, pending JSON을 재시도·flush합니다. 마지막 사진 한 장의 처리 시간이 이 여유보다 길 수 있으므로 실제 모델 benchmark에서 최악 처리 시간을 반드시 확인하고 `finalize_reserve_sec`를 그보다 크게 조정해야 합니다.
+
+대시보드 서버가 응답하지 않을 때 한 요청은 timeout/retry 동안 기다릴 수 있지만, 실전 event mode에서는 전송을 별도 우선순위 worker가 담당합니다. 따라서 서버 Wi-Fi 단절, 서버 과부하, 잘못된 주소처럼 대시보드 네트워크가 멈춰도 이미지 정합·추론은 계속되며 전송할 JSON은 queue와 outbox에 남습니다. `start.json`만은 임무 시작 계약이므로 동기 전송하고 수신 실패 시 촬영을 시작하지 않습니다.
 
 전송 방식:
 
@@ -433,12 +469,14 @@ runs/<timestamp>/json/
 
 ## 현장 수정 포인트
 
-- `configs/mission.yaml`: mission_code, 서버 URL, ADB 경로, dry-run/send, Gemini 설정
+- `configs/venue.yaml`: 대회장에서 입력할 mission code, 서버, 수신 경로, 모델, 카메라 profile
+- `configs/mission.yaml`: 공통 event routing, timeout/retry, SAHI, Gemini 기본 정책
 - `configs/field_map.yaml`: ArUco ID, 경기장 크기, RW/TW/FA polygon
 - `configs/class_map.yaml`: 클래스 이름, 시설 상태 우선순위, crater size 기준
 - `configs/model_paths.yaml`: 모델 경로, imgsz, confidence
 - `configs/training.yaml`: 데이터셋 경로, epochs, batch, pretrained model
 - `configs/schemas/`: 대회 JSON schema가 바뀌면 여기부터 수정
+- `configs/samples/`: 정식 key/enum을 사용하는 8개 검증용 JSON 예시
 
 ## Troubleshooting
 

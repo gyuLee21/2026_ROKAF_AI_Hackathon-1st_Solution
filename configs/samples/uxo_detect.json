@@ -1,0 +1,7 @@
+{
+  "mission_code": "AB12CD34",
+  "uxo_detect": [
+    {"zone": "RW-05", "type": "missile"},
+    {"zone": "TW-B3", "type": "cluster"}
+  ]
+}

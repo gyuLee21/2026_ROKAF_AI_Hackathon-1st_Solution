@@ -15,6 +15,44 @@ from bda_pipeline.core.models import Detection, HomographyResult
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
+def extract_model_class_names(model: Any) -> list[str] | None:
+    """Read ordered class metadata from YOLO or a SAHI YOLO wrapper."""
+    candidates = [model]
+    inner = getattr(model, "model", None)
+    if inner is not None:
+        candidates.append(inner)
+        deeper = getattr(inner, "model", None)
+        if deeper is not None:
+            candidates.append(deeper)
+    for candidate in candidates:
+        raw = getattr(candidate, "names", None)
+        if raw is None:
+            raw = getattr(candidate, "category_mapping", None)
+        if isinstance(raw, list):
+            return [str(name) for name in raw]
+        if isinstance(raw, dict):
+            try:
+                indexed = {int(key): str(name) for key, name in raw.items()}
+            except (TypeError, ValueError):
+                continue
+            if sorted(indexed) == list(range(len(indexed))):
+                return [indexed[index] for index in range(len(indexed))]
+    return None
+
+
+def validate_model_class_names(model: Any, expected: dict[int, str], task_name: str) -> None:
+    if not expected:
+        return
+    actual = extract_model_class_names(model)
+    expected_names = [expected[index] for index in sorted(expected)]
+    if actual is None:
+        raise RuntimeError(f"{task_name} model does not expose class metadata")
+    if actual != expected_names:
+        raise RuntimeError(
+            f"{task_name} model class order mismatch: expected={expected_names}, actual={actual}"
+        )
+
+
 class BaseDetector:
     task_name = "base"
 
@@ -24,6 +62,7 @@ class BaseDetector:
         imgsz: int,
         conf: float,
         class_names: dict[int, str] | None = None,
+        device: str | None = None,
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
@@ -31,6 +70,7 @@ class BaseDetector:
         self.imgsz = imgsz
         self.conf = conf
         self.class_names = class_names or {}
+        self.device = device
         self.dummy_if_missing = dummy_if_missing
         self.logger = logger or logging.getLogger("bda_pipeline")
         self._model = None
@@ -48,12 +88,32 @@ class BaseDetector:
             from ultralytics import YOLO
 
             self._model = YOLO(str(self.model_path))
+            validate_model_class_names(self._model, self.class_names, self.task_name)
             return self._model
         except Exception as exc:
             if self.dummy_if_missing:
                 self.logger.warning("YOLO unavailable for %s; using dummy detector: %s", self.task_name, exc)
                 return None
             raise
+
+    def preload(self) -> None:
+        """Load model weights before the timed mission begins."""
+        if self._load_model() is None:
+            raise RuntimeError(f"{self.task_name} model did not preload")
+
+    def warmup(self) -> None:
+        """Run one blank inference so CUDA kernels initialize before start."""
+        model = self._load_model()
+        if model is None:
+            raise RuntimeError(f"{self.task_name} model did not preload")
+        kwargs: dict[str, Any] = {
+            "imgsz": self.imgsz,
+            "conf": self.conf,
+            "verbose": False,
+        }
+        if self.device:
+            kwargs["device"] = self.device
+        model.predict(np.zeros((64, 64, 3), dtype=np.uint8), **kwargs)
 
     def _world_to_detection(
         self,
@@ -143,7 +203,14 @@ class BaseDetector:
         if model is None:
             detections = self._dummy_predictions(image, image_name, homography, zone_mapper)
         else:
-            raw = model.predict(image, imgsz=self.imgsz, conf=self.conf, verbose=False)
+            predict_kwargs: dict[str, Any] = {
+                "imgsz": self.imgsz,
+                "conf": self.conf,
+                "verbose": False,
+            }
+            if self.device:
+                predict_kwargs["device"] = self.device
+            raw = model.predict(image, **predict_kwargs)
             detections: list[Detection] = []
             for result in raw:
                 boxes = getattr(result, "boxes", None)

@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
-from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
+from bda_pipeline.core.mission_state import (
+    CRATER_CHANGED_JSONS,
+    FACILITY_CHANGED_JSONS,
+    UXO_CHANGED_JSONS,
+    MissionState,
+)
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
 from bda_pipeline.detectors.factory import (
@@ -27,7 +33,7 @@ from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.io.local_image_source import LocalImageSource
 from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
 from bda_pipeline.pipeline.image_router import ImageRoute, ImageRouter
-from bda_pipeline.reporting.json_builder import MissionJsonBuilder
+from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
 from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.reporting.report_builder import report_facts_for_result
 from bda_pipeline.reporting.schema_validator import SchemaValidator
@@ -66,19 +72,24 @@ class EventMissionPipeline:
             config["field_map"],
             nearest_zone_max_distance_cm=config.get("zone_mapping", {}).get("nearest_zone_max_distance_cm"),
         )
-        self.json_builder = MissionJsonBuilder(self.zone_mapper, config.get("class_map", {}))
+        self.json_builder = MissionJsonBuilder(
+            self.zone_mapper,
+            config.get("class_map", {}),
+            config.get("wire_format", {}),
+        )
         self.report_generator = MissionReportGenerator(
             config,
             skip_gemini=skip_gemini,
             logger=logger,
         )
-        self.validator = SchemaValidator(Path("configs/schemas"))
+        self.validator = SchemaValidator(Path(config.get("schema_dir", "configs/schemas")))
         server_cfg = config["server"]
         self.dashboard = DashboardClient(
             url=server_cfg["dashboard_json_url"],
             timeout_sec=int(server_cfg.get("timeout_sec", 10)),
             retry_count=int(server_cfg.get("retry_count", 3)),
             retry_sleep_sec=float(server_cfg.get("retry_sleep_sec", 1)),
+            multipart_field=str(server_cfg.get("multipart_field", "file")),
             dry_run=dry_run,
             sent_dir=Path(config["paths"]["sent"]),
             failed_dir=Path(config["paths"]["failed"]),
@@ -100,6 +111,7 @@ class EventMissionPipeline:
             archive=archive,
             skip_validation=skip_validation,
             send_report_on_change=bool(self.event_cfg.get("state", {}).get("send_report_on_change", False)),
+            async_send=not dry_run,
             logger=logger,
         )
         self.aruco_estimator = ArucoHomographyEstimator(
@@ -134,20 +146,104 @@ class EventMissionPipeline:
 
     def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
         started = time.perf_counter()
-        self.changed_sender.send_start_once()
-        if watch:
-            self._watch(source, max_images, latest_only, poll_sec)
-        else:
-            for path in self._collect_once(source, max_images, latest_only):
-                self._dispatch_image(path)
-        self.changed_sender.retry_pending()
-        self.timings["total_time"] = time.perf_counter() - started
-        self.archive.save_json("mission_result.json", self.state.to_mission_result().to_dict())
-        self.archive.save_json("timings.json", self.timings)
-        if self.state.map_state is not None:
-            self.archive.save_json("map_state.json", self.state.map_state.to_dict())
-        self.logger.info("event pipeline done processed=%s archive=%s", self.processed_count, self.archive.root)
+        mission_started = False
+        mission_clock_started: float | None = None
+        prepared_source = None
+        uploads_flushed = True
+        try:
+            if not self.dry_run:
+                self._preload_models()
+            if watch:
+                # Snapshot pre-existing files before start.json so photos created
+                # after mission start are never mistaken for prior-round files.
+                prepared_source = self._prepare_watch_source(source)
+            mission_clock_started = time.monotonic()
+            self.changed_sender.send_start_once()
+            if not self.dry_run and "start.json" in self.changed_sender.pending_filenames:
+                raise RuntimeError("start.json was not accepted by the dashboard server")
+            mission_started = True
+            if watch:
+                self._watch(
+                    source,
+                    max_images,
+                    latest_only,
+                    poll_sec,
+                    prepared_source,
+                    self._processing_deadline(mission_clock_started),
+                )
+            else:
+                for path in self._collect_once(source, max_images, latest_only):
+                    self._dispatch_image(path)
+        finally:
+            if mission_started:
+                # A zero detection is still a competition result. Guarantee all
+                # seven post-start payloads are represented at least once.
+                self.changed_sender.send_changed(set(JSON_FILENAMES) - {"start.json"})
+                self.changed_sender.retry_pending()
+                uploads_flushed = self.changed_sender.flush(
+                    float(self.config.get("server", {}).get("async_flush_timeout_sec", 5.0))
+                )
+            self.changed_sender.close()
+            self.timings["total_time"] = time.perf_counter() - started
+            if mission_clock_started is not None:
+                self.timings["mission_elapsed_time"] = time.monotonic() - mission_clock_started
+            self.archive.save_json("mission_result.json", self.state.to_mission_result().to_dict())
+            self.archive.save_json("timings.json", self.timings)
+            self.archive.save_json(
+                "upload_status.json",
+                self.changed_sender.upload_status(uploads_flushed),
+            )
+            if self.state.map_state is not None:
+                self.archive.save_json("map_state.json", self.state.map_state.to_dict())
+        self.logger.info(
+            "event pipeline done processed=%s uploads_flushed=%s archive=%s",
+            self.processed_count,
+            uploads_flushed,
+            self.archive.root,
+        )
         return 0
+
+    def _processing_deadline(self, mission_clock_started: float) -> float | None:
+        execution_cfg = self.config.get("execution", {})
+        duration = float(execution_cfg.get("mission_duration_sec", 0))
+        reserve = float(execution_cfg.get("finalize_reserve_sec", 0))
+        if duration <= 0:
+            return None
+        processing_window = max(duration - reserve, 0.0)
+        deadline = mission_clock_started + processing_window
+        self.logger.info(
+            "mission clock started duration=%.1fs processing_window=%.1fs finalize_reserve=%.1fs",
+            duration,
+            processing_window,
+            reserve,
+        )
+        return deadline
+
+    def _preload_models(self) -> None:
+        started = time.perf_counter()
+        self.overview_damage_detector.warmup()
+        self.uxo_detector.warmup()
+        self.facility_closeup_detector.warmup()
+        self.timings["model_preload_time"] = time.perf_counter() - started
+        self.logger.info("all three models preloaded in %.3fs", self.timings["model_preload_time"])
+
+    def _prepare_watch_source(self, source: str):
+        if source == "local":
+            watcher_cfg = self.event_cfg.get("watcher", {})
+            return DirectoryImageWatcher(
+                directory=Path(self.config["paths"]["local_inbox"]),
+                stable_polls=int(watcher_cfg.get("stable_polls", 2)),
+                ignore_existing_on_start=bool(watcher_cfg.get("ignore_existing_on_start", True)),
+                logger=self.logger,
+            )
+        if source == "adb":
+            return ADBDroneReceiver(
+                shell_path=self.config.get("adb", {}).get("shell_path", "/sdcard/DCIM/DJI Album"),
+                local_inbox=Path(self.config["paths"]["local_inbox"]),
+                poll_sec=float(self.config.get("adb", {}).get("poll_sec", 3)),
+                ignore_existing_on_start=bool(self.config.get("adb", {}).get("ignore_existing_on_start", True)),
+            )
+        raise ValueError(f"unsupported image source: {source}")
 
     def _dispatch_image(self, image_path: Path) -> None:
         self.changed_sender.retry_pending()
@@ -241,11 +337,15 @@ class EventMissionPipeline:
             self.archive.debug_dir / f"{image_id}_overview_bev_detections.jpg",
         )
         changed = self.state.update_overview_detections(crater_results, facility_results)
-        if not facility_results:
+        if reference_created:
+            changed |= CRATER_CHANGED_JSONS | FACILITY_CHANGED_JSONS
+        elif not facility_results:
             changed |= FACILITY_CHANGED_JSONS
-        if self._refresh_report_if_changed(force=reference_created):
-            changed.add("report.json")
+        # Queue scoring-critical deterministic JSON immediately. Gemini report
+        # generation may take tens of seconds and must not delay these files.
         self.changed_sender.send_changed(changed)
+        if self._refresh_report_if_changed(force=reference_created):
+            self.changed_sender.send_changed({"report.json"})
         self.timings["last_overview_time"] = time.perf_counter() - started
         self.logger.info(
             "overview processed image_id=%s reference_created=%s reference_map_version=%s map_features=%s reprojection_error=%s",
@@ -312,6 +412,9 @@ class EventMissionPipeline:
         raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
         accepted, rejected = self._map_and_filter_uxos(image_id, raw_uxos, geo)
         changed = self.state.update_uxos(accepted)
+        # The first valid zero-result RW/TW observation must still publish
+        # uxo_detect=[] and uxo_count=0. Hashing suppresses later duplicates.
+        changed |= UXO_CHANGED_JSONS
         self.changed_sender.send_changed(changed)
         self._save_low_alt_debug(image_id, geo, raw_uxos, accepted, rejected)
         self.timings["last_low_alt_time"] = time.perf_counter() - started
@@ -425,15 +528,23 @@ class EventMissionPipeline:
             images = images[:max_images]
         return [path for path in images if path is not None]
 
-    def _watch(self, source: str, max_images: int, latest_only: bool, poll_sec: float) -> None:
+    def _watch(
+        self,
+        source: str,
+        max_images: int,
+        latest_only: bool,
+        poll_sec: float,
+        prepared_source=None,
+        processing_deadline: float | None = None,
+    ) -> None:
         if source == "local":
             if latest_only:
                 self.logger.warning("latest_only is ignored in watch mode so incoming images are not dropped")
             watcher_cfg = self.event_cfg.get("watcher", {})
-            watcher = DirectoryImageWatcher(
+            watcher = prepared_source or DirectoryImageWatcher(
                 directory=Path(self.config["paths"]["local_inbox"]),
                 stable_polls=int(watcher_cfg.get("stable_polls", 2)),
-                ignore_existing_on_start=bool(watcher_cfg.get("ignore_existing_on_start", False)),
+                ignore_existing_on_start=bool(watcher_cfg.get("ignore_existing_on_start", True)),
                 logger=self.logger,
             )
             service = ImageWatchService(
@@ -442,7 +553,22 @@ class EventMissionPipeline:
                 queue_size=int(watcher_cfg.get("queue_size", 0)),
                 logger=self.logger,
             )
-            stats = service.run(self._dispatch_image, max_images=max_images)
+            stop_event = threading.Event()
+            deadline_timer = None
+            if processing_deadline is not None:
+                remaining = max(processing_deadline - time.monotonic(), 0.0)
+                deadline_timer = threading.Timer(remaining, stop_event.set)
+                deadline_timer.daemon = True
+                deadline_timer.start()
+            try:
+                stats = service.run(
+                    self._dispatch_image,
+                    max_images=max_images,
+                    stop_event=stop_event,
+                )
+            finally:
+                if deadline_timer is not None:
+                    deadline_timer.cancel()
             self.logger.info(
                 "local image watch stopped discovered=%s processed=%s failed=%s",
                 stats.discovered,
@@ -452,15 +578,18 @@ class EventMissionPipeline:
             return
 
         processed = 0
-        receiver = None
+        receiver = prepared_source
         if source == "adb":
-            receiver = ADBDroneReceiver(
+            receiver = receiver or ADBDroneReceiver(
                 shell_path=self.config.get("adb", {}).get("shell_path", "/sdcard/DCIM/DJI Album"),
                 local_inbox=Path(self.config["paths"]["local_inbox"]),
                 poll_sec=float(self.config.get("adb", {}).get("poll_sec", 3)),
                 ignore_existing_on_start=bool(self.config.get("adb", {}).get("ignore_existing_on_start", True)),
             )
-        while max_images <= 0 or processed < max_images:
+        while (
+            (max_images <= 0 or processed < max_images)
+            and (processing_deadline is None or time.monotonic() < processing_deadline)
+        ):
             if source == "adb" and receiver is not None:
                 images = receiver.poll_new_images()
             else:

@@ -5,16 +5,17 @@
   "required": ["mission_code", "uxo_detect"],
   "additionalProperties": false,
   "properties": {
-    "mission_code": {"type": "string", "minLength": 1},
+    "mission_code": {"type": "string", "pattern": "^[A-Za-z0-9]{8}$"},
     "uxo_detect": {
       "type": "array",
+      "maxItems": 6,
       "items": {
         "type": "object",
         "required": ["zone", "type"],
         "additionalProperties": false,
         "properties": {
-          "zone": {"type": "string"},
-          "type": {"type": "string", "enum": ["cluster", "dumb", "missile", "misile"]}
+          "zone": {"type": "string", "pattern": "^(RW-(0[1-9]|10)|TW-[AB][1-5])$"},
+          "type": {"type": "string", "enum": ["cluster", "dumb", "missile"]}
         }
       }
     }

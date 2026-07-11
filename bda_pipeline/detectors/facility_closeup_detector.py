@@ -45,7 +45,22 @@ class FacilityCloseupDetector:
         image_name: str,
         target: FacilityCloseupTarget,
     ) -> list[Detection]:
-        return [self._to_detection(raw, image_name, target) for raw in self.engine.predict_raw(image, image_name)]
+        raw_detections = self.engine.predict_raw(image, image_name)
+        accepted = [raw for raw in raw_detections if raw.label in {"normal", "damage"}]
+        if len(accepted) != len(raw_detections):
+            self.engine.logger.warning(
+                "discarded %s facility detections with unsupported class labels",
+                len(raw_detections) - len(accepted),
+            )
+        return [self._to_detection(raw, image_name, target) for raw in accepted]
+
+    def preload(self) -> None:
+        """Load the operational model before start.json begins the mission."""
+        if self.engine._load_model() is None:
+            raise RuntimeError("facility close-up model did not preload")
+
+    def warmup(self) -> None:
+        self.engine.warmup()
 
     @staticmethod
     def _to_detection(
@@ -83,5 +98,4 @@ class FacilityCloseupDetector:
 
     @staticmethod
     def _normalize_label(label: str) -> str:
-        value = label.lower()
-        return value if value in {"normal", "damage"} else "normal"
+        return label.lower()

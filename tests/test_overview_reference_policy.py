@@ -94,8 +94,13 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"
-    assert "report.json" in sent[0]
-    assert "report.json" not in sent[1]
+    # Deterministic scoring JSON is queued before report generation so a slow
+    # Gemini/network path cannot delay crater/facility results.
+    assert "facility_status.json" in sent[0]
+    assert {"crater_detect.json", "crater_count.json", "runway_status.json"} <= sent[0]
+    assert any("report.json" in filenames for filenames in sent)
+    assert sum("report.json" in filenames for filenames in sent) == 1
+    assert "report.json" not in sent[-1]
 
 
 def test_report_refreshes_only_when_report_facts_change():

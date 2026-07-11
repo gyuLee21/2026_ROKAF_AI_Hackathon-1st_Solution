@@ -1,0 +1,11 @@
+{
+  "mission_code": "AB12CD34",
+  "facility_status": [
+    {"id": "FA-01", "status": "normal"},
+    {"id": "FA-02", "status": "destroy"},
+    {"id": "FA-03", "status": "fire"},
+    {"id": "FA-04", "status": "normal"},
+    {"id": "FA-05", "status": "normal"},
+    {"id": "FA-06", "status": "normal"}
+  ]
+}

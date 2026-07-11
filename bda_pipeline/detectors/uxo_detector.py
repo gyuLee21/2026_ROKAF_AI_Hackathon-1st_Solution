@@ -43,10 +43,12 @@ class UXODetector(BaseDetector):
         ]
 
     def _postprocess(self, detections: list[Detection]) -> list[Detection]:
-        allowed = {"cluster", "dumb", "missile", "misile"}
+        allowed = {"cluster", "dumb", "missile"}
+        accepted: list[Detection] = []
         for det in detections:
             det.label = det.label.lower()
-            if det.label not in allowed:
-                det.label = "missile"
-        return detections
-
+            if det.label in allowed:
+                accepted.append(det)
+            else:
+                self.logger.warning("discarding unsupported UXO class label=%s", det.label)
+        return accepted

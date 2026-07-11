@@ -55,15 +55,40 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
         return yaml.safe_load(f) or {}
 
 
-def load_config(path: str | Path = "configs/mission.yaml") -> dict[str, Any]:
-    return _deep_merge(DEFAULT_CONFIG, load_yaml(path))
+def load_config(
+    path: str | Path = "configs/mission.yaml",
+    _seen: set[Path] | None = None,
+) -> dict[str, Any]:
+    file_path = Path(path).resolve()
+    if not file_path.is_file():
+        raise FileNotFoundError(f"mission config not found: {file_path}")
+    seen = set(_seen or set())
+    if file_path in seen:
+        raise ValueError(f"cyclic mission config extends chain: {file_path}")
+    seen.add(file_path)
+
+    override = load_yaml(file_path)
+    extends = override.pop("extends", None)
+    if extends:
+        base_path = Path(str(extends))
+        if not base_path.is_absolute():
+            base_path = file_path.parent / base_path
+        base = load_config(base_path, seen)
+    else:
+        base = DEFAULT_CONFIG
+    return _deep_merge(base, override)
 
 
 def load_all_configs(config_path: str | Path = "configs/mission.yaml") -> dict[str, Any]:
     config = load_config(config_path)
-    config["field_map"] = load_yaml("configs/field_map.yaml")
-    config["class_map"] = load_yaml("configs/class_map.yaml")
-    config["model_paths"] = load_yaml("configs/model_paths.yaml")
+    config_files = config.get("config_files", {})
+    sources = {
+        "field_map": config_files.get("field_map", "configs/field_map.yaml"),
+        "class_map": config_files.get("class_map", "configs/class_map.yaml"),
+        "model_paths": config_files.get("model_paths", "configs/model_paths.yaml"),
+    }
+    for key, source in sources.items():
+        config[key] = _deep_merge(load_yaml(source), config.get(key, {}))
     return config
 
 

@@ -1,0 +1,7 @@
+{
+  "mission_code": "AB12CD34",
+  "crater_detect": [
+    {"zone": "RW-03", "size": "big"},
+    {"zone": "TW-A2", "size": "small"}
+  ]
+}

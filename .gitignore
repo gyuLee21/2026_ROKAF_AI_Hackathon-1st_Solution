@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .env
+configs/venue.yaml
 .venv/
 venv/
 tmp/

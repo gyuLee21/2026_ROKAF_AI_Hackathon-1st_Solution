@@ -6,6 +6,8 @@ from bda_pipeline.core.models import Detection
 
 
 class CraterAnalyzer:
+    max_detections = 5
+
     def dedupe(self, detections: list[Detection]) -> list[Detection]:
         best: dict[str, Detection] = {}
         for det in detections:
@@ -13,7 +15,11 @@ class CraterAnalyzer:
                 continue
             if det.zone not in best or det.confidence > best[det.zone].confidence:
                 best[det.zone] = det
-        return list(best.values())
+        selected = sorted(
+            best.values(),
+            key=lambda det: (-det.confidence, det.zone or ""),
+        )[: self.max_detections]
+        return sorted(selected, key=lambda det: det.zone or "")
 
     def runway_count(self, detections: list[Detection]) -> int:
         return sum(1 for det in self.dedupe(detections) if (det.zone or "").startswith("RW-"))

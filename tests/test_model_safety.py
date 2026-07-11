@@ -1,9 +1,12 @@
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
 from bda_pipeline.app.run_mission import main
+from bda_pipeline.detectors.base_detector import BaseDetector, validate_model_class_names
 from bda_pipeline.detectors.sahi_inference import SahiInferenceEngine
 
 
@@ -22,3 +25,30 @@ def test_sahi_missing_model_fails_in_operational_mode(tmp_path: Path):
 def test_server_send_rejects_explicit_dummy_mode():
     with pytest.raises(ValueError, match="dummy model mode is forbidden"):
         main(["--send", "--allow-dummy-models", "--no-watch"])
+
+
+def test_model_warmup_uses_explicit_cuda_device(monkeypatch, tmp_path: Path):
+    detector = BaseDetector(
+        model_path=tmp_path / "best.pt",
+        imgsz=1280,
+        conf=0.25,
+        device="cuda",
+    )
+    model = Mock()
+    monkeypatch.setattr(detector, "_load_model", lambda: model)
+
+    detector.warmup()
+
+    assert model.predict.call_args.kwargs["device"] == "cuda"
+    assert model.predict.call_args.kwargs["imgsz"] == 1280
+
+
+def test_model_class_metadata_mismatch_fails_fast():
+    model = SimpleNamespace(names={0: "dumb", 1: "cluster", 2: "missile"})
+
+    with pytest.raises(RuntimeError, match="class order mismatch"):
+        validate_model_class_names(
+            model,
+            {0: "cluster", 1: "dumb", 2: "missile"},
+            "uxo",
+        )

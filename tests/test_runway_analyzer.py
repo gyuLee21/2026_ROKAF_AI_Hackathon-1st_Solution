@@ -39,3 +39,15 @@ def test_crater_dedupe_keeps_one_detection_per_zone():
     assert len(deduped) == 1
     assert deduped[0].size == "big"
     assert CraterAnalyzer().runway_count(detections) == 1
+
+
+def test_crater_dedupe_caps_output_at_competition_maximum():
+    detections = [
+        _crater(f"RW-{index:02d}", confidence=index / 10)
+        for index in range(1, 8)
+    ]
+
+    deduped = CraterAnalyzer().dedupe(detections)
+
+    assert len(deduped) == 5
+    assert {det.zone for det in deduped} == {"RW-03", "RW-04", "RW-05", "RW-06", "RW-07"}

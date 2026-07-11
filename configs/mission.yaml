@@ -8,14 +8,37 @@ execution:
   max_images: 0  # 0 means keep watching until interrupted
   latest_only: false
   poll_sec: 2
-  skip_gemini: false
+  # Deterministic local report generation avoids an external API stall during 180s.
+  skip_gemini: true
   skip_validation: false
   debug: false
+  mission_duration_sec: 180
+  # Stop consuming new photos early enough to flush dashboard uploads before landing.
+  finalize_reserve_sec: 8
 server:
   dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
+  multipart_field: "file"
   timeout_sec: 10
   retry_count: 3
   retry_sleep_sec: 1
+  async_flush_timeout_sec: 5
+schema_dir: "configs/schemas"
+sample_json_dir: "configs/samples"
+wire_format:
+  # Canonical competition spellings used in every outbound JSON payload.
+  values:
+    crater_size:
+      big: "big"
+      medium: "medium"
+      small: "small"
+    facility_status:
+      normal: "normal"
+      destroy: "destroy"
+      fire: "fire"
+    uxo_type:
+      cluster: "cluster"
+      dumb: "dumb"
+      missile: "missile"
 paths:
   local_inbox: "data/local_inbox"
   ai_outbox: "data/ai_outbox"
@@ -35,7 +58,8 @@ event_pipeline:
   watcher:
     stable_polls: 2
     queue_size: 0  # 0 means unbounded; every completed image is kept
-    ignore_existing_on_start: false
+    # A competition run must never consume photos left over from a prior round.
+    ignore_existing_on_start: true
   map_scale_px_per_cm: 10
   overview:
     expected_aruco_ids: [1, 2, 3, 4]

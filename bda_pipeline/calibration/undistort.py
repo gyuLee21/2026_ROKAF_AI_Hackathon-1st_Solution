@@ -21,7 +21,10 @@ def undistort_image(
     strict: bool = False,
 ) -> np.ndarray:
     logger = logger or logging.getLogger("bda_pipeline")
-    for warning in profile.validate_image_shape(tuple(image.shape)):
+    shape_warnings = profile.validate_image_shape(tuple(image.shape))
+    if strict and shape_warnings:
+        raise RuntimeError("; ".join(shape_warnings))
+    for warning in shape_warnings:
         logger.warning(warning)
     try:
         import cv2

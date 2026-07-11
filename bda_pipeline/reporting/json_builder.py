@@ -24,14 +24,37 @@ JSON_FILENAMES = [
     "report.json",
 ]
 
+CANONICAL_WIRE_VALUES = {
+    "crater_size": {"big", "medium", "small"},
+    "facility_status": {"normal", "destroy", "fire"},
+    "uxo_type": {"cluster", "dumb", "missile"},
+}
+
 
 class MissionJsonBuilder:
-    def __init__(self, zone_mapper: ZoneMapper, class_map: dict):
+    def __init__(self, zone_mapper: ZoneMapper, class_map: dict, wire_format: dict | None = None):
         self.zone_mapper = zone_mapper
         self.class_map = class_map
+        self.wire_format = wire_format or {}
         self.crater_analyzer = CraterAnalyzer()
         self.facility_analyzer = FacilityAnalyzer(zone_mapper, class_map)
         self.uxo_analyzer = UXOAnalyzer()
+
+    def _wire_value(self, category: str, canonical: str) -> str:
+        """Return a canonical submission enum and reject aliases or typos."""
+        allowed = CANONICAL_WIRE_VALUES[category]
+        if canonical not in allowed:
+            raise ValueError(
+                f"unsupported {category} value {canonical!r}; expected one of {sorted(allowed)}"
+            )
+        mappings = self.wire_format.get("values", {}).get(category, {})
+        wire_value = str(mappings.get(canonical, canonical))
+        if wire_value != canonical:
+            raise ValueError(
+                f"non-canonical wire value {wire_value!r} configured for {category}.{canonical}; "
+                f"outbound JSON must use {canonical!r}"
+            )
+        return canonical
 
     def build_start(self, result: MissionResult) -> dict:
         return {"mission_code": result.mission_code}
@@ -41,7 +64,10 @@ class MissionJsonBuilder:
         return {
             "mission_code": result.mission_code,
             "crater_detect": [
-                {"zone": det.zone, "size": det.size or "medium"}
+                {
+                    "zone": det.zone,
+                    "size": self._wire_value("crater_size", det.size or ""),
+                }
                 for det in craters
                 if det.zone and det.zone.startswith(("RW-", "TW-"))
             ],
@@ -60,9 +86,16 @@ class MissionJsonBuilder:
         }
 
     def build_facility_status(self, result: MissionResult) -> dict:
+        statuses = self.facility_analyzer.summarize(result.facilities)
         return {
             "mission_code": result.mission_code,
-            "facility_status": self.facility_analyzer.summarize(result.facilities),
+            "facility_status": [
+                {
+                    "id": item["id"],
+                    "status": self._wire_value("facility_status", item["status"]),
+                }
+                for item in statuses
+            ],
         }
 
     def build_uxo_detect(self, result: MissionResult) -> dict:
@@ -70,7 +103,10 @@ class MissionJsonBuilder:
         return {
             "mission_code": result.mission_code,
             "uxo_detect": [
-                {"zone": det.zone, "type": det.label}
+                {
+                    "zone": det.zone,
+                    "type": self._wire_value("uxo_type", det.label),
+                }
                 for det in uxos
                 if det.zone and det.zone.startswith(("RW-", "TW-"))
             ],

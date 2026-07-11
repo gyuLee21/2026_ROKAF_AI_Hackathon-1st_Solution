@@ -2,7 +2,8 @@ training:
   project_dir: "runs/training"
   class_map: "configs/class_map.yaml"
   default_pretrained: "yolo26s.pt"
-  device: "auto"
+  # Fail instead of silently training for hours on CPU.
+  device: "0"
   seed: 42
   exist_ok: true
   workers: 4
