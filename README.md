@@ -128,6 +128,34 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 19. runs/<timestamp>/에 입력, debug, JSON, 로그, timing 백업
 ```
 
+## YAML 기반 실행
+
+실행 방식은 `configs/mission.yaml`의 `execution`에서 관리합니다. 평소에는 긴 CLI 옵션을 입력하지 않습니다.
+
+```yaml
+mission:
+  mission_code: "LKUSDC8O"
+execution:
+  mode: "event"
+  source: "local"
+  watch: true
+  send: true
+  max_images: 0
+  latest_only: false
+  poll_sec: 2
+  skip_gemini: false
+  skip_validation: false
+  debug: false
+```
+
+대회 직전에는 `mission.mission_code`와 `execution.send: true`를 반드시 확인합니다. 실행은 저장소 루트의 `run_mission.bat`을 더블클릭하거나 아래 한 줄을 사용합니다.
+
+```bash
+python -m bda_pipeline.app.run_mission
+```
+
+우선순위는 `CLI override > configs/mission.yaml > 코드 기본값`입니다. `--dry-run`, `--no-watch`, `--batch-mode` 같은 CLI 옵션은 현장 점검이나 긴급 override에만 사용합니다.
+
 ## Dry Run
 
 모델, ADB, Gemini key 없이 전체 파이프라인을 검증합니다.
@@ -139,7 +167,7 @@ python -m bda_pipeline.app.dry_run --mission-code TEST1234
 또는:
 
 ```bash
-python -m bda_pipeline.app.run_mission --mission-code TEST1234 --source local --dry-run --skip-gemini
+python -m bda_pipeline.app.run_mission --batch-mode --no-watch --dry-run --skip-gemini --max-images 0
 ```
 
 ## Local Image Test
@@ -166,26 +194,23 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 ## Event Mode: Overview / Low-Alt 자동 라우팅
 
-기존 `run_mission` 기본 흐름은 여러 이미지를 한 번에 모아 8개 JSON을 생성하는 batch 모드입니다. 실제 대회 중 새 사진이 계속 들어오는 상황은 `--event-mode`로 처리합니다.
+기존 batch 흐름도 유지되지만, 현재 `configs/mission.yaml` 기본 실행 설정은 새 사진을 계속 감시하는 event mode입니다.
 
 자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
-```bash
-python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --dry-run --max-images 20
-python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --watch --dry-run
-python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --event-mode --watch --send
-```
+실전 설정은 `mission.yaml`의 `execution.mode`, `source`, `watch`, `send`를 사용합니다. CLI로 일시적으로 덮어써야 할 때만 `--event-mode --watch --send`를 지정합니다.
 
 local watch mode는 `data/local_inbox`를 계속 감시합니다. 파일 크기와 수정 시각이 설정된 횟수만큼 연속으로 같아야 완성된 이미지로 인정하며, `.part` 파일은 처리하지 않습니다. 여러 이미지가 한 번에 들어오면 감시 스레드가 모두 FIFO queue에 넣고 `EventMissionPipeline.process_image()` 라우터가 한 장씩 순서대로 처리합니다. 추론 중에도 감시는 계속됩니다.
 
 ```yaml
 event_pipeline:
-  max_images: 0  # 0이면 Ctrl+C까지 계속 감시
   watcher:
     stable_polls: 2
     queue_size: 0  # 0이면 queue 크기 제한 없음
     ignore_existing_on_start: false
 ```
+
+감시 종료 조건인 `max_images`는 `execution.max_images`에 있으며 `0`이면 Ctrl+C까지 계속 감시합니다.
 
 watch mode에서는 `--latest-only`를 지정해도 사진 유실 방지를 위해 모든 새 이미지를 처리합니다. 프로그램을 다시 시작했을 때 이전 파일을 무시하려면 `ignore_existing_on_start: true`로 설정합니다.
 

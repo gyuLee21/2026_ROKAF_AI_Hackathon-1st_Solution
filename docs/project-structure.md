@@ -6,6 +6,7 @@
 
 ```text
 teamaf/
+├─ run_mission.bat          # mission.yaml 기반 Windows 원클릭 실행
 ├─ bda_pipeline/
 │  ├─ app/
 │  ├─ pipeline/
@@ -45,6 +46,8 @@ teamaf/
 ├─ scripts/
 └─ tests/
 ```
+
+`run_mission.bat`은 별도 설정을 가지지 않고 `configs/mission.yaml`만 읽습니다. 실제 실행 옵션의 단일 기준은 `execution` 섹션이며, Python CLI는 긴급 override와 테스트에만 사용합니다.
 
 ## 코드 경로
 

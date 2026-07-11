@@ -2,6 +2,22 @@
 
 이 문서는 이미지 입력 감시, event router 호출, JSON 매핑과 서버 전송 사이의 현재 경계를 정의합니다. YOLO, ArUco, SIFT 등 분석 내부 구현은 이 경계 밖입니다.
 
+## 0. 실행 설정 계약
+
+기본 실행은 인자 없이 시작할 수 있습니다.
+
+```bash
+python -m bda_pipeline.app.run_mission
+```
+
+`ExecutionSettings`가 `configs/mission.yaml`의 `execution`을 단일 실행 설정으로 읽습니다. CLI 옵션은 YAML을 임시로 덮어쓸 때만 사용하며 우선순위는 다음과 같습니다.
+
+```text
+CLI override > execution YAML > built-in defaults
+```
+
+`mode`, `source`, `watch`, `send`, `max_images`, `latest_only`, `poll_sec`, Gemini/schema 생략 여부와 debug 여부가 이 경계에서 확정됩니다. 이전 설정 파일의 `server.send_enabled`, `pipeline.source`, `event_pipeline.enabled` 형식도 fallback으로 읽을 수 있습니다.
+
 ## 1. 이미지 입력 계약
 
 기본 감시 경로는 `configs/mission.yaml`의 `paths.local_inbox`입니다.
