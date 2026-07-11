@@ -21,6 +21,13 @@ facility:
     destroy: 2
     normal: 1
   default_missing_status: "normal"
+facility_closeup:
+  # Binary damage/no-damage only; building type is not identified (rejected:
+  # visually indistinguishable buildings). zone comes from
+  # MissionState.last_known_position, not from this classifier.
+  classes:
+    0: "normal"
+    1: "damage"
 uxo:
   classes:
     0: "cluster"

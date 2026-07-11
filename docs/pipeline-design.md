@@ -194,6 +194,8 @@ bda_pipeline/
 ├─ detectors/
 │  ├─ crater_detector.py
 │  ├─ facility_detector.py
+│  ├─ facility_closeup_detector.py
+│  │  - 근접 사각(오블리크) 파손 이진 탐지, zone은 last_known_position에서 가져옴
 │  ├─ uxo_detector.py
 │  └─ sahi_uxo_detector.py
 │     - low-alt UXO sliced inference wrapper
@@ -244,19 +246,23 @@ overview:
 9. pending low-alt가 있으면 재처리
 ```
 
-low-alt:
+low-alt (ArUco 4개 없음):
 
 ```text
 1. 유효한 overview map이 없으면 pending 저장
-2. SIFT/MAGSAC으로 best crop 선택
-3. H_low_to_crop_px 계산
+2. SIFT/MAGSAC으로 best crop 선택 (RW/TW/FA candidate crop 포함)
+3. H_low_to_crop_px 계산, inlier 분포(coverage) 검증
 4. crop offset을 붙여 H_low_to_bev_px 계산
 5. scale inverse를 붙여 H_low_to_world_cm 계산
-6. UXO YOLO/SAHI 실행
-7. bbox center를 H_low_to_world_cm으로 변환
-8. RW/TW polygon 내부만 accept
-9. UXO cluster state 갱신
-10. 변경 JSON만 저장/전송
+6a. 정합 성공(ok=True):
+    - last_known_position(world 좌표 + timestamp) 갱신
+    - UXO YOLO/SAHI 실행, bbox center를 H_low_to_world_cm으로 변환
+    - RW/TW polygon 내부만 accept, UXO cluster state 갱신
+6b. 정합 실패(ok=False, 근접 사각 파손샷으로 간주):
+    - facility_closeup 이진(파손/정상) 탐지 실행
+    - last_known_position이 유효 시간 내면 그 좌표로 FA-xx zone 판정
+    - 파손 판정 + zone 확정 시 해당 zone status="destroy"로 갱신
+7. 변경 JSON만 저장/전송
 ```
 
 ## 설정 추적 포인트
@@ -277,6 +283,11 @@ event_pipeline:
     min_inliers: 35
     min_inlier_ratio: 0.25
     max_reprojection_error_px: 5.0
+    min_inlier_coverage_ratio: 0.30
+  candidate_crops:
+    max_crops: 6
+  facility_closeup:
+    max_position_age_sec: 5.0
   sahi_uxo:
     slice_height: 1024
     slice_width: 1024
@@ -293,6 +304,92 @@ configs/field_map.yaml
 
 ArUco 위치, RW/TW/FA polygon, 실제 활주로 길이 단위를 여기서 조정합니다.
 
+## 2026-07-10 신규 논의: 시설물 근접 사각 촬영 라우팅
+
+### 배경
+
+현재 구조는 이미지를 ArUco marker 검출 결과만으로 두 갈래로 분기한다.
+
+```text
+image -> ArUco 4개 검출? -> overview (crater_detector + facility_detector 실행)
+       -> 아니면       -> low-alt (SIFT/MAGSAC 정합 -> UXO detector)
+```
+
+문제: `facility_detector`가 현재 overview(고고도, 정사영 기준) 이미지에서만 실행된다. 2026-07-10 팀 회의 결론상, 시설물 옆면 파손/화재는 top-down 이미지만으로는 잘 안 보이고 근접 사각 촬영이 있어야 판정 가능하다.
+
+### 제안: 3번째 라우팅 분기
+
+```text
+image
+-> ArUco 4개 검출? -> overview (기존과 동일)
+-> 아니면: gimbal pitch metadata 확인
+   -> |pitch| > threshold(예: 30도) -> facility_closeup 처리 (신규)
+   -> 그 외                        -> 기존 low-alt(UXO) 처리
+```
+
+`facility_closeup` 처리안:
+
+- 근접 파손/화재 판정 전용 모델(또는 기존 `facility_detector`를 근접샷 파라미터로 재사용)
+- zone 판정은 homography 좌표 변환이 아니라, 근접 촬영 시점에 알려진 FA-xx 대상 힌트(직전 overview에서 확인된 상태/최근 접근 zone 등)로 결정. 근접 촬영은 피사체가 화면을 꽉 채워 SIFT 정합이 어려울 수 있음.
+
+### 리스크 / 착수 전 확인 필요
+
+- DJI Neo2 사진 EXIF/XMP에 gimbal pitch 값이 실제로 기록되는지 미확인 상태. 실기체 샘플 사진으로 `exiftool` 돌려서 `XMP:GimbalPitchDegree` 류 필드 존재 여부부터 확인해야 함. 없으면 각도 기반 라우팅 자체가 불가능.
+- 메타데이터가 없을 경우 대안으로 "비행 순서/웨이포인트 기준 판단"을 고려할 수 있으나, `rules-summary.md` 8절에 "사전 정의된 좌표나 순서 동작만으로 결과를 생성하는 방식은 제한/실격 대상"이라는 규정이 있어 신중하게 접근해야 함 (드론 자동비행 동작 자체를 의미하는 조항으로 보이나, 유사 리스크로 봐서 순서 하드코딩은 최소화하는 방향이 안전).
+- 대안 2: 이미지의 시각적 특징(피사체 크기 비율, overview map 매칭 실패 여부 등)으로 nadir/oblique를 휴리스틱 판별.
+
+## 2026-07-10 신규 논의: 시설물 근접 사각 촬영 라우팅 방식 확정
+
+### 짐벌 메타데이터 확인 불가 상태
+
+DJI Neo2 실촬영 샘플이 아직 없어 EXIF/XMP에 gimbal pitch가 기록되는지 이 시점에는 검증 불가. 대회 당일 실기체 샘플로 우선 확인하고, 있으면 아래 대체 방식 대신 메타데이터 기반 라우팅으로 즉시 전환.
+
+### 채택한 라우팅 방식: SIFT/MAGSAC 정합 실패 신호 재사용
+
+새 CV 모듈(LSD 기반 소실점 pitch 추정)을 만들기보다, 기존 `vision/low_alt_registration.py`의 `LowAltRegistrar.estimate()`가 반환하는 `GeoMatchResult(ok=False, reason=...)`를 오블리크(근접 사각) 촬영 판별 신호로 우선 재사용한다. 지면 평면 가정이 깨지는 오블리크 사진은 BEV맵과의 SIFT/MAGSAC 정합이 자연스럽게 실패하므로, 별도 각도 추정 없이 "ArUco 4개 없음 + 정합 실패"만으로 근접 사각 촬영 여부를 1차 판별할 수 있다.
+
+```text
+image
+-> ArUco 4개 검출? -> overview
+-> 아니면: low_alt_registration 시도
+   -> 정합 성공(ok=True) -> 기존 low-alt(UXO) 처리
+   -> 정합 실패(ok=False) -> facility_closeup 처리 (1차 판별)
+```
+
+정합 실패 기준만으로 오탐(진짜 저고도 UXO 사진인데 정합 실패)이 많이 발생하면, 그때 LSD 기반 수직 소실점 pitch 추정을 보조 신호로 추가 검토. gimbal 메타데이터가 있으면 이 전체를 대체.
+
+### facility_closeup 처리: 건물 외형 식별 방식 반려, "직전 수직 확인샷" 방식으로 확정 (2026-07-11)
+
+**반려**: "건물 외형(관제탑/레이더/격납고/일반건물1/일반건물2/무기고)으로 종류를 식별" 방식은 반려한다. 일반건물1/일반건물2가 겉모습이 완전히 동일하여 시각적으로 구분이 불가능함을 확인했다. YOLO 건물외형 분류나 SIFT 보조 판별로도 원천적으로 풀 수 없는 문제이므로, 건물 종류 식별 자체를 시도하지 않는다.
+
+**확정 방식**: 촬영 절차를 "그 위치에서 짐벌을 기울이기 직전에 반드시 수직(nadir) 확인샷을 한 장 찍어 좌표를 계산하고, 그 직후 짐벌을 기울여 파손샷을 찍는다"로 못박는다. 즉:
+
+```text
+1. 시설물 근처에서 수직 확인샷 촬영
+   -> ArUco 4개 없음 + low_alt_registration 정합 성공(ok=True)
+   -> 기존 low-alt 경로와 동일하게 처리되고, 성공한 world 좌표를
+      MissionState.last_known_position(좌표 + timestamp)로 갱신
+2. 곧바로 짐벌을 기울여 파손 사각샷 촬영
+   -> ArUco 4개 없음 + 정합 실패(ok=False, 지면 평면 가정이 깨짐)
+   -> facility_closeup 처리로 라우팅
+   -> last_known_position이 짧은 시간 이내(기본 5초, config)에 기록되어 있으면
+      그 좌표를 zone_mapper(최근접 폴백 포함)로 판정해 FA-xx에 매핑
+   -> 유효한 최근 위치가 없으면 zone 판정 불가로 로그만 남기고 스킵
+```
+
+이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
+
+**facility_closeup 탐지기**: 건물 종류는 구분하지 않고 "파손 있음/없음"만 판정하는 이진 탐지기(`detectors/facility_closeup_detector.py`)로 만든다. 모델이 아직 없으므로 다른 detector와 동일하게 모델 없을 때 dummy prediction으로 폴백한다. 파손 있음 + zone 판정됨 -> 해당 FA-xx zone status를 "destroy"로 갱신(기존 status_priority: fire > destroy > normal 규칙 재사용, 이미 fire면 유지).
+
+이로써 이전 논의의 "gimbal pitch 메타데이터"와 "건물 외형 식별" 두 갈래 모두 대체됐다. 단, DJI Neo2 실기체 샘플로 gimbal pitch 메타데이터가 실제 기록되는지는 여전히 확인 전이며, 확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환할 수 있는 여지는 남겨둔다.
+
+### 명시적으로 반려/보류한 것
+
+- crop-per-zone 방식을 활주로/유도로(20개 구역)까지 확장하는 것: 반려. 추론 호출이 20배로 늘어나 비효율적. 크레이터/활주로는 기존 overview 전체 1회 추론 + polygon hit-test(+ 최근접 폴백) 방식 유지. crop 방식은 low-alt 정합(RW/TW/FA candidate crop)에만 적용.
+- 고고도 overview에서도 불발탄을 같이 학습/탐지: 보류(우선순위 낮음). 핵심 흐름 안정화 후 시간 남으면 추가 검토.
+- "구간당 불발탄 최대 1개" 등 불확실한 규정은 코드에 하드코딩하지 않고 config 값으로 분리, 대회 당일 공지 확인 후 조정.
+- 건물 외형(종류)으로 시설물을 식별하는 방식: 반려. 위 참고.
+
 ## 앞으로 계속 추적할 TODO
 
 - 실제 드론 calibration 값 K, D 확보
@@ -303,6 +400,10 @@ ArUco 위치, RW/TW/FA polygon, 실제 활주로 길이 단위를 여기서 조�
 - low-alt geo 실패 이미지 재처리/리포트 강화
 - UXO cluster merge distance 현장 스케일 기준 재조정
 - SAHI tile size, overlap, confidence GPU 속도 기준 튜닝
+- DJI Neo2 실제 촬영 파일 메타데이터(exiftool)로 gimbal pitch 필드 존재 여부 확인 (확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환 검토)
+- facility_closeup 모델 weight 확보 및 학습 (현재 dummy fallback)
+- "정합 실패 = 근접 사각샷" 판별 기준의 오탐률(진짜 저고도 UXO 사진인데 정합 실패)을 현장 데이터로 검증하고, 필요하면 LSD 기반 소실점 pitch 추정 보조 신호 추가
+- last_known_position 유효 시간(기본 5초)을 현장 촬영 리듬(수직샷 -> 짐벌 기울임 소요 시간)에 맞게 튜닝
 
 ## 2026-07-11 시나리오 업데이트: 중앙 라우터 기반 운영 흐름
 
@@ -322,10 +423,12 @@ bda_pipeline/pipeline/event_pipeline.py
 3. optional undistort
 4. ArUco marker 탐지
 5. ArUco 예상 ID 4개가 보이면 overview flow
-6. 아니면 low-alt UXO flow
+6. 아니면 SIFT/MAGSAC 저고도 정합 시도
+7. 정합 성공이면 low-alt UXO flow와 last_known_position 갱신
+8. 정합 실패이면 facility_closeup flow
 ```
 
-목표 라우팅은 앞으로 아래처럼 확장합니다.
+현재 통합된 라우팅은 아래와 같습니다.
 
 ```text
 new image
@@ -334,11 +437,11 @@ new image
       -> high-alt overview / top-view flow
    -> ArUco 4개 미검출 + 카메라가 아래를 보는 일반 저고도 사진
       -> low-alt UXO flow
-   -> ArUco 4개 미검출 + 카메라가 약 30도 기울어진 건물 외벽 사진
+   -> ArUco 4개 미검출 + BEV 정합 실패
       -> building exterior damage flow
 ```
 
-주의: 현재 코드는 `ArUco 4개 미검출`을 모두 low-alt UXO flow로 보냅니다. `기울어진 건물 외벽 촬영인지 판단하는 라우팅`은 아직 구현되어 있지 않습니다.
+현재는 gimbal metadata가 아니라 `저고도 지면 정합 실패`를 근접 사각 촬영의 1차 신호로 사용합니다. 실제 저고도 UXO 사진의 정합 실패도 facility_closeup으로 오분류될 수 있으므로 현장 데이터 검증이 필요합니다.
 
 ### 첫 이미지 처리 원칙
 
@@ -404,7 +507,7 @@ new image
   - ArUco 4개 기반 overview routing
   - H_overview_to_world_cm 계산
   - 5000 x 4000 BEV map 생성
-  - RW/TW candidate crop 생성
+  - RW/TW/FA candidate crop 생성
   - crop SIFT descriptor cache 생성
   - crater/facility detector 실행
   - MissionState 갱신
@@ -467,14 +570,14 @@ new image
 ```text
 1. 사람이 육안으로 외벽 파손 위치 확인
 2. 드론이 해당 건물 근처로 이동
-3. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
-4. YOLO가 건물 ID 후보와 damage를 탐지
-5. 건물 ID가 명확하면 해당 건물 damage JSON 생성/전송
-6. 일반 건물 후보가 여러 개 검출되면 SIFT + USAC_MAGSAC으로 전체 map/건물 crop과 비교해 건물 식별
+3. 수직 확인샷을 먼저 촬영해 last_known_position과 FA zone 확보
+4. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
+5. 지면 정합 실패 시 facility_closeup 이진 모델로 파손 여부 탐지
+6. 파손이면 직전 FA zone 상태를 destroy로 병합
 7. MissionState 갱신 후 변경 JSON 전송
 ```
 
-예상 모델 출력:
+초기 제안은 건물 ID와 damage를 한 모델에서 함께 식별하는 방식이었습니다.
 
 ```text
 classes:
@@ -487,31 +590,39 @@ classes:
   - damage
 ```
 
-현재 구현 상태:
+하지만 일반건물처럼 외형이 같은 시설을 영상만으로 구분하기 어렵기 때문에 이 방식은 반려했습니다. 현재 구현 상태는 다음과 같습니다.
 
 ```text
-미구현:
-  - building exterior damage detector
-  - 카메라 기울기 기반 flow routing
-  - building ID 후보와 damage bbox association
-  - 일반 건물 후보 다중 검출 시 SIFT 기반 건물 식별
-  - exterior damage 결과를 대회 JSON에 어떻게 매핑할지 정책
+구현됨:
+  - FA 영역을 포함한 low-alt registration candidate crop
+  - 정합 성공 시 last_known_position(world 좌표 + timestamp) 저장
+  - 정합 실패 시 facility_closeup flow 라우팅
+  - 근접샷 파손/정상 이진 detector와 dummy fallback
+  - 최근 위치를 FA zone으로 변환하는 nearest-zone fallback
+  - fire > destroy > normal 우선순위로 시설 상태 병합
+  - facility_status.json 변경 전송
+
+보강 필요:
+  - 실제 facility_closeup 모델 weight 학습/배치
+  - 정합 실패 기반 라우팅 오탐률 검증
+  - last_known_position 유효 시간 현장 튜닝
+  - gimbal metadata 사용 가능 여부 확인
 ```
 
-설계상 위치:
+구현 위치:
 
 ```text
 bda_pipeline/pipeline/event_pipeline.py
-  - routing 분기 추가
+  - 정합 성공/실패 routing
 
-bda_pipeline/detectors/
-  - building_exterior_detector.py 추가 후보
+bda_pipeline/detectors/facility_closeup_detector.py
+  - 근접샷 파손 이진 detector
 
-bda_pipeline/vision/
-  - building_matcher.py 또는 exterior_registration.py 추가 후보
+bda_pipeline/vision/zone_mapper.py
+  - 최근접 FA zone fallback
 
 bda_pipeline/core/mission_state.py
-  - facility exterior damage state 확장
+  - last_known_position과 facility status 병합
 ```
 
 ## State 관리 정책
@@ -529,6 +640,7 @@ MissionState
   - map_state
   - candidate_crops
   - pending_low_alt
+  - last_known_position / last_known_position_at / last_known_position_image
 
 ChangedJsonSender
   - MissionState -> MissionResult -> JSON payload
@@ -565,7 +677,7 @@ Facility:
 | 첫 이미지 overview 강제 | 미구현 | 현재는 marker 없으면 low-alt pending |
 | ArUco 4개 overview 판별 | 구현 | `OverviewMapBuilder.is_overview()` |
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
-| 건물 crop 생성 | 미구현 | 현재 crop은 RW/TW 후보 중심 |
+| 시설물 정합 crop 생성 | 구현 | `fa_top`, `fa_bottom` candidate crop 포함 |
 | RW/TW crop 생성 | 구현 | `CandidateCropBuilder` |
 | 건물 화재 YOLO | 부분 구현 | detector는 있으나 건물 crop별 실행 아님 |
 | 폭파구 YOLO | 부분 구현 | detector는 있으나 RW/TW crop 전용 실행 아님 |
@@ -577,8 +689,8 @@ Facility:
 | overlap 이미지 UXO merge | 부분 구현 | 같은 zone + 거리 기준 |
 | 한 구간 UXO 최대 1개 | 미구현 | state policy 보강 필요 |
 | 변경 시 JSON 재전송 | 구현 | 성공 hash 비교, 실패 payload pending 재시도 |
-| 건물 외벽 파손 flow | 미구현 | 별도 router branch/model/state 필요 |
-| tilted camera 판별 | 미구현 | metadata/EXIF/gimbal angle 또는 heuristic 필요 |
+| 건물 외벽 파손 flow | 부분 구현 | 정합 실패 -> facility_closeup, 실제 모델 weight 필요 |
+| tilted camera 판별 | 부분 구현 | 정합 실패를 1차 신호로 사용, metadata는 미확인 |
 
 ## 다음 구현 우선순위
 
@@ -598,7 +710,7 @@ Facility:
    - optional UXO overview detector hook
 
 4. Building exterior damage flow 추가
-   - detector 추가
-   - gimbal angle 또는 촬영 metadata 기반 routing
-   - SIFT 기반 건물 식별 fallback
-   - facility/exterior damage JSON 매핑 정책 확정
+   - 실제 facility_closeup 모델 weight 학습/배치
+   - 정합 실패 기반 라우팅 오탐률 검증
+   - gimbal metadata 확인 후 선택적 보조 신호 추가
+   - last_known_position 유효 시간 현장 튜닝

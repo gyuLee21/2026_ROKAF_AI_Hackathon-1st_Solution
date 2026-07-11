@@ -7,6 +7,10 @@ models:
     path: "models/facility/best.pt"
     imgsz: 640
     conf: 0.25
+  facility_closeup:
+    path: "models/building_exterior/best.pt"
+    imgsz: 640
+    conf: 0.25
   uxo:
     path: "models/uxo/best.pt"
     imgsz: 960

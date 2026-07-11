@@ -49,7 +49,7 @@ event_pipeline:
   candidate_crops:
     margin_px: 250
     overlap_ratio: 0.35
-    max_crops: 4
+    max_crops: 6
   registration:
     sift_nfeatures: 4000
     lowe_ratio: 0.75
@@ -60,9 +60,12 @@ event_pipeline:
     max_reprojection_error_px: 5.0
     ransac_reproj_threshold_px: 4.0
     footprint_margin_px: 200
+    min_inlier_coverage_ratio: 0.30
   low_alt:
     pending_reprocess_on_map_update: true
     run_geo_and_yolo_parallel: true
+  facility_closeup:
+    max_position_age_sec: 5.0
   sahi_uxo:
     slice_height: 1024
     slice_width: 1024
@@ -76,6 +79,8 @@ event_pipeline:
   state:
     uxo_merge_distance_cm: 30.0
     send_report_on_change: false
+zone_mapping:
+  nearest_zone_max_distance_cm: 50.0
 homography:
   mode: "aruco"
   aruco_dictionary: "DICT_4X4_50"

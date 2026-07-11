@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable
 from typing import Any
 
@@ -36,8 +37,9 @@ def _point_in_polygon(x: float, y: float, polygon: Polygon) -> bool:
 
 
 class ZoneMapper:
-    def __init__(self, field_map: dict[str, Any]):
+    def __init__(self, field_map: dict[str, Any], nearest_zone_max_distance_cm: float | None = None):
         self.field_map = field_map
+        self.nearest_zone_max_distance_cm = nearest_zone_max_distance_cm
         self.zones: dict[str, dict[str, Polygon]] = {}
         for group, zones in field_map.get("zones", {}).items():
             self.zones[group] = {
@@ -45,11 +47,26 @@ class ZoneMapper:
                 for name, points in zones.items()
             }
 
-    def point_to_zone(self, x_cm: float, y_cm: float) -> str | None:
+    def point_to_zone(self, x_cm: float, y_cm: float, *, allow_nearest: bool = False) -> str | None:
         for group in self.zones:
             for name, polygon in self.zones[group].items():
                 if _point_in_polygon(x_cm, y_cm, polygon):
                     return name
+        return self._nearest_zone_fallback(x_cm, y_cm) if allow_nearest else None
+
+    def _nearest_zone_fallback(self, x_cm: float, y_cm: float) -> str | None:
+        if not self.nearest_zone_max_distance_cm:
+            return None
+        nearest_name = None
+        nearest_dist = None
+        for name in self.all_zones():
+            cx, cy = self.zone_center(name)
+            dist = math.hypot(x_cm - cx, y_cm - cy)
+            if nearest_dist is None or dist < nearest_dist:
+                nearest_dist = dist
+                nearest_name = name
+        if nearest_name is not None and nearest_dist <= self.nearest_zone_max_distance_cm:
+            return nearest_name
         return None
 
     def point_to_zone_group(self, x_cm: float, y_cm: float) -> str | None:
