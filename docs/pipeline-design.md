@@ -357,6 +357,14 @@ image
    -> 유효한 최근 위치가 없으면 zone 판정 불가로 로그만 남기고 스킵
 ```
 
+### 버그 수정: overview 재실행이 facility_closeup 판정을 지우는 문제 (2026-07-11)
+
+규정: "파손과 화재가 동시에 발생한 시설물은 화재 상태로 최종 판정" (rules-summary.md). `configs/class_map.yaml`의 `facility.status_priority`(fire=3 > destroy=2 > normal=1)로 이를 구현했고, `MissionState.apply_facility_closeup()`은 이미 이 우선순위로 다운그레이드를 막는다.
+
+문제는 `MissionState.update_overview_detections()`가 매 overview 이미지마다 `self.facilities = facilities`로 **리스트를 통째로 교체**했다는 점이다. facility_closeup이 어떤 zone을 destroy/fire로 판정해둬도, overview가 top-down에서는 옆면 파손/화재를 볼 수 없어 그 zone을 다시 normal로 보고하면 다음 overview 처리에서 통째 교체로 인해 destroy/fire 판정이 조용히 사라졌다.
+
+수정: `update_overview_detections`가 새 overview 결과를 zone 단위로 기존 상태와 병합(`_merge_facility_detections`, 우선순위가 낮은 새 관측은 버림)하도록 변경. crater는 overview가 유일한 소스라 기존처럼 통째 교체 유지. 우선순위 병합 로직은 `apply_facility_closeup`과 `_facility_status_priority()`를 공유해 중복 없이 한 곳에서 관리한다.
+
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
 **facility_closeup 탐지기**: 건물 종류는 구분하지 않고 "파손 있음/없음"만 판정하는 이진 탐지기(`detectors/facility_closeup_detector.py`)로 만든다. 모델이 아직 없으므로 다른 detector와 동일하게 모델 없을 때 dummy prediction으로 폴백한다. 파손 있음 + zone 판정됨 -> 해당 FA-xx zone status를 "destroy"로 갱신(기존 status_priority: fire > destroy > normal 규칙 재사용, 이미 fire면 유지).

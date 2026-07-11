@@ -96,15 +96,19 @@ class MissionState:
             return None
         return pos["world_cm"]
 
+    def _facility_status_priority(self) -> dict[str, int]:
+        """rules-summary.md: 파손과 화재가 동시 발생한 시설물은 화재로 최종 판정."""
+        return self.class_map.get("facility", {}).get(
+            "status_priority", {"fire": 3, "destroy": 2, "normal": 1}
+        )
+
     def apply_facility_closeup(self, zone: str, status: str) -> set[str]:
         """Merge a facility close-up damage observation into an FA-xx zone's status.
 
         Reuses the existing fire > destroy > normal priority: a lower-priority
         status never downgrades an already-worse recorded status.
         """
-        priority = self.class_map.get("facility", {}).get(
-            "status_priority", {"fire": 3, "destroy": 2, "normal": 1}
-        )
+        priority = self._facility_status_priority()
         existing = next((det for det in self.facilities if det.zone == zone), None)
         if existing is None:
             self.facilities.append(
@@ -131,6 +135,30 @@ class MissionState:
         existing.metadata["source"] = "facility_closeup"
         return set(FACILITY_CHANGED_JSONS)
 
+    def _merge_facility_detections(self, new_facilities: list[Detection]) -> list[Detection]:
+        """Merge a fresh overview facility pass into existing per-zone state by priority.
+
+        Overview (top-down) can't see side damage or fire, so a later overview
+        pass reporting "normal" for a zone must not erase a higher-priority
+        status (destroy/fire) already recorded for that zone by facility_closeup
+        or an earlier overview pass — same fire > destroy > normal rule as
+        apply_facility_closeup, just applied on the overview-refresh path.
+        """
+        priority = self._facility_status_priority()
+        merged: dict[str, Detection] = {det.zone: det for det in self.facilities if det.zone}
+        for det in new_facilities:
+            if not det.zone:
+                continue
+            existing = merged.get(det.zone)
+            if existing is None:
+                merged[det.zone] = det
+                continue
+            existing_rank = priority.get(existing.status or "normal", 1)
+            new_rank = priority.get(det.status or "normal", 1)
+            merged[det.zone] = det if new_rank >= existing_rank else existing
+        unzoned = [det for det in new_facilities if not det.zone]
+        return list(merged.values()) + unzoned
+
     def update_overview_detections(
         self,
         craters: list[Detection],
@@ -141,7 +169,7 @@ class MissionState:
         old_facilities = {_det_key(det) for det in self.facilities}
 
         self.craters = craters
-        self.facilities = facilities
+        self.facilities = self._merge_facility_detections(facilities)
         self.runway_available_length_m = RunwayAnalyzer(self.zone_mapper).available_length_m(self.craters)
 
         if {_det_key(det) for det in self.craters} != old_craters:

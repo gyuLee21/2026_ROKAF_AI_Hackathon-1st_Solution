@@ -1,9 +1,26 @@
 from bda_pipeline.core.event_models import UxoObservation
 from bda_pipeline.core.mission_state import MissionState
 from bda_pipeline.core.config_loader import load_yaml
+from bda_pipeline.core.models import Detection
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 CLASS_MAP = load_yaml("configs/class_map.yaml")
+
+
+def _facility_det(zone: str, status: str) -> Detection:
+    return Detection(
+        task="facility",
+        label="facility",
+        confidence=0.6,
+        bbox_xyxy=(0.0, 0.0, 10.0, 10.0),
+        center_px=(5.0, 5.0),
+        center_world=(0.0, 0.0),
+        zone=zone,
+        size=None,
+        status=status,
+        image_name="overview_001.jpg",
+        metadata={},
+    )
 
 
 def _obs(x: float, y: float, confidence: float = 0.5) -> UxoObservation:
@@ -68,3 +85,35 @@ def test_apply_facility_closeup_upgrades_status_but_never_downgrades():
     changed_again = state.apply_facility_closeup("FA-02", "destroy")
     assert changed_again == set()
     assert state.facilities[0].status == "fire"
+
+
+def test_overview_refresh_does_not_erase_higher_priority_closeup_status():
+    """rules-summary.md: 파손+화재가 동시 발생한 시설물은 화재로 최종 판정.
+
+    Overview (top-down) can't see side damage/fire, so a later overview pass
+    reporting "normal" for a zone must not wipe out a "destroy"/"fire" status
+    a facility_closeup shot already confirmed for that zone.
+    """
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+
+    state.update_overview_detections(craters=[], facilities=[_facility_det("FA-02", "normal")])
+    state.apply_facility_closeup("FA-02", "fire")
+    assert next(f for f in state.facilities if f.zone == "FA-02").status == "fire"
+
+    # a later overview pass sees the (still standing) building and reports "normal" again
+    changed = state.update_overview_detections(craters=[], facilities=[_facility_det("FA-02", "normal")])
+
+    assert next(f for f in state.facilities if f.zone == "FA-02").status == "fire"
+    assert changed == set()  # nothing actually changed from the dashboard's perspective
+
+
+def test_overview_refresh_can_upgrade_status_when_it_detects_worse():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+
+    state.update_overview_detections(craters=[], facilities=[_facility_det("FA-03", "normal")])
+    changed = state.update_overview_detections(craters=[], facilities=[_facility_det("FA-03", "fire")])
+
+    assert next(f for f in state.facilities if f.zone == "FA-03").status == "fire"
+    assert changed == {"facility_status.json"}
