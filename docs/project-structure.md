@@ -295,7 +295,7 @@ models/
 
 역할:
 
-- `models/overview_damage/best.pt`: 고고도 BEV의 crater/fire 2-class 모델
+- `models/overview_damage/best.pt`: 고고도 전체 BEV의 crater_small/crater_medium/crater_big/fire 4-class 모델
 - `models/uxo/best.pt`: 불발탄 탐지 모델
 - `models/building_exterior/best.pt`: 건물 외벽 파손 모델
 

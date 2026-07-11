@@ -228,8 +228,8 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> H_overview_to_map 계산
       -> BEV map 생성
       -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
-      -> BEV에서 crater/fire 2-class overview_damage 분석
-      -> crater 크기는 BEV bbox의 world cm 면적으로 판정
+      -> BEV 전체에서 crater_small/crater_medium/crater_big/fire 4-class 분석
+      -> 고고도 overview에는 SAHI/tile inference를 사용하지 않음
       -> state 변경 시 관련 JSON만 전송
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
@@ -355,7 +355,16 @@ models/uxo/best.pt
 models/building_exterior/best.pt
 ```
 
-`overview_damage` 데이터셋의 YOLO 클래스는 `0: crater`, `1: fire` 두 개만 사용합니다. `small/medium/big`은 라벨 클래스가 아니며, 추론 후 고정 BEV bbox를 cm 좌표로 변환해 `configs/class_map.yaml` 임계값으로 계산합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 crater/fire 재탐지만 수행합니다.
+`overview_damage` 데이터셋은 아래 네 YOLO 클래스를 사용합니다.
+
+```yaml
+0: crater_small
+1: crater_medium
+2: crater_big
+3: fire
+```
+
+폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 5000x4000 BEV 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 

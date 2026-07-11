@@ -29,7 +29,7 @@
 - `pipeline/image_router.py`: 현재 이미지가 들어갈 1차 flow만 결정
 - `pipeline/event_pipeline.py`: flow 간 실행 순서와 state transition 조정
 - `vision/`: ArUco, Homography, BEV, SIFT/MAGSAC, 좌표 변환, polygon 판정
-- `detectors/`: 고고도 crater/fire 통합 모델, UXO, facility close-up 모델 추론
+- `detectors/`: 고고도 crater 3종/fire 통합 모델, UXO, facility close-up 모델 추론
 - `core/mission_state.py`: 지금까지 확정된 임무 결과와 다음 촬영 예약 상태 관리
 - `reporting/`: state를 8개 대회 JSON 형식으로 변환하고 schema 검증
 - `pipeline/changed_sender.py`: payload hash 비교, 변경 전송, 실패 재시도
@@ -117,18 +117,20 @@ BEV map은 실제로 평면화한 기준 이미지이며, 단순히 좌표 이�
 -> 기준 BEV, map version, SIFT/FLANN cache는 유지
 ```
 
-고고도 학습 모델 `overview_damage`의 클래스는 정확히 두 개입니다.
+고고도 학습 모델 `overview_damage`의 클래스는 정확히 네 개입니다.
 
 ```text
-class 0: crater
-class 1: fire
+class 0: crater_small
+class 1: crater_medium
+class 2: crater_big
+class 3: fire
 ```
 
-- `crater`: bbox 중심이 RW/TW polygon 안에 있을 때만 반영합니다. 모델은 폭파구 크기 클래스를 예측하지 않습니다. BEV bbox 네 모서리를 world cm로 변환해 물리 bbox 면적을 구하고 `small/medium/big`을 규칙 기반으로 판정합니다.
+- `crater_small/medium/big`: bbox 중심이 RW/TW polygon 안에 있을 때만 반영합니다. 클래스 suffix를 JSON의 `size`로 직접 매핑합니다.
 - `fire`: bbox 중심이 FA polygon 안에 있을 때만 해당 시설의 `fire` 상태로 반영합니다. 탐지되지 않은 시설은 JSON 생성 시 `normal` 기본값을 채웁니다.
 - 건물 외벽 `destroy`는 이 모델이 아니라 별도의 2장 촬영 `facility_closeup` flow에서 판정합니다.
 
-폭파구가 동일한 외형이고 크기만 다르다는 전제에서는 detect bbox 방식이 합리적인 초기 기준입니다. 고도별 원본 픽셀 면적이 아니라 고정 BEV/world 면적을 사용하므로 좌표계상 크기는 정규화됩니다. 다만 지나치게 높은 고도, blur, interpolation으로 bbox 경계가 흔들릴 수 있으므로 `configs/class_map.yaml`의 크기 임계값은 실제 검증 이미지의 confusion matrix를 보고 조정해야 합니다. 특히 medium/big 오분류가 계속될 때만 segmentation 전환을 검토합니다.
+폭파구별 모양 차이까지 모델이 학습하도록 크기 클래스를 분리합니다. BEV bbox의 world cm 면적은 `bbox_geometry_size_estimate`와 모델 클래스의 일치 여부를 디버그 메타데이터로 남기지만 최종 `size`를 바꾸지는 않습니다. 고고도 overview에는 SAHI나 tile inference를 사용하지 않으며, 5000x4000 BEV 전체를 설정된 `imgsz`로 한 번 추론합니다. 실제 데이터 검증 결과 small/medium/big 혼동이 크면 그때 촬영 고도, `imgsz`, 학습 augmentation 또는 후처리 보강을 조정합니다.
 
 ### 5. 저고도 위치 정합과 UXO Flow
 
@@ -546,8 +548,8 @@ bda_pipeline/
 │
 ├─ detectors/
 │  ├─ overview_damage_detector.py
-│  │  - 고정 BEV에서 crater/fire 두 클래스 탐지
-│  │  - crater 물리 bbox 면적과 fire 시설 zone 변환
+│  │  - 고정 BEV 전체에서 crater 3종/fire 네 클래스 탐지
+│  │  - crater class-to-size와 fire 시설 zone 변환
 │  ├─ crater_sizing.py
 │  │  - bbox 모서리의 world cm 변환 및 크기 규칙
 │  ├─ facility_closeup_detector.py
@@ -597,8 +599,8 @@ overview:
 2. 첫 유효 overview이면 5000 x 4000 기준 BEV를 생성하고 고정
 3. 첫 유효 overview에서만 전체 BEV SIFT descriptor/FLANN index cache 생성
 4. 후속 overview이면 동일 좌표계의 임시 BEV만 생성
-5. BEV에서 crater/fire 2-class overview_damage detector 실행
-6. crater bbox의 world cm 면적으로 small/medium/big 계산
+5. BEV 전체에서 crater_small/crater_medium/crater_big/fire detector 1회 실행
+6. crater 클래스에서 small/medium/big 직접 매핑
 7. crater는 RW/TW, fire는 FA polygon 내부 결과만 MissionState에 반영
 8. 변경 JSON만 저장/전송
 9. 첫 기준 map 생성 시에만 pending low-alt 재처리
@@ -900,7 +902,7 @@ new image
   - overview에서 UXO도 같이 탐지하는 선택 모드
 ```
 
-현행 구현은 문서 상단 4절처럼 첫 기준 map을 고정하고, 5000x4000 BEV에서 `crater/fire` 통합 모델을 실행하는 방식으로 교체되었습니다.
+현행 구현은 문서 상단 4절처럼 첫 기준 map을 고정하고, 5000x4000 BEV 전체에서 `crater_small/crater_medium/crater_big/fire` 통합 모델을 한 번 실행하는 방식으로 교체되었습니다.
 
 ### 2. Low-Alt UXO Flow
 
