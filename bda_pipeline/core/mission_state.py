@@ -8,7 +8,6 @@ from pathlib import Path
 
 from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
 from bda_pipeline.core.event_models import (
-    CandidateCrop,
     FacilityCloseupTarget,
     OverviewMap,
     UxoCluster,
@@ -45,7 +44,6 @@ class MissionState:
     class_map: dict
     uxo_merge_distance_cm: float = 30.0
     map_state: OverviewMap | None = None
-    candidate_crops: list[CandidateCrop] = field(default_factory=list)
     pending_low_alt: list[Path] = field(default_factory=list)
     craters: list[Detection] = field(default_factory=list)
     facilities: list[Detection] = field(default_factory=list)
@@ -56,15 +54,14 @@ class MissionState:
     pending_facility_closeup: FacilityCloseupTarget | None = None
 
     def has_valid_map(self) -> bool:
-        return self.map_state is not None and bool(self.candidate_crops)
+        return self.map_state is not None
 
     @property
     def map_version(self) -> int:
         return self.map_state.map_version if self.map_state else 0
 
-    def update_map(self, map_state: OverviewMap, candidate_crops: list[CandidateCrop]) -> None:
+    def update_map(self, map_state: OverviewMap) -> None:
         self.map_state = map_state
-        self.candidate_crops = candidate_crops
 
     def add_pending_low_alt(self, path: Path) -> None:
         if path not in self.pending_low_alt:
@@ -265,7 +262,7 @@ class MissionState:
                 "cluster_id": cluster.cluster_id,
                 "source_images": list(cluster.source_images),
                 "map_version": obs.map_version,
-                "best_crop_id": obs.best_crop_id,
+                "registration_source": obs.registration_source,
                 "inlier_count": obs.inlier_count,
                 "inlier_ratio": obs.inlier_ratio,
                 "reprojection_error": obs.reprojection_error,

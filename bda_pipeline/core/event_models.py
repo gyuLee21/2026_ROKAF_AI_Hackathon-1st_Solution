@@ -37,34 +37,18 @@ class OverviewMap:
 
 
 @dataclass
-class CandidateCrop:
-    crop_id: str
-    x0_px: int
-    y0_px: int
-    width_px: int
-    height_px: int
-    zones: list[str]
-    image_path: Path | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["image_path"] = str(self.image_path) if self.image_path else None
-        return data
-
-
-@dataclass
-class CachedCandidateCrop:
-    crop: CandidateCrop
-    image: Any
-    keypoints: Any = None
-    descriptors: Any = None
+class GlobalMapFeatures:
+    map_version: int
+    keypoints: Any
+    descriptors: Any
+    feature_count: int
 
 
 @dataclass
 class GeoMatchResult:
     ok: bool
     image_id: str
-    best_crop_id: str | None = None
+    registration_source: str | None = None
     h_low_to_world_cm: list[list[float]] | None = None
     h_low_to_bev_px: list[list[float]] | None = None
     inlier_count: int = 0
@@ -107,7 +91,7 @@ class UxoObservation:
     zone: str
     source_image: str
     map_version: int
-    best_crop_id: str | None
+    registration_source: str | None
     inlier_count: int
     inlier_ratio: float
     reprojection_error: float | None

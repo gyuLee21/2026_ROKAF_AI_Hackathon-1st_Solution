@@ -25,8 +25,8 @@ from bda_pipeline.pipeline.image_router import ImageRoute, ImageRouter
 from bda_pipeline.reporting.json_builder import MissionJsonBuilder
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
-from bda_pipeline.vision.candidate_crops import CandidateCropBuilder
 from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
+from bda_pipeline.vision.global_map_features import GlobalMapFeatureBuilder
 from bda_pipeline.vision.low_alt_registration import LowAltRegistrar
 from bda_pipeline.vision.map_geometry import transform_point
 from bda_pipeline.vision.overview_map import OverviewMapBuilder, homography_result_from_overview
@@ -99,17 +99,14 @@ class EventMissionPipeline:
             min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
             logger=logger,
         )
-        crop_cfg = self.event_cfg.get("candidate_crops", {})
-        self.crop_builder = CandidateCropBuilder(
-            zone_mapper=self.zone_mapper,
-            scale_px_per_cm=float(self.event_cfg.get("map_scale_px_per_cm", 10)),
-            margin_px=int(crop_cfg.get("margin_px", 250)),
-            max_crops=int(crop_cfg.get("max_crops", 4)),
+        registration_cfg = self.event_cfg.get("registration", {})
+        self.map_feature_builder = GlobalMapFeatureBuilder(
+            nfeatures=int(registration_cfg.get("map_sift_nfeatures", 12000)),
             logger=logger,
         )
-        self.registrar = LowAltRegistrar(self.event_cfg.get("registration", {}), logger=logger)
+        self.registrar = LowAltRegistrar(registration_cfg, logger=logger)
         self.image_router = ImageRouter()
-        self.crop_cache = []
+        self.map_feature_cache = None
         self.crater_detector, self.facility_detector = self._make_overview_detectors()
         self.uxo_detector = self._make_sahi_uxo_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
@@ -172,13 +169,8 @@ class EventMissionPipeline:
         if overview is None or bev is None:
             self.logger.warning("overview failed image_id=%s", image_id)
             return
-        crops = self.crop_builder.build(bev, self.archive.debug_dir / "crops")
-        self.crop_cache = self.crop_builder.build_cache(
-            bev,
-            crops,
-            sift_nfeatures=int(self.event_cfg.get("registration", {}).get("sift_nfeatures", 4000)),
-        )
-        self.state.update_map(overview, crops)
+        self.map_feature_cache = self.map_feature_builder.build(bev, overview.map_version)
+        self.state.update_map(overview)
         homography = homography_result_from_overview(overview, tuple(image.shape[:2]))
         draw_homography_debug(image, homography, self.archive.debug_dir / f"{image_id}_overview_homography.jpg")
 
@@ -189,13 +181,13 @@ class EventMissionPipeline:
         if not facility_results:
             changed |= FACILITY_CHANGED_JSONS
         self.changed_sender.send_changed(changed)
-        self._save_overview_debug(image_id, overview, crops)
+        self._save_overview_debug(image_id, overview)
         self.timings["last_overview_time"] = time.perf_counter() - started
         self.logger.info(
-            "overview updated image_id=%s map_version=%s crops=%s sharpness=%s reprojection_error=%s",
+            "overview updated image_id=%s map_version=%s map_features=%s sharpness=%s reprojection_error=%s",
             image_id,
             overview.map_version,
-            len(crops),
+            self.map_feature_cache.feature_count if self.map_feature_cache else 0,
             overview.sharpness,
             overview.reprojection_error,
         )
@@ -206,12 +198,12 @@ class EventMissionPipeline:
 
     def _process_low_alt(self, image_id: str, image_path: Path, image) -> None:
         started = time.perf_counter()
-        if not self.state.has_valid_map() or self.state.map_state is None:
+        if not self.state.has_valid_map() or self.state.map_state is None or self.map_feature_cache is None:
             self.state.add_pending_low_alt(image_path)
             self.logger.warning("low-alt pending image_id=%s reason=no_valid_overview_map", image_id)
             return
 
-        geo = self.registrar.estimate(image_id, image, self.crop_cache, self.state.map_state)
+        geo = self.registrar.estimate(image_id, image, self.map_feature_cache, self.state.map_state)
         if not geo.ok:
             self._save_low_alt_debug(image_id, geo, [], [], 0)
             self.logger.warning("low-alt geo failed image_id=%s reason=%s", image_id, geo.reason)
@@ -246,10 +238,10 @@ class EventMissionPipeline:
         self._save_low_alt_debug(image_id, geo, raw_uxos, accepted, rejected)
         self.timings["last_low_alt_time"] = time.perf_counter() - started
         self.logger.info(
-            "low-alt processed image_id=%s geo_ok=%s best_crop=%s accepted_uxo=%s rejected_uxo=%s",
+            "low-alt processed image_id=%s geo_ok=%s registration_source=%s accepted_uxo=%s rejected_uxo=%s",
             image_id,
             geo.ok,
-            geo.best_crop_id,
+            geo.registration_source,
             len(accepted),
             rejected,
         )
@@ -320,7 +312,7 @@ class EventMissionPipeline:
                     zone=zone,
                     source_image=image_id,
                     map_version=self.state.map_version,
-                    best_crop_id=geo.best_crop_id,
+                    registration_source=geo.registration_source,
                     inlier_count=geo.inlier_count,
                     inlier_ratio=geo.inlier_ratio,
                     reprojection_error=geo.reprojection_error,
@@ -402,13 +394,13 @@ class EventMissionPipeline:
                     return
             time.sleep(poll_sec)
 
-    def _save_overview_debug(self, image_id: str, overview, crops) -> None:
+    def _save_overview_debug(self, image_id: str, overview) -> None:
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_overview.json",
             {
                 "image_id": image_id,
                 "overview": overview.to_dict(),
-                "candidate_crops": [crop.to_dict() for crop in crops],
+                "global_map_feature_count": self.map_feature_cache.feature_count if self.map_feature_cache else 0,
             },
         )
 
