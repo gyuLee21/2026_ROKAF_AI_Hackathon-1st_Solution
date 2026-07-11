@@ -9,6 +9,7 @@ import numpy as np
 
 from bda_pipeline.core.event_models import CachedCandidateCrop, GeoMatchResult, OverviewMap
 from bda_pipeline.vision.map_geometry import (
+    inlier_coverage_ratio,
     matrix_to_list,
     mean_reprojection_error,
     projected_footprint_ok,
@@ -45,6 +46,7 @@ class LowAltRegistrar:
         self.max_reprojection_error_px = float(config.get("max_reprojection_error_px", 5.0))
         self.ransac_threshold = float(config.get("ransac_reproj_threshold_px", 4.0))
         self.footprint_margin_px = float(config.get("footprint_margin_px", 200))
+        self.min_inlier_coverage_ratio = float(config.get("min_inlier_coverage_ratio", 0.30))
 
     def estimate(
         self,
@@ -98,6 +100,7 @@ class LowAltRegistrar:
                 map_state.height_px,
                 self.footprint_margin_px,
             )
+            coverage_ratio = inlier_coverage_ratio(src_pts, inlier_mask, low_img.shape)
             results.append(
                 {
                     "crop_id": cached.crop.crop_id,
@@ -106,6 +109,7 @@ class LowAltRegistrar:
                     "inlier_ratio": inlier_ratio,
                     "reprojection_error": reprojection_error,
                     "footprint_ok": footprint_ok,
+                    "inlier_coverage_ratio": coverage_ratio,
                     "h_low_to_bev_px": h_low_to_bev,
                     "h_low_to_world_cm": h_low_to_world,
                 }
@@ -173,6 +177,9 @@ class LowAltRegistrar:
             return False, "max_reprojection_error_failed"
         if not bool(item["footprint_ok"]):
             return False, "footprint_failed"
+        coverage_ratio = item.get("inlier_coverage_ratio")
+        if coverage_ratio is None or float(coverage_ratio) < self.min_inlier_coverage_ratio:
+            return False, "inlier_coverage_failed"
         return True, None
 
     def _jsonable_result(self, item: dict[str, Any]) -> dict[str, Any]:

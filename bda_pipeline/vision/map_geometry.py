@@ -88,6 +88,31 @@ def projected_footprint_ok(
     )
 
 
+def inlier_coverage_ratio(
+    src_pts: np.ndarray,
+    inlier_mask: np.ndarray | None,
+    image_shape: tuple[int, int] | tuple[int, int, int],
+) -> float | None:
+    """Fraction of the image area spanned by the inlier keypoints' bounding box.
+
+    Low values mean inliers are clumped into a corner/edge/strip of the frame
+    (e.g. a sliver of runway visible at the bottom of an oblique close-up shot)
+    rather than spread across the frame, which is what a genuine nadir match
+    against the ground plane looks like.
+    """
+    h, w = int(image_shape[0]), int(image_shape[1])
+    if h <= 0 or w <= 0:
+        return None
+    pts = src_pts.reshape(-1, 2)
+    if inlier_mask is not None:
+        pts = pts[inlier_mask.reshape(-1).astype(bool)]
+    if pts.size == 0:
+        return 0.0
+    width_ratio = (pts[:, 0].max() - pts[:, 0].min()) / w
+    height_ratio = (pts[:, 1].max() - pts[:, 1].min()) / h
+    return float(width_ratio * height_ratio)
+
+
 def sharpness_laplacian(image: np.ndarray) -> float | None:
     try:
         import cv2
