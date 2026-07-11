@@ -247,10 +247,9 @@ data/raw/drone_images/
 
 ```text
 data/labeling/
-├─ crater/
-├─ facility/
-├─ uxo/
-└─ building_exterior/
+├─ dataset1_overview/
+├─ dataset2_low_alt_uxo/
+└─ dataset3_damage_only/
 ```
 
 역할:
@@ -259,14 +258,15 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
+라벨 검수와 train/val 분할이 끝나면 각각 `data/datasets/overview_damage`, `data/datasets/uxo`, `data/datasets/building_exterior`로 변환합니다. 숫자 이름은 촬영·라벨링 순서를 보존하고, 최종 학습 경로는 코드에서 역할이 바로 드러나도록 의미 기반 이름을 사용합니다.
+
 ### `data/datasets/`
 
 YOLO 학습에 바로 넣는 최종 데이터셋입니다.
 
 ```text
 data/datasets/
-├─ crater/
-├─ facility/
+├─ overview_damage/
 ├─ uxo/
 └─ building_exterior/
 ```
@@ -288,16 +288,14 @@ task_dataset/
 
 ```text
 models/
-├─ crater/
-├─ facility/
+├─ overview_damage/
 ├─ uxo/
 └─ building_exterior/
 ```
 
 역할:
 
-- `models/crater/best.pt`: 폭파구 탐지 모델
-- `models/facility/best.pt`: 시설/화재 상태 모델
+- `models/overview_damage/best.pt`: 고고도 BEV의 crater/fire 2-class 모델
 - `models/uxo/best.pt`: 불발탄 탐지 모델
 - `models/building_exterior/best.pt`: 건물 외벽 파손 모델
 

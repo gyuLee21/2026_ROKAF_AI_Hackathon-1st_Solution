@@ -13,7 +13,7 @@ teamaf/
 │  ├─ core/               # 공통 모델, 설정 로더, 로깅, 예외
 │  ├─ io/                 # 이미지 수신, JSON 저장/전송, run archive
 │  ├─ vision/             # ArUco, Homography, 좌표 변환, zone mapping
-│  ├─ detectors/          # crater/facility/uxo detector
+│  ├─ detectors/          # overview_damage/uxo/facility_closeup detector
 │  ├─ analysis/           # 탐지 결과를 대회 JSON 값으로 분석
 │  ├─ reporting/          # JSON 생성, schema validation, Gemini 보고서
 │  ├─ training/           # YOLO 모델 학습 파이프라인
@@ -38,8 +38,7 @@ teamaf/
 │  ├─ failed/
 │  └─ archive/
 ├─ models/                # 학습 완료 모델 best.pt
-│  ├─ crater/
-│  ├─ facility/
+│  ├─ overview_damage/
 │  ├─ uxo/
 │  └─ building_exterior/
 ├─ docs/
@@ -116,7 +115,7 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 7. 이미지가 없으면 synthetic dummy image로 dry-run 진행
 8. ArUco marker 탐지 및 Homography 계산
 9. 실패 시 cache 또는 image-size fallback 사용
-10. crater/facility/uxo detector 실행
+10. route에 맞는 overview_damage/uxo/facility_closeup detector 실행
 11. 모델 파일이 없으면 dummy detector로 자동 전환
 12. bbox 중심 pixel 좌표를 world coordinate로 변환
 13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
@@ -229,7 +228,8 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> H_overview_to_map 계산
       -> BEV map 생성
       -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
-      -> crater/facility 분석
+      -> BEV에서 crater/fire 2-class overview_damage 분석
+      -> crater 크기는 BEV bbox의 world cm 면적으로 판정
       -> state 변경 시 관련 JSON만 전송
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
@@ -307,9 +307,9 @@ python -m bda_pipeline.app.undistort_images \
 학습 설정은 `configs/training.yaml`에 있습니다. 기본 데이터셋 위치는 아래와 같습니다.
 
 ```text
-data/datasets/crater/data.yaml
-data/datasets/facility/data.yaml
+data/datasets/overview_damage/data.yaml
 data/datasets/uxo/data.yaml
+data/datasets/building_exterior/data.yaml
 ```
 
 YOLO 데이터셋은 일반적인 Ultralytics 형식을 사용합니다.
@@ -328,25 +328,17 @@ dataset/
 학습 계획만 확인:
 
 ```bash
-python -m bda_pipeline.app.train_models --task crater --dry-run --skip-data-check
-python -m bda_pipeline.app.train_models --task facility --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task overview_damage --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task uxo --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task facility_closeup --dry-run --skip-data-check
 ```
 
 특정 모델만 학습:
 
 ```bash
-python -m bda_pipeline.app.train_models --task crater --data-path data/datasets/crater/data.yaml
-python -m bda_pipeline.app.train_models --task facility --data-path data/datasets/facility/data.yaml
+python -m bda_pipeline.app.train_models --task overview_damage --data-path data/datasets/overview_damage/data.yaml
 python -m bda_pipeline.app.train_models --task uxo --data-path data/datasets/uxo/data.yaml
-```
-
-Windows PowerShell에서는 task별 스크립트로도 실행할 수 있습니다.
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/train_crater.ps1 --data-path data/datasets/crater/data.yaml
-powershell -ExecutionPolicy Bypass -File scripts/train_facility.ps1 --data-path data/datasets/facility/data.yaml
-powershell -ExecutionPolicy Bypass -File scripts/train_uxo.ps1 --data-path data/datasets/uxo/data.yaml
+python -m bda_pipeline.app.train_models --task facility_closeup --data-path data/datasets/building_exterior/data.yaml
 ```
 
 전체 모델을 순서대로 학습할 수도 있지만, 현장에서는 보통 데이터셋 검수 후 3개 task를 각각 실행하는 방식을 권장합니다.
@@ -358,10 +350,12 @@ python -m bda_pipeline.app.train_models --task all
 학습이 끝나면 각 모델의 `best.pt`가 자동으로 아래 위치에 복사됩니다.
 
 ```text
-models/crater/best.pt
-models/facility/best.pt
+models/overview_damage/best.pt
 models/uxo/best.pt
+models/building_exterior/best.pt
 ```
+
+`overview_damage` 데이터셋의 YOLO 클래스는 `0: crater`, `1: fire` 두 개만 사용합니다. `small/medium/big`은 라벨 클래스가 아니며, 추론 후 고정 BEV bbox를 cm 좌표로 변환해 `configs/class_map.yaml` 임계값으로 계산합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 crater/fire 재탐지만 수행합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 

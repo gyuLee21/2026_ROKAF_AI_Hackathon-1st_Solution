@@ -29,7 +29,7 @@
 - `pipeline/image_router.py`: 현재 이미지가 들어갈 1차 flow만 결정
 - `pipeline/event_pipeline.py`: flow 간 실행 순서와 state transition 조정
 - `vision/`: ArUco, Homography, BEV, SIFT/MAGSAC, 좌표 변환, polygon 판정
-- `detectors/`: crater, facility fire/status, UXO, facility close-up 모델 추론
+- `detectors/`: 고고도 crater/fire 통합 모델, UXO, facility close-up 모델 추론
 - `core/mission_state.py`: 지금까지 확정된 임무 결과와 다음 촬영 예약 상태 관리
 - `reporting/`: state를 8개 대회 JSON 형식으로 변환하고 schema 검증
 - `pipeline/changed_sender.py`: payload hash 비교, 변경 전송, 실패 재시도
@@ -102,23 +102,33 @@ ArUco 4개 미검출 + facility target 없음
 
 BEV map은 실제로 평면화한 기준 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. world 좌표는 `500cm x 400cm`, BEV 이미지 좌표는 scale 10을 적용한 `5000px x 4000px`입니다.
 
-기준 map 생성 후 사전에 정의된 RW/TW/FA polygon과 margin을 이용해 crop을 만듭니다.
+처음 성공한 overview 한 장만 저고도 정합의 **기준 map**으로 등록합니다. 이때 전체 BEV의 SIFT descriptor와 FLANN index를 한 번 생성하며, 이후 overview가 다시 들어와도 기준 map과 정합 cache는 교체하지 않습니다.
 
 ```text
-FA crop
--> facility/fire YOLO
--> normal / destroy / fire 상태 판정
+첫 유효 overview
+-> 5000x4000 기준 BEV 생성 및 고정
+-> 전체 BEV SIFT descriptor/FLANN index 1회 생성
+-> BEV 전체에 overview_damage YOLO 1회 실행
 
-RW/TW crop
--> crater YOLO
--> 폭파구 위치와 크기 판정
--> 활주로 폭파구 개수 및 가용 길이 재계산
-
-전체 5000x4000 BEV map
--> 이후 저고도 정합용 SIFT descriptor와 FLANN index 1회 생성
+후속 overview
+-> 현재 이미지의 ArUco Homography만 계산
+-> 고정 좌표계와 같은 5000x4000 임시 BEV 생성
+-> overview_damage YOLO만 다시 실행
+-> 기준 BEV, map version, SIFT/FLANN cache는 유지
 ```
 
-목표 설계는 overview detector별 crop 추론입니다. 현재 crater/facility detector는 원본 overview 이미지에 실행하고 Homography로 좌표를 옮기므로, `FA crop -> facility`, `RW/TW crop -> crater` dispatch는 별도 보강 대상입니다. 이 detector crop은 저고도 SIFT 정합과 관계가 없습니다.
+고고도 학습 모델 `overview_damage`의 클래스는 정확히 두 개입니다.
+
+```text
+class 0: crater
+class 1: fire
+```
+
+- `crater`: bbox 중심이 RW/TW polygon 안에 있을 때만 반영합니다. 모델은 폭파구 크기 클래스를 예측하지 않습니다. BEV bbox 네 모서리를 world cm로 변환해 물리 bbox 면적을 구하고 `small/medium/big`을 규칙 기반으로 판정합니다.
+- `fire`: bbox 중심이 FA polygon 안에 있을 때만 해당 시설의 `fire` 상태로 반영합니다. 탐지되지 않은 시설은 JSON 생성 시 `normal` 기본값을 채웁니다.
+- 건물 외벽 `destroy`는 이 모델이 아니라 별도의 2장 촬영 `facility_closeup` flow에서 판정합니다.
+
+폭파구가 동일한 외형이고 크기만 다르다는 전제에서는 detect bbox 방식이 합리적인 초기 기준입니다. 고도별 원본 픽셀 면적이 아니라 고정 BEV/world 면적을 사용하므로 좌표계상 크기는 정규화됩니다. 다만 지나치게 높은 고도, blur, interpolation으로 bbox 경계가 흔들릴 수 있으므로 `configs/class_map.yaml`의 크기 임계값은 실제 검증 이미지의 confusion matrix를 보고 조정해야 합니다. 특히 medium/big 오분류가 계속될 때만 segmentation 전환을 검토합니다.
 
 ### 5. 저고도 위치 정합과 UXO Flow
 
@@ -261,7 +271,7 @@ CPU/GPU 실행 원칙:
 
 - undistort와 SIFT/MAGSAC은 CPU 단계입니다.
 - 위치 판정 후 UXO 또는 시설 파손 GPU 모델 하나만 실행합니다.
-- crater/facility overview 모델은 overview flow에서만 실행합니다.
+- crater/fire 통합 overview 모델은 overview flow에서만 실행합니다.
 - detector 모델은 lazy-load 후 메모리에 유지해 매 사진마다 다시 로드하지 않습니다.
 - 정합 실패, FA 위치 확인샷, map 밖 사진에는 불필요한 GPU 추론을 실행하지 않습니다.
 
@@ -535,8 +545,11 @@ bda_pipeline/
 │     - world cm 좌표를 RW/TW/FA zone으로 변환
 │
 ├─ detectors/
-│  ├─ crater_detector.py
-│  ├─ facility_detector.py
+│  ├─ overview_damage_detector.py
+│  │  - 고정 BEV에서 crater/fire 두 클래스 탐지
+│  │  - crater 물리 bbox 면적과 fire 시설 zone 변환
+│  ├─ crater_sizing.py
+│  │  - bbox 모서리의 world cm 변환 및 크기 규칙
 │  ├─ facility_closeup_detector.py
 │  │  - 근접 사각(오블리크) 파손 이진 탐지, zone은 pending target에서 가져옴
 │  ├─ uxo_detector.py
@@ -581,13 +594,14 @@ overview:
 
 ```text
 1. H_overview_to_world_cm 계산
-2. H_overview_to_bev_px 계산
-3. 5000 x 4000 BEV map 저장
-4. 전체 BEV SIFT descriptor/FLANN index cache 생성
-6. crater/facility detector 실행
-7. MissionState 갱신
+2. 첫 유효 overview이면 5000 x 4000 기준 BEV를 생성하고 고정
+3. 첫 유효 overview에서만 전체 BEV SIFT descriptor/FLANN index cache 생성
+4. 후속 overview이면 동일 좌표계의 임시 BEV만 생성
+5. BEV에서 crater/fire 2-class overview_damage detector 실행
+6. crater bbox의 world cm 면적으로 small/medium/big 계산
+7. crater는 RW/TW, fire는 FA polygon 내부 결과만 MissionState에 반영
 8. 변경 JSON만 저장/전송
-9. pending low-alt가 있으면 재처리
+9. 첫 기준 map 생성 시에만 pending low-alt 재처리
 ```
 
 low-alt (ArUco 4개 없음):
@@ -620,6 +634,7 @@ event_pipeline:
   map_scale_px_per_cm: 10
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
+    update_policy: first_valid
   preprocessing:
     undistort_enabled: true
     required: true
@@ -660,11 +675,11 @@ ArUco 위치, RW/TW/FA polygon, 실제 활주로 길이 단위를 여기서 조�
 현재 구조는 이미지를 ArUco marker 검출 결과만으로 두 갈래로 분기한다.
 
 ```text
-image -> ArUco 4개 검출? -> overview (crater_detector + facility_detector 실행)
+image -> ArUco 4개 검출? -> overview (overview_damage의 crater/fire 실행)
        -> 아니면       -> low-alt (SIFT/MAGSAC 정합 -> UXO detector)
 ```
 
-문제: `facility_detector`가 현재 overview(고고도, 정사영 기준) 이미지에서만 실행된다. 2026-07-10 팀 회의 결론상, 시설물 옆면 파손/화재는 top-down 이미지만으로는 잘 안 보이고 근접 사각 촬영이 있어야 판정 가능하다.
+문제: 당시에는 시설 상태를 overview 전용 모델 하나로 처리하려 했다. 2026-07-10 팀 회의 결론상, 시설물 옆면 파손은 top-down 이미지만으로는 잘 안 보이고 근접 사각 촬영이 있어야 판정 가능하다. 현행 설계에서는 overview의 `fire`와 근접 촬영의 `destroy`를 분리한다.
 
 ### 제안: 3번째 라우팅 분기
 
@@ -678,7 +693,7 @@ image
 
 `facility_closeup` 처리안:
 
-- 근접 파손/화재 판정 전용 모델(또는 기존 `facility_detector`를 근접샷 파라미터로 재사용)
+- 근접 파손 판정 전용 `facility_closeup` 모델
 - zone 판정은 homography 좌표 변환이 아니라, 근접 촬영 시점에 알려진 FA-xx 대상 힌트(직전 overview에서 확인된 상태/최근 접근 zone 등)로 결정. 근접 촬영은 피사체가 화면을 꽉 채워 SIFT 정합이 어려울 수 있음.
 
 ### 리스크 / 착수 전 확인 필요
@@ -862,7 +877,7 @@ new image
 -> 단, 작은 UXO는 저고도 SAHI flow가 기본
 ```
 
-현재 구현 상태:
+당시 구현 상태(아래 내용은 현재 권위 있는 설계가 아님):
 
 ```text
 구현됨:
@@ -884,6 +899,8 @@ new image
   - overview crop별 detector dispatch
   - overview에서 UXO도 같이 탐지하는 선택 모드
 ```
+
+현행 구현은 문서 상단 4절처럼 첫 기준 map을 고정하고, 5000x4000 BEV에서 `crater/fire` 통합 모델을 실행하는 방식으로 교체되었습니다.
 
 ### 2. Low-Alt UXO Flow
 
