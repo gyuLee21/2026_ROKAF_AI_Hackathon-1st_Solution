@@ -23,18 +23,26 @@ def _facility_det(zone: str, status: str) -> Detection:
     )
 
 
-def _obs(x: float, y: float, confidence: float = 0.5) -> UxoObservation:
+def _obs(
+    x: float,
+    y: float,
+    confidence: float = 0.5,
+    *,
+    uxo_type: str = "missile",
+    source_image: str = "low_001",
+    inlier_count: int = 40,
+) -> UxoObservation:
     return UxoObservation(
-        uxo_type="missile",
+        uxo_type=uxo_type,
         confidence=confidence,
         bbox_xyxy=(1.0, 2.0, 3.0, 4.0),
         center_low_xy=(2.0, 3.0),
         center_world_cm=(x, y),
         zone="TW-B4",
-        source_image="low_001",
+        source_image=source_image,
         map_version=1,
         registration_source="global_map",
-        inlier_count=40,
+        inlier_count=inlier_count,
         inlier_ratio=0.5,
         reprojection_error=2.0,
     )
@@ -53,6 +61,41 @@ def test_mission_state_merges_nearby_uxo_observations():
     assert len(result.uxos) == 1
     assert result.uxos[0].confidence == 0.70
     assert result.uxos[0].metadata["cluster_id"] == "UXO-001"
+
+
+def test_mission_state_keeps_one_uxo_per_zone_even_when_positions_and_types_differ():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, {}, uxo_one_per_zone=True)
+
+    state.update_uxos([_obs(310.0, 280.0, 0.80, uxo_type="cluster", source_image="low_001")])
+    state.update_uxos(
+        [
+            _obs(
+                390.0,
+                300.0,
+                0.70,
+                uxo_type="missile",
+                source_image="low_002",
+                inlier_count=60,
+            )
+        ]
+    )
+
+    result = state.to_mission_result()
+    assert len(result.uxos) == 1
+    assert result.uxos[0].label == "missile"
+    assert result.uxos[0].metadata["source_images"] == ["low_001", "low_002"]
+
+
+def test_uxo_miss_on_overlapping_image_does_not_delete_positive_state():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, {}, uxo_one_per_zone=True)
+    state.update_uxos([_obs(350.0, 280.0, source_image="low_001")])
+
+    changed = state.update_uxos([])
+
+    assert changed == set()
+    assert len(state.to_mission_result().uxos) == 1
 
 
 def test_facility_closeup_target_is_consumed_once():

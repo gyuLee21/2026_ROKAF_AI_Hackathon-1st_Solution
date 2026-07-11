@@ -3,11 +3,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
+import bda_pipeline.pipeline.event_pipeline as event_module
 from bda_pipeline.core.config_loader import load_yaml
 from bda_pipeline.core.event_models import GeoMatchResult
+from bda_pipeline.core.exceptions import InitialOverviewRequiredError
 from bda_pipeline.core.mission_state import MissionState
 from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
+from bda_pipeline.pipeline.image_router import ImageRouter
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
@@ -80,3 +84,27 @@ def test_rw_tw_route_runs_uxo_sahi_only_after_sift():
 
     assert events == ["sift", "uxo_sahi"]
     assert pipeline.state.pending_facility_closeup is None
+
+
+def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_path):
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.event_cfg = {
+        "overview": {"require_initial_overview": True},
+        "preprocessing": {"undistort_enabled": False},
+    }
+    pipeline.processed_count = 0
+    pipeline.archive = SimpleNamespace(copy_input=lambda path: None)
+    pipeline.aruco_estimator = SimpleNamespace(detect_markers=lambda image: [])
+    pipeline.overview_builder = SimpleNamespace(is_overview=lambda markers: False)
+    pipeline.image_router = ImageRouter()
+    pipeline.logger = logging.getLogger("test_initial_overview")
+    monkeypatch.setattr(
+        event_module,
+        "load_image",
+        lambda path: np.zeros((100, 100, 3), dtype=np.uint8),
+    )
+
+    with pytest.raises(InitialOverviewRequiredError, match="initial overview required"):
+        pipeline.process_image(tmp_path / "low_alt.jpg")

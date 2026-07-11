@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
+from bda_pipeline.core.exceptions import InitialOverviewRequiredError
 from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
@@ -75,6 +76,7 @@ class EventMissionPipeline:
             zone_mapper=self.zone_mapper,
             class_map=config.get("class_map", {}),
             uxo_merge_distance_cm=float(self.event_cfg.get("state", {}).get("uxo_merge_distance_cm", 30.0)),
+            uxo_one_per_zone=bool(self.event_cfg.get("state", {}).get("uxo_one_per_zone", True)),
         )
         self.changed_sender = ChangedJsonSender(
             state=self.state,
@@ -145,8 +147,16 @@ class EventMissionPipeline:
         image = undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
         markers = self.aruco_estimator.detect_markers(image)
         self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
+        is_overview = self.overview_builder.is_overview(markers)
+        require_initial = bool(
+            self.event_cfg.get("overview", {}).get("require_initial_overview", True)
+        )
+        if require_initial and not self.state.has_valid_map() and not is_overview:
+            raise InitialOverviewRequiredError(
+                f"initial overview required before other images: image_id={image_id}"
+            )
         route = self.image_router.route(
-            is_overview=self.overview_builder.is_overview(markers),
+            is_overview=is_overview,
             facility_closeup_pending=self.state.pending_facility_closeup is not None,
         )
         self.logger.info("image_id=%s route=%s", image_id, route.value)

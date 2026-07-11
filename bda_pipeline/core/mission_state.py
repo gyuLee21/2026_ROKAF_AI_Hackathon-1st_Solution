@@ -43,6 +43,7 @@ class MissionState:
     zone_mapper: ZoneMapper
     class_map: dict
     uxo_merge_distance_cm: float = 30.0
+    uxo_one_per_zone: bool = True
     map_state: OverviewMap | None = None
     pending_low_alt: list[Path] = field(default_factory=list)
     craters: list[Detection] = field(default_factory=list)
@@ -224,6 +225,8 @@ class MissionState:
         for cluster in self.uxo_clusters:
             if cluster.zone != obs.zone:
                 continue
+            if self.uxo_one_per_zone:
+                return cluster
             if _distance(cluster.center_world_cm, obs.center_world_cm) <= self.uxo_merge_distance_cm:
                 return cluster
         return None

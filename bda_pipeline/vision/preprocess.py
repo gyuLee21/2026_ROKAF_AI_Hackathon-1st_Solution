@@ -8,17 +8,19 @@ from typing import Any
 
 import numpy as np
 
+from bda_pipeline.core.exceptions import ImageLoadError
+
 
 def load_image(path: Path) -> np.ndarray:
     try:
         import cv2
+    except Exception as exc:
+        raise ImageLoadError(f"OpenCV is required to load mission image: {path}: {exc}") from exc
 
-        image = cv2.imread(str(path))
-        if image is None:
-            raise ValueError(f"failed to read image: {path}")
-        return image
-    except Exception:
-        return create_synthetic_field_image()
+    image = cv2.imread(str(path))
+    if image is None:
+        raise ImageLoadError(f"failed to read mission image: {path}")
+    return image
 
 
 def create_synthetic_field_image(width: int = 1000, height: int = 800) -> np.ndarray:

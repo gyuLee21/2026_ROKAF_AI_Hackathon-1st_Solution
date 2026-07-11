@@ -40,6 +40,7 @@ event_pipeline:
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
     min_expected_markers: 4
+    require_initial_overview: true
     use_marker_corners: false
     # The first valid overview remains the SIFT/world-coordinate reference.
     # Later overview images are warped transiently for damage re-detection only.
@@ -66,6 +67,7 @@ event_pipeline:
   facility_closeup:
     # An FA-position confirmation shot arms the next non-overview image.
     sahi:
+      imgsz: 1024
       slice_height: 1024
       slice_width: 1024
       overlap_height_ratio: 0.20
@@ -75,6 +77,7 @@ event_pipeline:
       device: "cuda"
       batch_size: 4
   sahi_uxo:
+    imgsz: 1024
     slice_height: 1024
     slice_width: 1024
     overlap_height_ratio: 0.20
@@ -85,6 +88,8 @@ event_pipeline:
     batch_size: 4
     fallback_to_base_detector: true
   state:
+    # Competition rule: at most one UXO may be reported in each RW/TW zone.
+    uxo_one_per_zone: true
     uxo_merge_distance_cm: 30.0
     send_report_on_change: false
 zone_mapping:

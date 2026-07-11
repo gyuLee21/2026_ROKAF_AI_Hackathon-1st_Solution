@@ -15,3 +15,11 @@ class HomographyError(BDAPipelineError):
 
 class ValidationError(BDAPipelineError):
     """Raised when JSON schema validation fails."""
+
+
+class ImageLoadError(BDAPipelineError):
+    """Raised when a mission image cannot be decoded."""
+
+
+class InitialOverviewRequiredError(BDAPipelineError):
+    """Raised when a non-overview image arrives before the reference map."""
