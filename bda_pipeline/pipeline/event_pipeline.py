@@ -9,7 +9,7 @@ from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
-from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
+from bda_pipeline.core.mission_state import CRATER_CHANGED_JSONS, FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
 from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
@@ -23,6 +23,7 @@ from bda_pipeline.io.local_image_source import LocalImageSource
 from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
 from bda_pipeline.pipeline.image_router import ImageRoute, ImageRouter
 from bda_pipeline.reporting.json_builder import MissionJsonBuilder
+from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
 from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
@@ -46,6 +47,7 @@ class EventMissionPipeline:
         logger: logging.Logger,
         dry_run: bool,
         skip_validation: bool,
+        skip_gemini: bool = False,
     ):
         self.config = config
         self.archive = archive
@@ -59,6 +61,11 @@ class EventMissionPipeline:
             nearest_zone_max_distance_cm=config.get("zone_mapping", {}).get("nearest_zone_max_distance_cm"),
         )
         self.json_builder = MissionJsonBuilder(self.zone_mapper, config.get("class_map", {}))
+        self.report_generator = MissionReportGenerator(
+            config,
+            skip_gemini=skip_gemini,
+            logger=logger,
+        )
         self.validator = SchemaValidator(Path("configs/schemas"))
         server_cfg = config["server"]
         self.dashboard = DashboardClient(
@@ -229,6 +236,9 @@ class EventMissionPipeline:
         changed = self.state.update_overview_detections(crater_results, facility_results)
         if not facility_results:
             changed |= FACILITY_CHANGED_JSONS
+        if reference_created or changed.intersection(CRATER_CHANGED_JSONS):
+            self._refresh_report()
+            changed.add("report.json")
         self.changed_sender.send_changed(changed)
         self.timings["last_overview_time"] = time.perf_counter() - started
         self.logger.info(
@@ -243,6 +253,10 @@ class EventMissionPipeline:
             for pending in self.state.pop_pending_low_alt():
                 self.logger.info("reprocess pending low-alt image=%s", pending)
                 self.process_image(pending)
+
+    def _refresh_report(self) -> None:
+        result = self.state.to_mission_result()
+        self.state.report_text = self.report_generator.generate(result, self.json_builder)
 
     def _process_low_alt(self, image_id: str, image_path: Path, image) -> None:
         started = time.perf_counter()

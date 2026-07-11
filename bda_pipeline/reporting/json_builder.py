@@ -43,7 +43,7 @@ class MissionJsonBuilder:
             "crater_detect": [
                 {"zone": det.zone, "size": det.size or "medium"}
                 for det in craters
-                if det.zone
+                if det.zone and det.zone.startswith(("RW-", "TW-"))
             ],
         }
 

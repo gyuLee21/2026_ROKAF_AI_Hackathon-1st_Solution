@@ -41,6 +41,7 @@ def _homography() -> HomographyResult:
 
 def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     calls = {"build": 0, "observe": 0, "features": 0}
+    sent: list[set[str]] = []
 
     class _OverviewBuilder:
         def build(self, **kwargs):
@@ -65,7 +66,14 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     )
     pipeline.map_feature_cache = None
     pipeline.overview_damage_detector = SimpleNamespace(predict=lambda *args: [])
-    pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: None)
+    pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
+    pipeline.json_builder = SimpleNamespace()
+    pipeline.report_generator = SimpleNamespace(
+        generate=lambda result, json_builder: (
+            "2026년 07월 16일 14시27분 기준, 활주로 폭파구 0개, "
+            "가용 길이 0m. 활주로 운용 불가, 사용 불가능."
+        )
+    )
     pipeline.archive = SimpleNamespace(warped_dir=tmp_path, debug_dir=tmp_path)
     pipeline.event_cfg = {
         "overview": {"update_policy": "first_valid"},
@@ -86,3 +94,4 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"
+    assert "report.json" in sent[0]

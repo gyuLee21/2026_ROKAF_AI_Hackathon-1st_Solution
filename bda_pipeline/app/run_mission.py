@@ -23,9 +23,8 @@ from bda_pipeline.io.file_archive import RunArchive
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.io.local_image_source import LocalImageSource
 from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
-from bda_pipeline.reporting.gemini_report_client import GeminiReportClient
 from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
-from bda_pipeline.reporting.report_builder import ReportBuilder, summarize_for_report
+from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
 from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
@@ -116,44 +115,6 @@ def _collect_images(config: dict[str, Any], source: str, max_images: int, latest
     return [p for p in images if p is not None]
 
 
-def _generate_report(
-    result: MissionResult,
-    builder: MissionJsonBuilder,
-    config: dict[str, Any],
-    skip_gemini: bool,
-    logger: logging.Logger,
-) -> str:
-    facility_status = builder.build_facility_status(result)["facility_status"]
-    uxo_items = builder.build_uxo_detect(result)["uxo_detect"]
-    summary = summarize_for_report(result, facility_status, uxo_items)
-    fallback = ReportBuilder().build_template(summary)
-    gemini_cfg = config.get("gemini", {})
-    if skip_gemini or not gemini_cfg.get("enabled", False):
-        return fallback
-    try:
-        schema = {
-            "type": "object",
-            "required": ["mission_code", "report"],
-            "properties": {
-                "mission_code": {"type": "string"},
-                "report": {"type": "string"},
-            },
-        }
-        payload = GeminiReportClient(
-            model=gemini_cfg.get("model", "gemini-2.5-flash"),
-            timeout_sec=int(gemini_cfg.get("timeout_sec", 20)),
-            system_prompt=gemini_cfg.get("system_prompt"),
-            logger=logger,
-        ).generate_report(summary, schema)
-        report = payload.get("report")
-        if not isinstance(report, str):
-            raise ValueError("Gemini response does not contain report string")
-        return report
-    except Exception as exc:
-        logger.warning("Gemini report failed; using template fallback: %s", exc)
-        return fallback
-
-
 def run_pipeline(args: argparse.Namespace) -> int:
     _load_dotenv()
     config = load_all_configs(args.config)
@@ -207,6 +168,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             logger=logger,
             dry_run=dry_run,
             skip_validation=settings.skip_validation,
+            skip_gemini=settings.skip_gemini,
         )
         return pipeline.run(
             source=settings.source,
@@ -327,7 +289,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
     _state(logger, "ANALYSIS_DONE")
 
     report_t = time.perf_counter()
-    result.report_text = _generate_report(result, json_builder, config, settings.skip_gemini, logger)
+    result.report_text = MissionReportGenerator(
+        config,
+        skip_gemini=settings.skip_gemini,
+        logger=logger,
+    ).generate(result, json_builder)
     timings["gemini_report_time"] = time.perf_counter() - report_t
     _state(logger, "REPORT_DONE")
 

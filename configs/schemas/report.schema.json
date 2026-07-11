@@ -6,6 +6,6 @@
   "additionalProperties": false,
   "properties": {
     "mission_code": {"type": "string", "minLength": 1},
-    "report": {"type": "string"}
+    "report": {"type": "string", "minLength": 50, "maxLength": 100}
   }
 }

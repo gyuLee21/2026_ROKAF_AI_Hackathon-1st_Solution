@@ -28,7 +28,10 @@ def test_json_builder_writes_eight_files(tmp_path: Path):
             )
         ],
         runway_available_length_m=1800,
-        report_text="테스트 보고",
+        report_text=(
+            "2026년 07월 16일 14시27분 기준, 활주로 폭파구 1개, "
+            "가용 길이 1,800m. 활주로 제한 운용, 제한적 사용 가능."
+        ),
     )
 
     builder = MissionJsonBuilder(mapper, class_map)
@@ -39,3 +42,27 @@ def test_json_builder_writes_eight_files(tmp_path: Path):
     validator.validate_files(paths)
     for path in paths:
         assert '"mission_code"' in path.read_text(encoding="utf-8")
+
+
+def test_crater_json_rejects_facility_zones():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    builder = MissionJsonBuilder(mapper, load_yaml("configs/class_map.yaml"))
+    result = MissionResult(
+        mission_code="TEST1234",
+        craters=[
+            Detection(
+                task="crater",
+                label="crater",
+                confidence=0.99,
+                bbox_xyxy=(0, 0, 10, 10),
+                center_px=(5, 5),
+                center_world=(50, 40),
+                zone="FA-01",
+                size="big",
+                status=None,
+                image_name="false_positive.jpg",
+            )
+        ],
+    )
+
+    assert builder.build_crater_detect(result)["crater_detect"] == []

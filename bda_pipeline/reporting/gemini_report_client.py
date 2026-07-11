@@ -13,9 +13,10 @@ from typing import Any
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are a Korean military BDA reporting assistant. Use only the structured "
-    "mission summary provided by the pipeline. Do not infer facts that are not "
-    "present. If information is missing, write that confirmation is required. "
-    "Return JSON only and match the provided schema."
+    "mission summary provided by the pipeline. Preserve its report time, crater "
+    "count, runway length, condition, and operation decision exactly. Write one "
+    "Korean sentence of 50 to 100 characters including spaces. Do not infer or "
+    "recalculate facts. Return JSON only and match the provided schema."
 )
 
 
@@ -56,11 +57,15 @@ class GeminiReportClient:
         except Exception as exc:
             raise RuntimeError(f"google-genai package is not available: {exc}") from exc
 
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=self.timeout_sec * 1000),
+        )
         prompt = (
-            "Write a concise Korean BDA situation report using only the structured "
-            "mission summary below. Do not infer missing facts. If information is "
-            "missing, say confirmation is required. Return only one JSON object "
+            "Write one Korean BDA situation report of 50 to 100 characters including "
+            "spaces. Include the supplied report_time, runway_crater_count, "
+            "runway_available_length_m, runway_condition, and runway_operation exactly. "
+            "Do not add, infer, or recalculate facts. Return only one JSON object "
             "that matches this schema: "
             f"{json.dumps(schema, ensure_ascii=False)} "
             "Mission summary: "
