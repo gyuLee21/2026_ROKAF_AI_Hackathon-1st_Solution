@@ -3,6 +3,8 @@ from bda_pipeline.core.mission_state import MissionState
 from bda_pipeline.core.config_loader import load_yaml
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
+CLASS_MAP = load_yaml("configs/class_map.yaml")
+
 
 def _obs(x: float, y: float, confidence: float = 0.5) -> UxoObservation:
     return UxoObservation(
@@ -34,3 +36,35 @@ def test_mission_state_merges_nearby_uxo_observations():
     assert len(result.uxos) == 1
     assert result.uxos[0].confidence == 0.70
     assert result.uxos[0].metadata["cluster_id"] == "UXO-001"
+
+
+def test_recent_known_position_expires_after_max_age(monkeypatch):
+    import bda_pipeline.core.mission_state as mission_state_module
+
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+
+    assert state.recent_known_position(max_age_sec=5.0) is None
+
+    state.update_last_known_position((80.0, 40.0), image_id="nadir_001", timestamp=100.0)
+
+    monkeypatch.setattr(mission_state_module.time, "time", lambda: 103.0)
+    assert state.recent_known_position(max_age_sec=5.0) == (80.0, 40.0)
+
+    monkeypatch.setattr(mission_state_module.time, "time", lambda: 200.0)
+    assert state.recent_known_position(max_age_sec=5.0) is None
+
+
+def test_apply_facility_closeup_upgrades_status_but_never_downgrades():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+
+    changed = state.apply_facility_closeup("FA-02", "destroy")
+    assert changed == {"facility_status.json"}
+    assert next(f for f in state.facilities if f.zone == "FA-02").status == "destroy"
+
+    # already-fire status must not be downgraded by a later "destroy" observation
+    state.facilities[0].status = "fire"
+    changed_again = state.apply_facility_closeup("FA-02", "destroy")
+    assert changed_again == set()
+    assert state.facilities[0].status == "fire"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,6 +48,7 @@ class MissionState:
     runway_available_length_m: int | float | None = None
     report_text: str | None = None
     warnings: list[str] = field(default_factory=list)
+    last_known_position: dict | None = None
 
     def has_valid_map(self) -> bool:
         return self.map_state is not None and bool(self.candidate_crops)
@@ -67,6 +69,67 @@ class MissionState:
         pending = list(self.pending_low_alt)
         self.pending_low_alt.clear()
         return pending
+
+    def update_last_known_position(
+        self,
+        world_cm: tuple[float, float],
+        image_id: str,
+        timestamp: float | None = None,
+    ) -> None:
+        """Record the position of the most recent successful low-alt registration.
+
+        Used to carry the location of a nadir confirmation shot forward onto the
+        oblique facility close-up shot taken immediately after it.
+        """
+        self.last_known_position = {
+            "world_cm": (float(world_cm[0]), float(world_cm[1])),
+            "image_id": image_id,
+            "timestamp": timestamp if timestamp is not None else time.time(),
+        }
+
+    def recent_known_position(self, max_age_sec: float) -> tuple[float, float] | None:
+        pos = self.last_known_position
+        if pos is None:
+            return None
+        age = time.time() - float(pos["timestamp"])
+        if age > max_age_sec:
+            return None
+        return pos["world_cm"]
+
+    def apply_facility_closeup(self, zone: str, status: str) -> set[str]:
+        """Merge a facility close-up damage observation into an FA-xx zone's status.
+
+        Reuses the existing fire > destroy > normal priority: a lower-priority
+        status never downgrades an already-worse recorded status.
+        """
+        priority = self.class_map.get("facility", {}).get(
+            "status_priority", {"fire": 3, "destroy": 2, "normal": 1}
+        )
+        existing = next((det for det in self.facilities if det.zone == zone), None)
+        if existing is None:
+            self.facilities.append(
+                Detection(
+                    task="facility",
+                    label="facility",
+                    confidence=0.5,
+                    bbox_xyxy=(0.0, 0.0, 0.0, 0.0),
+                    center_px=(0.0, 0.0),
+                    center_world=self.zone_mapper.zone_center(zone),
+                    zone=zone,
+                    size=None,
+                    status=status,
+                    image_name="",
+                    metadata={"source": "facility_closeup"},
+                )
+            )
+            return set(FACILITY_CHANGED_JSONS)
+        current_rank = priority.get(existing.status or "normal", 1)
+        new_rank = priority.get(status, 1)
+        if new_rank <= current_rank:
+            return set()
+        existing.status = status
+        existing.metadata["source"] = "facility_closeup"
+        return set(FACILITY_CHANGED_JSONS)
 
     def update_overview_detections(
         self,
