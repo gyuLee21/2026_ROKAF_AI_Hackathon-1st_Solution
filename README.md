@@ -159,7 +159,7 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 기존 `run_mission` 기본 흐름은 여러 이미지를 한 번에 모아 8개 JSON을 생성하는 batch 모드입니다. 실제 대회 중 새 사진이 계속 들어오는 상황은 `--event-mode`로 처리합니다.
 
-자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조는 `docs/pipeline-design.md`에 계속 추적합니다.
+자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
 ```bash
 python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source local --event-mode --dry-run --max-images 20
@@ -196,6 +196,8 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - lens undistort는 `configs/mission.yaml`의 `event_pipeline.preprocessing`에서 켤 수 있습니다. 단, 학습 이미지와 추론 이미지가 같은 전처리 방식을 써야 합니다.
 - SAHI-style sliced inference 설정은 `event_pipeline.sahi_uxo`에서 조절합니다.
 - SIFT/MAGSAC threshold, candidate crop margin, UXO cluster 병합 거리는 모두 `event_pipeline` 설정에서 조절합니다.
+
+현재 구현 기준으로 `ArUco 4개 미검출`은 기본적으로 low-alt UXO flow로 들어갑니다. 다만 목표 시나리오에는 `짐벌이 약 30도 기울어진 건물 외벽 파손 촬영 flow`가 추가되어야 하며, 이 분기는 아직 구현 전입니다. 구현 현황과 다음 작업 순서는 `docs/pipeline-design.md`의 `2026-07-11 시나리오 업데이트`에 정리되어 있습니다.
 
 ## Homography Calibration
 

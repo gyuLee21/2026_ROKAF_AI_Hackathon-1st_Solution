@@ -283,3 +283,299 @@ ArUco 위치, RW/TW/FA polygon, 실제 활주로 길이 단위를 여기서 조�
 - low-alt geo 실패 이미지 재처리/리포트 강화
 - UXO cluster merge distance 현장 스케일 기준 재조정
 - SAHI tile size, overlap, confidence GPU 속도 기준 튜닝
+
+## 2026-07-11 시나리오 업데이트: 중앙 라우터 기반 운영 흐름
+
+이번 업데이트는 실제 대회 운영 시나리오를 기준으로 합니다. 핵심은 `특정 경로에 이미지가 들어오면 중앙 라우터가 어떤 flow를 실행할지 판단하고 실행한다`는 구조입니다.
+
+현재 코드에서 중앙 라우터에 가장 가까운 위치는 아래 파일입니다.
+
+```text
+bda_pipeline/pipeline/event_pipeline.py
+```
+
+현재 `EventMissionPipeline.process_image()`가 수행하는 일:
+
+```text
+1. image_id 생성
+2. 이미지 로드
+3. optional undistort
+4. ArUco marker 탐지
+5. ArUco 예상 ID 4개가 보이면 overview flow
+6. 아니면 low-alt UXO flow
+```
+
+목표 라우팅은 앞으로 아래처럼 확장합니다.
+
+```text
+new image
+-> image router
+   -> ArUco 4개 검출
+      -> high-alt overview / top-view flow
+   -> ArUco 4개 미검출 + 카메라가 아래를 보는 일반 저고도 사진
+      -> low-alt UXO flow
+   -> ArUco 4개 미검출 + 카메라가 약 30도 기울어진 건물 외벽 사진
+      -> building exterior damage flow
+```
+
+주의: 현재 코드는 `ArUco 4개 미검출`을 모두 low-alt UXO flow로 보냅니다. `기울어진 건물 외벽 촬영인지 판단하는 라우팅`은 아직 구현되어 있지 않습니다.
+
+### 첫 이미지 처리 원칙
+
+대회 운영 시나리오상 첫 이미지는 고고도 overview 사진이어야 합니다.
+
+목표:
+
+```text
+첫 이미지
+-> 반드시 high-alt overview로 기대
+-> ArUco marker 4개 검출 확인
+-> 성공 시 BEV map 생성 및 map_state 초기화
+-> 실패 시 명확한 경고/재촬영 요청 상태로 남김
+```
+
+현재 구현:
+
+```text
+첫 이미지에서 ArUco 4개가 보이면 overview flow 정상 실행
+첫 이미지에서 ArUco 4개가 안 보이면 low-alt flow로 들어감
+하지만 유효한 map_state가 없으므로 pending_low_alt에 저장됨
+```
+
+즉, 현재도 큰 사고 없이 멈추지는 않지만, `첫 이미지는 overview여야 한다`는 강한 검증 정책은 아직 없습니다. 다음 구현 단계에서 `first_image_requires_overview` 같은 설정과 명시적 상태를 추가하는 것이 맞습니다.
+
+## 목표 시나리오 상세
+
+### 1. High-Alt Overview / Top-View Flow
+
+운영:
+
+```text
+1. 드론이 고고도로 상승
+2. 전체 경기장을 top-view에 가깝게 촬영
+3. ArUco marker 4개 인식
+4. Homography 계산
+5. overview 이미지를 BEV map으로 변환
+6. 사전에 알고 있는 비율과 polygon에 따라 구역 식별
+7. 건물 구역 crop
+8. 활주로 + 유도로 구역 crop
+```
+
+분석:
+
+```text
+건물 crop
+-> facility/fire YOLO
+-> 건물별 화재 여부 분석
+
+활주로 + 유도로 crop
+-> crater YOLO
+-> 폭파구 탐지
+
+선택 가능
+-> overview에서도 UXO를 같이 학습/탐지할 수 있음
+-> 단, 작은 UXO는 저고도 SAHI flow가 기본
+```
+
+현재 구현 상태:
+
+```text
+구현됨:
+  - ArUco 4개 기반 overview routing
+  - H_overview_to_world_cm 계산
+  - 5000 x 4000 BEV map 생성
+  - RW/TW candidate crop 생성
+  - crop SIFT descriptor cache 생성
+  - crater/facility detector 실행
+  - MissionState 갱신
+  - 변경 JSON만 전송
+
+부분 구현:
+  - 건물 crop별 fire 분석은 아직 명시적 crop pipeline이 아님
+  - 현재 facility detector는 overview image 기준으로 실행됨
+  - crater detector도 RW/TW crop 전용이 아니라 overview image 기준으로 실행됨
+
+미구현:
+  - overview crop별 detector dispatch
+  - overview에서 UXO도 같이 탐지하는 선택 모드
+```
+
+### 2. Low-Alt UXO Flow
+
+운영:
+
+```text
+1. overview map 생성 후 드론이 저고도로 하강
+2. 활주로/유도로를 적당한 overlap을 두고 여러 장 촬영
+3. 각 저고도 사진에서 UXO YOLO + SAHI sliced inference 수행
+4. SIFT + USAC_MAGSAC으로 현재 저고도 사진이 전체 BEV map의 어느 위치인지 정합
+5. UXO bbox center를 전체 map 좌표로 변환
+6. RW/TW polygon hit-test
+7. MissionState 갱신
+8. 이전 state와 달라졌으면 JSON 재전송
+```
+
+현재 구현 상태:
+
+```text
+구현됨:
+  - low-alt image 입력
+  - 유효한 BEV map이 없으면 pending_low_alt 저장
+  - BEV candidate crop과 low-alt image 사이 SIFT + USAC_MAGSAC 정합
+  - H_low_to_crop_px -> H_low_to_bev_px -> H_low_to_world_cm 합성
+  - SAHI-style UXO detector wrapper
+  - bbox center를 world/map 좌표로 변환
+  - RW/TW polygon 내부만 accept
+  - UXO cluster 기반 MissionState 갱신
+  - 변경 JSON만 hash 비교 후 전송
+
+부분 구현:
+  - overlap된 여러 이미지에서 동일 UXO merge는 같은 zone + 거리 기준으로 구현됨
+  - 관측 품질 비교는 inlier_count, confidence, reprojection_error 기준으로 단순 구현됨
+
+미구현 또는 보강 필요:
+  - 대회 규정상 `한 구간에 UXO 최대 1개` 제한의 강제 적용
+  - 같은 zone에서 두 UXO 후보가 생겼을 때 conflict policy
+  - UXO 미검출이 반복될 때 삭제/유지 정책
+  - geo 실패 이미지 재처리 정책 고도화
+```
+
+### 3. Building Exterior Damage Flow
+
+운영:
+
+```text
+1. 사람이 육안으로 외벽 파손 위치 확인
+2. 드론이 해당 건물 근처로 이동
+3. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
+4. YOLO가 건물 ID 후보와 damage를 탐지
+5. 건물 ID가 명확하면 해당 건물 damage JSON 생성/전송
+6. 일반 건물 후보가 여러 개 검출되면 SIFT + USAC_MAGSAC으로 전체 map/건물 crop과 비교해 건물 식별
+7. MissionState 갱신 후 변경 JSON 전송
+```
+
+예상 모델 출력:
+
+```text
+classes:
+  - building_1
+  - building_2
+  - building_3
+  - building_4
+  - building_5
+  - building_6
+  - damage
+```
+
+현재 구현 상태:
+
+```text
+미구현:
+  - building exterior damage detector
+  - 카메라 기울기 기반 flow routing
+  - building ID 후보와 damage bbox association
+  - 일반 건물 후보 다중 검출 시 SIFT 기반 건물 식별
+  - exterior damage 결과를 대회 JSON에 어떻게 매핑할지 정책
+```
+
+설계상 위치:
+
+```text
+bda_pipeline/pipeline/event_pipeline.py
+  - routing 분기 추가
+
+bda_pipeline/detectors/
+  - building_exterior_detector.py 추가 후보
+
+bda_pipeline/vision/
+  - building_matcher.py 또는 exterior_registration.py 추가 후보
+
+bda_pipeline/core/mission_state.py
+  - facility exterior damage state 확장
+```
+
+## State 관리 정책
+
+서버 전송 JSON은 탐지 결과를 바로 쓰지 않고 MissionState를 거쳐야 합니다.
+
+현재 구현:
+
+```text
+MissionState
+  - craters
+  - facilities
+  - uxo_clusters
+  - runway_available_length_m
+  - map_state
+  - candidate_crops
+  - pending_low_alt
+
+ChangedJsonSender
+  - MissionState -> MissionResult -> JSON payload
+  - payload hash 비교
+  - 이전 전송과 다르면 저장/전송
+  - 같으면 전송 생략
+```
+
+목표 보강:
+
+```text
+UXO:
+  - 대회 규정: 한 구간에 최대 1개
+  - state에서도 zone별 UXO 최대 1개를 강제해야 함
+  - 같은 zone에서 새 후보가 들어오면 confidence, geo quality, observation count 기준으로 대표값 선택
+
+Crater:
+  - 같은 zone/근접 위치 중복 제거
+  - 활주로 가용 길이 재계산
+
+Facility:
+  - normal / fire / destroy / exterior_damage 등 상태 충돌 정책 필요
+  - 우선순위 정책을 class_map 또는 별도 config로 관리
+```
+
+## 현재 아이디어 대비 구현 커버리지
+
+| 항목 | 현재 상태 | 비고 |
+| --- | --- | --- |
+| 중앙 라우터 | 부분 구현 | `EventMissionPipeline.process_image()`가 ArUco 기준 라우팅 |
+| 첫 이미지 overview 강제 | 미구현 | 현재는 marker 없으면 low-alt pending |
+| ArUco 4개 overview 판별 | 구현 | `OverviewMapBuilder.is_overview()` |
+| Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
+| 건물 crop 생성 | 미구현 | 현재 crop은 RW/TW 후보 중심 |
+| RW/TW crop 생성 | 구현 | `CandidateCropBuilder` |
+| 건물 화재 YOLO | 부분 구현 | detector는 있으나 건물 crop별 실행 아님 |
+| 폭파구 YOLO | 부분 구현 | detector는 있으나 RW/TW crop 전용 실행 아님 |
+| overview UXO 선택 탐지 | 미구현 | 추후 optional detector dispatch |
+| low-alt UXO YOLO + SAHI | 구현 | `SahiUXODetector` |
+| low-alt SIFT + USAC_MAGSAC | 구현 | `LowAltRegistrar` |
+| bbox center map 좌표 변환 | 구현 | `H_low_to_world_cm` 사용 |
+| RW/TW 내부 UXO만 반영 | 구현 | zone prefix filter |
+| overlap 이미지 UXO merge | 부분 구현 | 같은 zone + 거리 기준 |
+| 한 구간 UXO 최대 1개 | 미구현 | state policy 보강 필요 |
+| 변경 시 JSON 재전송 | 구현 | `ChangedJsonSender` hash 비교 |
+| 건물 외벽 파손 flow | 미구현 | 별도 router branch/model/state 필요 |
+| tilted camera 판별 | 미구현 | metadata/EXIF/gimbal angle 또는 heuristic 필요 |
+
+## 다음 구현 우선순위
+
+1. `ImageRouter` 모듈 분리
+   - 현재 `EventMissionPipeline.process_image()` 안에 있는 routing을 별도 모듈로 분리
+   - first image overview requirement 설정 추가
+   - route enum: `OVERVIEW`, `LOW_ALT_UXO`, `BUILDING_EXTERIOR`, `PENDING`, `REJECTED`
+
+2. State 규칙 강화
+   - UXO zone별 최대 1개 정책
+   - conflict resolution policy 추가
+   - state snapshot/debug JSON 강화
+
+3. Overview crop별 detector dispatch
+   - building crop -> fire/facility detector
+   - runway/taxiway crop -> crater detector
+   - optional UXO overview detector hook
+
+4. Building exterior damage flow 추가
+   - detector 추가
+   - gimbal angle 또는 촬영 metadata 기반 routing
+   - SIFT 기반 건물 식별 fallback
+   - facility/exterior damage JSON 매핑 정책 확정
