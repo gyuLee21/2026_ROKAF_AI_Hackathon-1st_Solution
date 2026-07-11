@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from bda_pipeline.calibration.camera_profile import CameraProfile, load_camera_profile, save_camera_profile
 from bda_pipeline.calibration.undistort import undistort_image
@@ -66,3 +67,17 @@ def test_undistort_if_profile_missing_returns_raw_object(tmp_path):
     )
 
     assert output is image
+
+
+def test_required_undistort_rejects_missing_profile(tmp_path):
+    image = np.zeros((3, 4, 3), dtype=np.uint8)
+
+    with pytest.raises(RuntimeError, match="required undistort"):
+        undistort_if_configured(
+            image,
+            {
+                "undistort_enabled": True,
+                "required": True,
+                "camera_profile": str(tmp_path / "missing.yaml"),
+            },
+        )

@@ -50,12 +50,22 @@ def undistort_if_configured(
         return image
     camera_profile = config.get("camera_profile")
     if not camera_profile:
-        logger.warning("undistort enabled but camera_profile is not configured; using raw image")
+        message = "undistort enabled but camera_profile is not configured"
+        if config.get("required", False):
+            raise RuntimeError(message)
+        logger.warning("%s; using raw image", message)
         return image
     try:
         from bda_pipeline.calibration.undistort import undistort_with_profile_path
 
-        return undistort_with_profile_path(image, Path(camera_profile), logger=logger)
+        return undistort_with_profile_path(
+            image,
+            Path(camera_profile),
+            logger=logger,
+            strict=bool(config.get("required", False)),
+        )
     except Exception as exc:
+        if config.get("required", False):
+            raise RuntimeError(f"required undistort preprocessing failed: {exc}") from exc
         logger.warning("undistort preprocessing failed; using raw image: %s", exc)
         return image

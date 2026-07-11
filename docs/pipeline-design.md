@@ -4,6 +4,31 @@
 
 폴더별 역할, 사전 준비 데이터 경로, calibration/labeling/dataset 경계는 `docs/project-structure.md`를 기준으로 관리합니다.
 
+## 2026-07-11 최신 확정: SIFT 우선 순차 라우팅
+
+이 절이 event mode의 현재 기준입니다. 아래에 남아 있는 `정합 실패 -> facility_closeup` 논의는 변경 과정을 보존한 과거 기록이며 현재 코드에는 적용되지 않습니다.
+
+```text
+원본 이미지들은 FIFO queue에서 한 장씩 처리
+-> 모든 이미지에 저장된 DJI Neo2 profile로 undistort
+-> ArUco 4개면 overview
+-> ArUco 4개가 아니고 facility target이 예약되어 있으면 facility-closeup SAHI
+-> 그 외에는 CPU SIFT + USAC_MAGSAC 정합부터 실행
+   -> 정합 실패: detector 미실행, geo_failed 기록
+   -> 이미지 중심이 FA: 현재 사진은 위치 확인샷, 다음 비-overview 이미지 예약
+   -> 이미지 중심이 RW/TW: UXO SAHI 실행 후 bbox 좌표 변환
+   -> 어느 구역도 아님: detector 미실행
+```
+
+원본 사진 여러 장을 모델 batch로 한꺼번에 처리하지는 않습니다. 사진마다 SIFT 결과에 따라 실행할 모델이 달라지기 때문입니다. 대신 폴더 watcher는 추론과 독립적으로 다음 사진을 계속 queue에 넣습니다. 여기서 SAHI batch는 **한 원본 사진을 tile로 자른 뒤 여러 tile을 GPU batch로 추론**한다는 뜻입니다.
+
+CPU/GPU 정책:
+
+- 한 이미지 안에서는 `SIFT -> route 판정 -> 선택된 GPU detector 하나` 순서로 실행합니다.
+- UXO와 시설 파손 모델은 lazy-load하고, 한 번 로드된 모델은 다음 호출에서 재사용합니다.
+- 정합 실패/FA 위치 확인/RW-TW 밖 사진에는 불필요한 GPU 추론을 실행하지 않습니다.
+- 이전의 SIFT/UXO 병렬 실행은 제거했습니다. 위치를 모른 채 잘못된 detector를 먼저 실행하는 비용을 피하기 위해서입니다.
+
 ## 2026-07-08 현재 핵심 결정
 
 ### 1. 전체 맵 BEV 생성의 의미
@@ -129,11 +154,12 @@ YOLO 학습 이미지와 추론 이미지의 전처리 방식은 맞춰야 한�
 ```yaml
 event_pipeline:
   preprocessing:
-    undistort_enabled: false
+    undistort_enabled: true
+    required: true
     camera_profile: "configs/camera/dji_neo2.yaml"
 ```
 
-즉, 지금은 YOLO에 원본 이미지를 넣습니다. 이 자체는 문제 없습니다. 실제 드론 렌즈 왜곡이 심하지 않거나 학습 데이터가 원본 기반이면 오히려 안정적일 수 있습니다. 다만 SIFT 정합과 zone 변환 정확도는 undistort가 개선할 수 있으므로, calibration 후 현장 전 테스트에서 비교해야 합니다.
+즉, event mode는 이미지 수신 직후 항상 저장된 DJI Neo2 profile로 undistort합니다. profile이 없거나 읽을 수 없으면 raw 이미지로 추론하지 않고 해당 이미지 처리를 실패시킵니다. 학습 데이터도 같은 profile로 전처리해야 합니다.
 
 구현된 경계:
 
@@ -254,15 +280,18 @@ low-alt (ArUco 4개 없음):
 3. H_low_to_crop_px 계산, inlier 분포(coverage) 검증
 4. crop offset을 붙여 H_low_to_bev_px 계산
 5. scale inverse를 붙여 H_low_to_world_cm 계산
-6a. 정합 성공(ok=True):
-    - last_known_position(world 좌표 + timestamp) 갱신
-    - UXO YOLO/SAHI 실행, bbox center를 H_low_to_world_cm으로 변환
+6. 정합 실패면 detector 없이 geo_failed 기록
+7. 정합 성공 후 이미지 중심의 world zone 판정
+8a. FA zone:
+    - 현재 사진을 시설 위치 확인샷으로 기록
+    - 다음 비-overview 이미지 한 장을 해당 FA의 close-up으로 예약
+8b. RW/TW zone:
+    - UXO SAHI 실행
+    - bbox center를 H_low_to_world_cm으로 변환
     - RW/TW polygon 내부만 accept, UXO cluster state 갱신
-6b. 정합 실패(ok=False, 근접 사각 파손샷으로 간주):
-    - facility_closeup 이진(파손/정상) 탐지 실행
-    - last_known_position이 유효 시간 내면 그 좌표로 FA-xx zone 판정
-    - 파손 판정 + zone 확정 시 해당 zone status="destroy"로 갱신
-7. 변경 JSON만 저장/전송
+8c. 그 외 zone: detector 실행 없이 종료
+9. 예약된 다음 이미지에서는 SIFT 없이 facility-closeup SAHI 실행
+10. 변경 JSON만 저장/전송
 ```
 
 ## 설정 추적 포인트
@@ -275,9 +304,9 @@ event_pipeline:
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
   preprocessing:
-    undistort_enabled: false
-    camera_matrix: null
-    distortion_coeffs: null
+    undistort_enabled: true
+    required: true
+    camera_profile: configs/camera/dji_neo2.yaml
   registration:
     min_good_matches: 50
     min_inliers: 35
@@ -287,7 +316,10 @@ event_pipeline:
   candidate_crops:
     max_crops: 6
   facility_closeup:
-    max_position_age_sec: 5.0
+    sahi:
+      slice_height: 1024
+      slice_width: 1024
+      batch_size: 4
   sahi_uxo:
     slice_height: 1024
     slice_width: 1024
@@ -338,13 +370,13 @@ image
 - 메타데이터가 없을 경우 대안으로 "비행 순서/웨이포인트 기준 판단"을 고려할 수 있으나, `rules-summary.md` 8절에 "사전 정의된 좌표나 순서 동작만으로 결과를 생성하는 방식은 제한/실격 대상"이라는 규정이 있어 신중하게 접근해야 함 (드론 자동비행 동작 자체를 의미하는 조항으로 보이나, 유사 리스크로 봐서 순서 하드코딩은 최소화하는 방향이 안전).
 - 대안 2: 이미지의 시각적 특징(피사체 크기 비율, overview map 매칭 실패 여부 등)으로 nadir/oblique를 휴리스틱 판별.
 
-## 2026-07-10 신규 논의: 시설물 근접 사각 촬영 라우팅 방식 확정
+## 2026-07-10 과거 기록: 정합 실패 기반 시설 라우팅 (현재 폐기)
 
 ### 짐벌 메타데이터 확인 불가 상태
 
 DJI Neo2 실촬영 샘플이 아직 없어 EXIF/XMP에 gimbal pitch가 기록되는지 이 시점에는 검증 불가. 대회 당일 실기체 샘플로 우선 확인하고, 있으면 아래 대체 방식 대신 메타데이터 기반 라우팅으로 즉시 전환.
 
-### 채택한 라우팅 방식: SIFT/MAGSAC 정합 실패 신호 재사용
+### 당시 채택안: SIFT/MAGSAC 정합 실패 신호 재사용
 
 새 CV 모듈(LSD 기반 소실점 pitch 추정)을 만들기보다, 기존 `vision/low_alt_registration.py`의 `LowAltRegistrar.estimate()`가 반환하는 `GeoMatchResult(ok=False, reason=...)`를 오블리크(근접 사각) 촬영 판별 신호로 우선 재사용한다. 지면 평면 가정이 깨지는 오블리크 사진은 BEV맵과의 SIFT/MAGSAC 정합이 자연스럽게 실패하므로, 별도 각도 추정 없이 "ArUco 4개 없음 + 정합 실패"만으로 근접 사각 촬영 여부를 1차 판별할 수 있다.
 
@@ -428,12 +460,14 @@ bda_pipeline/pipeline/event_pipeline.py
 ```text
 1. image_id 생성
 2. 이미지 로드
-3. optional undistort
+3. required undistort
 4. ArUco marker 탐지
 5. ArUco 예상 ID 4개가 보이면 overview flow
-6. 아니면 SIFT/MAGSAC 저고도 정합 시도
-7. 정합 성공이면 low-alt UXO flow와 last_known_position 갱신
-8. 정합 실패이면 facility_closeup flow
+6. 예약된 facility target이 있으면 다음 사진을 facility-closeup flow로 전달
+7. 예약이 없으면 SIFT/MAGSAC 정합 시도
+8. 정합 위치가 FA이면 다음 사진을 해당 FA 근접샷으로 예약
+9. 정합 위치가 RW/TW이면 UXO SAHI flow 실행
+10. 정합 실패면 detector를 실행하지 않고 로그 저장
 ```
 
 현재 통합된 라우팅은 아래와 같습니다.
@@ -443,13 +477,16 @@ new image
 -> image router
    -> ArUco 4개 검출
       -> high-alt overview / top-view flow
-   -> ArUco 4개 미검출 + 카메라가 아래를 보는 일반 저고도 사진
-      -> low-alt UXO flow
-   -> ArUco 4개 미검출 + BEV 정합 실패
-      -> building exterior damage flow
+   -> ArUco 4개 미검출 + facility target 예약됨
+      -> building exterior damage SAHI flow
+   -> ArUco 4개 미검출 + 예약 없음
+      -> SIFT/MAGSAC geolocation
+         -> FA: 다음 사진을 facility close-up으로 예약
+         -> RW/TW: low-alt UXO SAHI flow
+         -> 정합 실패/기타 구역: detector 없이 종료
 ```
 
-현재는 gimbal metadata가 아니라 `저고도 지면 정합 실패`를 근접 사각 촬영의 1차 신호로 사용합니다. 실제 저고도 UXO 사진의 정합 실패도 facility_closeup으로 오분류될 수 있으므로 현장 데이터 검증이 필요합니다.
+정합 실패를 근접 사각 촬영 신호로 사용하지 않습니다. 시설물 근접 촬영 여부는 직전 FA 위치 확인샷이 만든 명시적인 pending target으로만 결정합니다.
 
 ### 첫 이미지 처리 원칙
 
@@ -538,8 +575,8 @@ new image
 ```text
 1. overview map 생성 후 드론이 저고도로 하강
 2. 활주로/유도로를 적당한 overlap을 두고 여러 장 촬영
-3. 각 저고도 사진에서 UXO YOLO + SAHI sliced inference 수행
-4. SIFT + USAC_MAGSAC으로 현재 저고도 사진이 전체 BEV map의 어느 위치인지 정합
+3. SIFT + USAC_MAGSAC으로 현재 저고도 사진이 전체 BEV map의 어느 위치인지 먼저 정합
+4. 중심 위치가 RW/TW인 사진에만 UXO YOLO + SAHI sliced inference 수행
 5. UXO bbox center를 전체 map 좌표로 변환
 6. RW/TW polygon hit-test
 7. MissionState 갱신
@@ -580,7 +617,7 @@ new image
 2. 드론이 해당 건물 근처로 이동
 3. 수직 확인샷을 먼저 촬영해 last_known_position과 FA zone 확보
 4. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
-5. 지면 정합 실패 시 facility_closeup 이진 모델로 파손 여부 탐지
+5. 다음 비-overview 이미지가 들어오면 facility_closeup SAHI 이진 모델로 파손 여부 탐지
 6. 파손이면 직전 FA zone 상태를 destroy로 병합
 7. MissionState 갱신 후 변경 JSON 전송
 ```
@@ -603,25 +640,27 @@ classes:
 ```text
 구현됨:
   - FA 영역을 포함한 low-alt registration candidate crop
-  - 정합 성공 시 last_known_position(world 좌표 + timestamp) 저장
-  - 정합 실패 시 facility_closeup flow 라우팅
-  - 근접샷 파손/정상 이진 detector와 dummy fallback
-  - 최근 위치를 FA zone으로 변환하는 nearest-zone fallback
+  - 정합 성공한 이미지 중심이 FA이면 FacilityCloseupTarget 저장
+  - 다음 비-overview 이미지 한 장을 facility_closeup flow로 라우팅
+  - 근접샷 파손/정상 SAHI detector와 dummy fallback
+  - target의 확정 FA zone을 detector 결과에 적용
   - fire > destroy > normal 우선순위로 시설 상태 병합
   - facility_status.json 변경 전송
 
 보강 필요:
   - 실제 facility_closeup 모델 weight 학습/배치
-  - 정합 실패 기반 라우팅 오탐률 검증
-  - last_known_position 유효 시간 현장 튜닝
-  - gimbal metadata 사용 가능 여부 확인
+  - 위치 확인샷과 근접샷 촬영 순서가 어긋났을 때 target 취소 정책
+  - 시설 경계에서 중심점 zone 판정 현장 튜닝
 ```
 
 구현 위치:
 
 ```text
 bda_pipeline/pipeline/event_pipeline.py
-  - 정합 성공/실패 routing
+  - SIFT 결과 zone에 따른 detector dispatch
+
+bda_pipeline/pipeline/image_router.py
+  - overview / geolocate / pending facility-closeup 1차 routing
 
 bda_pipeline/detectors/facility_closeup_detector.py
   - 근접샷 파손 이진 detector
@@ -630,7 +669,7 @@ bda_pipeline/vision/zone_mapper.py
   - 최근접 FA zone fallback
 
 bda_pipeline/core/mission_state.py
-  - last_known_position과 facility status 병합
+  - pending FacilityCloseupTarget과 facility status 병합
 ```
 
 ## State 관리 정책
@@ -648,7 +687,7 @@ MissionState
   - map_state
   - candidate_crops
   - pending_low_alt
-  - last_known_position / last_known_position_at / last_known_position_image
+  - pending_facility_closeup
 
 ChangedJsonSender
   - MissionState -> MissionResult -> JSON payload
@@ -679,7 +718,7 @@ Facility:
 
 | 항목 | 현재 상태 | 비고 |
 | --- | --- | --- |
-| 중앙 라우터 | 부분 구현 | `EventMissionPipeline.process_image()`가 ArUco 기준 라우팅 |
+| 중앙 라우터 | 구현 | `ImageRouter` + SIFT 이후 zone dispatch |
 | local inbox 지속 감시 | 구현 | 안정화 검사 후 별도 watcher thread에서 FIFO queue 적재 |
 | 다중 이미지 동시 유입 | 구현 | 모든 완성 이미지를 queue에 넣고 라우터는 순차 처리 |
 | 첫 이미지 overview 강제 | 미구현 | 현재는 marker 없으면 low-alt pending |
@@ -697,14 +736,13 @@ Facility:
 | overlap 이미지 UXO merge | 부분 구현 | 같은 zone + 거리 기준 |
 | 한 구간 UXO 최대 1개 | 미구현 | state policy 보강 필요 |
 | 변경 시 JSON 재전송 | 구현 | 성공 hash 비교, 실패 payload pending 재시도 |
-| 건물 외벽 파손 flow | 부분 구현 | 정합 실패 -> facility_closeup, 실제 모델 weight 필요 |
-| tilted camera 판별 | 부분 구현 | 정합 실패를 1차 신호로 사용, metadata는 미확인 |
+| 건물 외벽 파손 flow | 부분 구현 | FA 위치 확인샷 -> 다음 사진 SAHI, 실제 weight 필요 |
+| tilted camera 판별 | 불필요 | 촬영 순서 기반 pending target을 사용 |
 
 ## 다음 구현 우선순위
 
-1. `ImageRouter` 모듈 분리
-   - 현재 `EventMissionPipeline.process_image()` 안에 있는 routing을 별도 모듈로 분리
-   - first image overview requirement 설정 추가
+1. `ImageRouter` 보강
+   - 현재 분리된 routing에 first image overview requirement 설정 추가
    - route enum: `OVERVIEW`, `LOW_ALT_UXO`, `BUILDING_EXTERIOR`, `PENDING`, `REJECTED`
 
 2. State 규칙 강화

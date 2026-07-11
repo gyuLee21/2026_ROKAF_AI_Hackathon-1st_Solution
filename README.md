@@ -196,6 +196,11 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 기존 batch 흐름도 유지되지만, 현재 `configs/mission.yaml` 기본 실행 설정은 새 사진을 계속 감시하는 event mode입니다.
 
+- `event mode`: 실전용 상태 기반 실행입니다. inbox를 계속 감시하고 사진마다 route를 결정하며, 누적 `MissionState`가 실제로 달라진 JSON만 다시 보냅니다.
+- `batch mode`: 오프라인 점검용 일회성 실행입니다. 시작 시 모은 이미지 전체를 같은 분석 흐름으로 처리한 뒤 8개 JSON을 한 번에 생성·전송하고 종료합니다. 이미지 도착 순서에 따른 시설 확인샷 상태는 사용하지 않습니다.
+
+두 모드는 동시에 실행되지 않습니다. 실제 대회는 event mode를 기준으로 합니다.
+
 자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
 실전 설정은 `mission.yaml`의 `execution.mode`, `source`, `watch`, `send`를 사용합니다. CLI로 일시적으로 덮어써야 할 때만 `--event-mode --watch --send`를 지정합니다.
@@ -218,6 +223,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 
 ```text
 새 이미지 수신
+-> undistort (필수 camera profile 사용)
 -> ArUco 예상 ID 4개 검출
    -> overview pipeline
       -> H_overview_to_map 계산
@@ -226,13 +232,17 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> crater/facility 분석
       -> state 변경 시 관련 JSON만 전송
 -> ArUco 4개 미검출
-   -> low-alt pipeline
+   -> 시설 근접샷 target이 예약되어 있으면
+      -> 해당 FA 구역의 facility damage SAHI 실행
+      -> facility state 변경 시 facility_status.json 전송
+   -> 예약이 없으면 geolocation pipeline
       -> 현재 BEV map이 없으면 pending 저장
       -> SIFT + USAC_MAGSAC으로 H_low_to_map 계산
-      -> UXO YOLO/SAHI는 저고도 원본 또는 undistort 이미지에서 실행
-      -> bbox 중심만 H_low_to_map으로 map 좌표 변환
-      -> RW/TW polygon 내부 UXO만 state 반영
-      -> state 변경 시 uxo_detect.json / uxo_count.json 전송
+      -> 정합 실패면 detector를 실행하지 않고 geo_failed 기록
+      -> 이미지 중심이 FA이면 다음 비-overview 이미지 1장을 근접샷으로 예약
+      -> 이미지 중심이 RW/TW이면 UXO SAHI 실행
+      -> UXO bbox 중심만 H_low_to_map으로 map 좌표 변환
+      -> RW/TW polygon 내부 UXO만 state 반영 및 변경 JSON 전송
 ```
 
 중요한 구분:
@@ -240,11 +250,12 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
 - low-alt 이미지는 UXO YOLO 전에 BEV로 펴지 않습니다. 작은 UXO가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
-- lens undistort는 `configs/mission.yaml`의 `event_pipeline.preprocessing`에서 켤 수 있습니다. 단, 학습 이미지와 추론 이미지가 같은 전처리 방식을 써야 합니다.
-- SAHI-style sliced inference 설정은 `event_pipeline.sahi_uxo`에서 조절합니다.
+- lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
+- SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
+- UXO SAHI는 `event_pipeline.sahi_uxo`, 시설 근접샷 SAHI는 `event_pipeline.facility_closeup.sahi`에서 조절합니다.
 - SIFT/MAGSAC threshold, candidate crop margin, UXO cluster 병합 거리는 모두 `event_pipeline` 설정에서 조절합니다.
 
-현재 구현 기준으로 `ArUco 4개 미검출`은 기본적으로 low-alt UXO flow로 들어갑니다. 다만 목표 시나리오에는 `짐벌이 약 30도 기울어진 건물 외벽 파손 촬영 flow`가 추가되어야 하며, 이 분기는 아직 구현 전입니다. 구현 현황과 다음 작업 순서는 `docs/pipeline-design.md`의 `2026-07-11 시나리오 업데이트`에 정리되어 있습니다.
+여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 한 이미지 내부에서는 CPU SIFT가 먼저 위치를 확정하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
 
 ## Homography Calibration
 
@@ -287,7 +298,7 @@ python -m bda_pipeline.app.undistort_images \
   --output data/processed/undistorted/dji_neo2/low_alt_uxo
 ```
 
-실제 mission pipeline은 calibration을 새로 계산하지 않습니다. `configs/mission.yaml`에서 `event_pipeline.preprocessing.undistort_enabled`가 `true`이면 `configs/camera/dji_neo2.yaml`을 읽어 이미지 수신 직후 undistort 전처리만 수행합니다. profile이 없으면 warning을 남기고 raw 이미지로 계속 진행합니다.
+실제 mission pipeline은 calibration을 새로 계산하지 않습니다. `configs/camera/dji_neo2.yaml`을 읽어 이미지 수신 직후 항상 undistort합니다. 현재 `required: true`이므로 profile이 없거나 손상되면 raw 이미지로 추론하지 않고 해당 이미지 처리를 실패시킵니다.
 
 ## 모델 학습
 

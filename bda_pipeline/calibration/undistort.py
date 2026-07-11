@@ -14,7 +14,12 @@ from bda_pipeline.vision.preprocess import load_image, save_image
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp"}
 
 
-def undistort_image(image: np.ndarray, profile: CameraProfile, logger: logging.Logger | None = None) -> np.ndarray:
+def undistort_image(
+    image: np.ndarray,
+    profile: CameraProfile,
+    logger: logging.Logger | None = None,
+    strict: bool = False,
+) -> np.ndarray:
     logger = logger or logging.getLogger("bda_pipeline")
     for warning in profile.validate_image_shape(tuple(image.shape)):
         logger.warning(warning)
@@ -25,6 +30,8 @@ def undistort_image(image: np.ndarray, profile: CameraProfile, logger: logging.L
         distortion_coeffs = np.array(profile.distortion_coeffs, dtype=float)
         return cv2.undistort(image, camera_matrix, distortion_coeffs)
     except Exception as exc:
+        if strict:
+            raise RuntimeError(f"undistort failed: {exc}") from exc
         logger.warning("undistort failed; using raw image: %s", exc)
         return image
 
@@ -33,14 +40,17 @@ def undistort_with_profile_path(
     image: np.ndarray,
     profile_path: str | Path,
     logger: logging.Logger | None = None,
+    strict: bool = False,
 ) -> np.ndarray:
     logger = logger or logging.getLogger("bda_pipeline")
     try:
         profile = load_camera_profile(profile_path)
     except Exception as exc:
+        if strict:
+            raise RuntimeError(f"camera profile load failed: {exc}") from exc
         logger.warning("camera profile load failed; using raw image: %s", exc)
         return image
-    return undistort_image(image, profile, logger=logger)
+    return undistort_image(image, profile, logger=logger, strict=strict)
 
 
 def iter_image_files(input_dir: Path, recursive: bool = False) -> list[Path]:
@@ -73,4 +83,3 @@ def undistort_image_folder(
         if save_image(dst, undistorted):
             written.append(dst)
     return written
-

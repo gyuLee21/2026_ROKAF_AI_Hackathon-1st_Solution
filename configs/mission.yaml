@@ -44,7 +44,8 @@ event_pipeline:
     update_policy: "latest"
     save_bev: true
   preprocessing:
-    undistort_enabled: false
+    undistort_enabled: true
+    required: true
     camera_profile: "configs/camera/dji_neo2.yaml"
   candidate_crops:
     margin_px: 250
@@ -63,9 +64,17 @@ event_pipeline:
     min_inlier_coverage_ratio: 0.30
   low_alt:
     pending_reprocess_on_map_update: true
-    run_geo_and_yolo_parallel: true
   facility_closeup:
-    max_position_age_sec: 5.0
+    # An FA-position confirmation shot arms the next non-overview image.
+    sahi:
+      slice_height: 1024
+      slice_width: 1024
+      overlap_height_ratio: 0.20
+      overlap_width_ratio: 0.20
+      postprocess_match_threshold: 0.45
+      conf: 0.25
+      device: "cuda"
+      batch_size: 4
   sahi_uxo:
     slice_height: 1024
     slice_width: 1024
