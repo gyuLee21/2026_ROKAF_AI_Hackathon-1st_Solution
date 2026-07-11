@@ -17,9 +17,34 @@ DEFAULT_SYSTEM_PROMPT = (
     "count, runway length, condition, and operation decision exactly. Write one "
     "Korean sentence of 50 to 100 characters including spaces. Do not infer or "
     "recalculate facts. Always use the exact Korean term '폭파구'; never replace "
-    "it with '분화구', '탄흔', or another synonym. Return JSON only and "
-    "match the provided schema."
+    "it with '분화구', '탄흔', or another synonym. Follow the example output "
+    "format supplied in the request, but never copy its example values. Return "
+    "JSON only and match the provided schema."
 )
+
+EXAMPLE_RESPONSE = {
+    "mission_code": "EXAMPLE123",
+    "report": (
+        "2026년 07월 16일 14시27분 기준, 활주로 폭파구 4개, "
+        "가용 길이 1,200m. 활주로 비상 운용, 사용 가능 여부 검토."
+    ),
+}
+
+
+def _build_report_prompt(summary: dict[str, Any], schema: dict[str, Any]) -> str:
+    return (
+        "Write one Korean BDA situation report of 50 to 100 characters including "
+        "spaces. Include the supplied report_time, runway_crater_count, "
+        "runway_available_length_m, runway_condition, and runway_operation exactly. "
+        "Use the exact term '폭파구' and do not use a synonym. Do not add, "
+        "infer, or recalculate facts. The following is a format example only; do "
+        "not copy its mission code, time, or analysis values: "
+        f"{json.dumps(EXAMPLE_RESPONSE, ensure_ascii=False)} "
+        "Return only one JSON object that matches this schema: "
+        f"{json.dumps(schema, ensure_ascii=False)} "
+        "Mission summary for the actual response: "
+        f"{json.dumps(summary, ensure_ascii=False)}"
+    )
 
 
 def _sanitize_response_schema(schema: Any) -> Any:
@@ -63,17 +88,7 @@ class GeminiReportClient:
             api_key=api_key,
             http_options=types.HttpOptions(timeout=self.timeout_sec * 1000),
         )
-        prompt = (
-            "Write one Korean BDA situation report of 50 to 100 characters including "
-            "spaces. Include the supplied report_time, runway_crater_count, "
-            "runway_available_length_m, runway_condition, and runway_operation exactly. "
-            "Use the exact term '폭파구' and do not use a synonym. Do not add, "
-            "infer, or recalculate facts. Return only one JSON object "
-            "that matches this schema: "
-            f"{json.dumps(schema, ensure_ascii=False)} "
-            "Mission summary: "
-            f"{json.dumps(summary, ensure_ascii=False)}"
-        )
+        prompt = _build_report_prompt(summary, schema)
 
         gemini_schema = _sanitize_response_schema(schema)
         config = types.GenerateContentConfig(
