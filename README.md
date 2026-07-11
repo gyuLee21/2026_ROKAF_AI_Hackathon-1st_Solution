@@ -2,7 +2,7 @@
 
 AI 기반 공군 비행기지 정찰 및 전투피해평가(BDA) 대회 준비용 Python 파이프라인입니다.
 
-목표는 웹 UI나 별도 대시보드를 만드는 것이 아니라, 드론 이미지 입력부터 분석 결과 JSON 생성 및 서버 전송까지의 전체 흐름을 대회장에 가기 전에 모듈화된 형태로 준비하는 것입니다. 모델 파일이나 대회장 데이터가 없어도 dummy mode로 끝까지 실행됩니다.
+목표는 웹 UI나 별도 대시보드를 만드는 것이 아니라, 드론 이미지 입력부터 분석 결과 JSON 생성 및 서버 전송까지의 전체 흐름을 대회장에 가기 전에 모듈화된 형태로 준비하는 것입니다. 실전 실행은 모델 누락과 로드 실패를 즉시 오류로 처리하며, dummy 탐지와 synthetic 이미지는 전용 `dry_run` 진입점에서만 명시적으로 사용합니다.
 
 ## 현재 구조
 
@@ -112,15 +112,15 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 4. --send가 있으면 start.json 먼저 서버 전송
 5. --source local이면 data/local_inbox에서 이미지 탐색
 6. --source adb이면 스마트폰/DJI 앨범에서 새 이미지 pull
-7. 이미지가 없으면 synthetic dummy image로 dry-run 진행
+7. 실전 입력 이미지가 없으면 오류 종료; 전용 `dry_run`만 synthetic image 사용
 8. ArUco marker 탐지 및 Homography 계산
 9. 실패 시 cache 또는 image-size fallback 사용
 10. route에 맞는 overview_damage/uxo/facility_closeup detector 실행
-11. 모델 파일이 없으면 dummy detector로 자동 전환
+11. 모델 파일 누락/로드 실패 시 오류 종료; 가짜 탐지 결과 생성 금지
 12. bbox 중심 pixel 좌표를 world coordinate로 변환
 13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
 14. crater/runway/facility/uxo 분석 수행
-15. Gemini 보고서 생성, 실패 시 template fallback
+15. 규칙 기반 보고 요소를 확정한 뒤 Gemini 보고서 생성, 규격 실패 시 1회 재시도 후 template fallback
 16. 8개 JSON 생성
 17. JSON schema validation
 18. --send가 있으면 /dashboard_json으로 multipart 전송
@@ -163,11 +163,7 @@ python -m bda_pipeline.app.run_mission
 python -m bda_pipeline.app.dry_run --mission-code TEST1234
 ```
 
-또는:
-
-```bash
-python -m bda_pipeline.app.run_mission --batch-mode --no-watch --dry-run --skip-gemini --max-images 0
-```
+`run_mission` 운영 경로에서는 dummy를 허용하지 않습니다. 모델 없는 종단간 검증은 반드시 위 `bda_pipeline.app.dry_run`을 사용합니다.
 
 ## Local Image Test
 
@@ -199,6 +195,8 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 - `batch mode`: 오프라인 점검용 일회성 실행입니다. 시작 시 모은 이미지 전체를 같은 분석 흐름으로 처리한 뒤 8개 JSON을 한 번에 생성·전송하고 종료합니다. 이미지 도착 순서에 따른 시설 확인샷 상태는 사용하지 않습니다.
 
 두 모드는 동시에 실행되지 않습니다. 실제 대회는 event mode를 기준으로 합니다.
+
+event mode는 첫 overview 분석 후, 그리고 후속 overview에서 활주로 폭파구/가용 길이가 바뀌었을 때 Gemini를 호출합니다. 코드가 먼저 보고 시각, 활주로 폭파구 개수, 가용 길이, 상태/운용 여부를 계산하고 Gemini는 이 값을 바꾸지 않은 50~100자 문장만 생성합니다. API 실패나 규격 위반은 1회 재시도 후 같은 규격의 템플릿으로 대체됩니다.
 
 자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
@@ -430,6 +428,6 @@ runs/<timestamp>/json/
 - batch dry-run에서 입력 이미지가 전혀 없음: 명시적으로 synthetic dummy image를 생성합니다.
 - mission 이미지 파일 손상/디코딩 실패: synthetic으로 대체하지 않고 해당 파일 처리를 실패시킵니다.
 - Homography 실패: cache가 있으면 cache를 쓰고, 없으면 image-size fallback으로 진행합니다.
-- 모델 없음: dummy detector가 샘플 결과를 생성합니다.
+- 모델 없음/로드 실패: 실전 파이프라인은 즉시 오류로 종료합니다. `configs/model_paths.yaml`과 weight 배치를 확인합니다.
 - Gemini 실패: `GEMINI_API_KEY`가 없거나 API 오류가 나면 템플릿 보고서를 생성합니다.
 - 서버 전송 실패: `data/failed/`와 `runs/<timestamp>/logs/pipeline.log`를 확인합니다.

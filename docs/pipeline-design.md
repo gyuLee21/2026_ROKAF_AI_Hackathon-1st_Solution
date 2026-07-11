@@ -254,9 +254,9 @@ FacilityCloseupDetector
 - overlap detection 후처리
 - 모델을 최초 사용 시 한 번만 lazy-load하고 이후 재사용
 - SAHI 실패 시 plain YOLO fallback
-- 모델 파일이 없는 개발 환경의 dummy 처리
+- 전용 dry-run에서만 활성화되는 dummy 처리
 
-task별 모델 경로, class 이름, dummy 결과, 최종 `Detection` 변환은 각 wrapper detector에 남아 있습니다. 따라서 UXO SAHI 설정이나 파손 SAHI 설정을 독립적으로 바꿀 수 있습니다.
+task별 모델 경로, class 이름, 최종 `Detection` 변환은 각 wrapper detector에 남아 있습니다. dummy factory도 테스트용으로 분리되지만 운영 기본값은 `false`이고 모델 누락/로드 실패는 즉시 예외로 올라옵니다. 따라서 UXO SAHI 설정이나 파손 SAHI 설정을 독립적으로 바꿀 수 있습니다.
 
 여기서 batch는 여러 원본 사진을 한 번에 추론한다는 뜻이 아닙니다.
 
@@ -301,6 +301,7 @@ MissionState
   - facilities
   - uxo_clusters
   - runway_available_length
+  - report_text
 ```
 
 UXO 규칙:
@@ -336,7 +337,22 @@ state update
 - 활주로 UXO 개수 변경: `uxo_count.json`
 - 폭파구 변경: `crater_detect.json`, `crater_count.json`, `runway_status.json`
 - 시설 상태 변경: `facility_status.json`
-- 보고서 자동 재전송 여부: config 정책으로 관리
+- 첫 overview 분석 완료 또는 후속 overview의 폭파구/가용 길이 변경: `report.json`
+
+상황보고는 event mode에서도 실제 Gemini API를 호출합니다.
+
+```text
+overview state 확정
+-> 코드가 보고 시각(년/월/일/시/분), 활주로 폭파구 개수, 가용 길이 계산
+-> 길이 기준으로 정상/제한 운용/비상 운용/운용 불가와 운용 여부 확정
+-> 구조화 summary만 Gemini에 전달
+-> 50~100자, 보고 시각 포함, mission_code 일치 검증
+-> 실패 시 1회 재시도
+-> 계속 실패하면 동일한 규격의 규칙 기반 template 사용
+-> report.json schema validation 후 전송
+```
+
+Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활주로 상태를 재계산하지 않습니다. 생성 결과가 코드가 확정한 값을 누락하거나 길이/시각 규격을 위반하면 제출하지 않습니다.
 
 서버 전송 실패 시 HTTP client가 즉시 재시도하고, 계속 실패하면 pending 목록에 남겨 다음 이미지 처리 전과 종료 시 다시 시도합니다. process 재시작 후에도 pending을 복구하는 디스크 영속 queue는 아직 보강 대상입니다.
 
@@ -759,7 +775,7 @@ image
 
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
-**facility_closeup 탐지기**: 건물 종류는 구분하지 않고 "파손 있음/없음"만 판정하는 이진 탐지기(`detectors/facility_closeup_detector.py`)로 만든다. 모델이 아직 없으므로 다른 detector와 동일하게 모델 없을 때 dummy prediction으로 폴백한다. 파손 있음 + zone 판정됨 -> 해당 FA-xx zone status를 "destroy"로 갱신(기존 status_priority: fire > destroy > normal 규칙 재사용, 이미 fire면 유지).
+**facility_closeup 탐지기**: 건물 종류는 구분하지 않고 "파손 있음/없음"만 판정하는 이진 탐지기(`detectors/facility_closeup_detector.py`)로 만든다. 실전에서 weight가 없거나 로드에 실패하면 가짜 파손 결과를 만들지 않고 즉시 실패한다. 파손 있음 + zone 판정됨 -> 해당 FA-xx zone status를 "destroy"로 갱신(기존 status_priority: fire > destroy > normal 규칙 재사용, 이미 fire면 유지).
 
 이로써 이전 논의의 "gimbal pitch 메타데이터"와 "건물 외형 식별" 두 갈래 모두 대체됐다. 단, DJI Neo2 실기체 샘플로 gimbal pitch 메타데이터가 실제 기록되는지는 여전히 확인 전이며, 확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환할 수 있는 여지는 남겨둔다.
 
@@ -781,7 +797,7 @@ image
 - 서로 다른 zone 경계 부근에서 동일 UXO가 양쪽으로 흔들리는 사례 검증
 - SAHI tile size, overlap, confidence GPU 속도 기준 튜닝
 - DJI Neo2 실제 촬영 파일 메타데이터(exiftool)로 gimbal pitch 필드 존재 여부 확인 (확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환 검토)
-- facility_closeup 모델 weight 확보 및 학습 (현재 dummy fallback)
+- facility_closeup 모델 weight 확보 및 학습 (실전 weight 필수)
 - 시설 위치 확인샷과 다음 close-up 사이 촬영 순서가 어긋나는 사례 검증
 
 ## 2026-07-11 시나리오 업데이트: 중앙 라우터 기반 운영 흐름
@@ -983,7 +999,7 @@ classes:
   - 전체 BEV 정합 결과의 중심 좌표로 FA 위치 확인
   - 정합 성공한 이미지 중심이 FA이면 FacilityCloseupTarget 저장
   - 다음 비-overview 이미지 한 장을 facility_closeup flow로 라우팅
-  - 근접샷 파손/정상 SAHI detector와 dummy fallback
+  - 근접샷 파손/정상 SAHI detector와 실전 fail-fast
   - target의 확정 FA zone을 detector 결과에 적용
   - fire > destroy > normal 우선순위로 시설 상태 병합
   - facility_status.json 변경 전송

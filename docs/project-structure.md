@@ -132,7 +132,7 @@ UXO와 시설 파손 detector가 공유하는 SAHI 실행 계층입니다.
 - 한 원본 이미지를 overlap tile로 분할
 - 지원되는 SAHI 버전에서는 tile batch 추론
 - 모델을 최초 사용 시 lazy-load하고 이후 이미지에서 재사용
-- task별 class mapping과 dummy fallback은 wrapper detector에서 주입
+- task별 class mapping은 wrapper detector에서 주입; dummy factory는 전용 dry-run에서만 활성화
 
 ## 설정 경로
 
