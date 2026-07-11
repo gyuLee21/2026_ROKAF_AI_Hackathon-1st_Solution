@@ -1,0 +1,338 @@
+# Project Structure
+
+이 문서는 코드, 설정, 데이터, 학습, 카메라 캘리브레이션 경로의 역할을 정리합니다. 원칙은 `main mission flow`, `사전 준비`, `학습 데이터 준비`, `실행 산출물`을 섞지 않는 것입니다.
+
+## 전체 구조
+
+```text
+teamaf/
+├─ bda_pipeline/
+│  ├─ app/
+│  ├─ pipeline/
+│  ├─ core/
+│  ├─ io/
+│  ├─ vision/
+│  ├─ detectors/
+│  ├─ analysis/
+│  ├─ reporting/
+│  ├─ training/
+│  └─ calibration/
+│
+├─ configs/
+│  ├─ mission.yaml
+│  ├─ field_map.yaml
+│  ├─ class_map.yaml
+│  ├─ model_paths.yaml
+│  ├─ training.yaml
+│  ├─ schemas/
+│  └─ camera/
+│
+├─ data/
+│  ├─ calibration/
+│  ├─ raw/
+│  ├─ processed/
+│  ├─ labeling/
+│  ├─ datasets/
+│  ├─ local_inbox/
+│  ├─ ai_outbox/
+│  ├─ sent/
+│  ├─ failed/
+│  └─ archive/
+│
+├─ models/
+├─ docs/
+├─ runs/
+├─ scripts/
+└─ tests/
+```
+
+## 코드 경로
+
+### `bda_pipeline/app/`
+
+CLI 진입점입니다. 사용자가 직접 실행하는 명령은 이 경로에 둡니다.
+
+현재:
+
+```text
+run_mission.py
+dry_run.py
+train_models.py
+calibrate_homography.py
+```
+
+추후 추가 예정:
+
+```text
+prepare.py
+undistort_images.py
+```
+
+역할:
+
+- `run_mission.py`: 실제 대회 mission pipeline 실행
+- `prepare.py`: 대회 전 사전 준비 통합 진입점
+- `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
+
+주의:
+
+```text
+run_mission.py는 camera calibration 자체를 계산하지 않는다.
+run_mission.py는 저장된 camera profile을 읽어서 이미지 수신 직후 undistort 전처리만 수행한다.
+```
+
+### `bda_pipeline/calibration/`
+
+드론 카메라 렌즈 왜곡 보정값을 구하고 적용하는 사전 준비 로직을 둘 경로입니다.
+
+추후 구현 예정:
+
+```text
+camera_calibrator.py
+camera_profile.py
+undistort.py
+```
+
+역할:
+
+- 체커보드 또는 ChArUco 이미지에서 camera matrix `K` 계산
+- distortion coefficients `D` 계산
+- `configs/camera/dji_neo2.yaml` 저장/로드
+- 저장된 profile로 이미지 undistort
+
+이 경로는 mission 판단 로직, YOLO detector, JSON 생성 로직과 분리합니다.
+
+### `bda_pipeline/training/`
+
+YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 않는 독립 사전 준비 도구입니다.
+
+역할:
+
+- `data/datasets/*/data.yaml`을 읽어 모델 학습
+- 학습 완료 `best.pt`를 `models/*/best.pt`로 복사
+
+### `bda_pipeline/pipeline/`
+
+실제 mission orchestration입니다.
+
+역할:
+
+- 이미지 단위 event pipeline
+- overview / low-alt / 추후 building exterior routing
+- state 변경 시 JSON 전송
+
+## 설정 경로
+
+### `configs/camera/`
+
+카메라 캘리브레이션 결과 profile을 저장합니다.
+
+예정 파일:
+
+```text
+configs/camera/dji_neo2.yaml
+```
+
+예상 내용:
+
+```yaml
+camera:
+  name: "dji_neo2"
+  image_width: 3840
+  image_height: 2160
+  camera_matrix:
+    - [fx, 0, cx]
+    - [0, fy, cy]
+    - [0, 0, 1]
+  distortion_coeffs: [k1, k2, p1, p2, k3]
+  reprojection_error: 0.0
+  calibrated_at: "YYYY-MM-DD"
+```
+
+이 파일은 `prepare` 단계에서 생성하고, `run_mission`과 학습 데이터 전처리에서 읽습니다.
+
+### `configs/mission.yaml`
+
+실제 mission 실행 설정입니다.
+
+역할:
+
+- mission code
+- 서버 endpoint
+- ADB/local source
+- event pipeline routing 설정
+- undistort 사용 여부
+- SIFT/MAGSAC threshold
+- SAHI tile 설정
+
+### `configs/training.yaml`
+
+학습 전용 설정입니다. mission runtime과 분리합니다.
+
+## 데이터 경로
+
+### `data/calibration/dji_neo2/`
+
+DJI Neo2 카메라 캘리브레이션 전용 데이터입니다.
+
+```text
+data/calibration/dji_neo2/
+├─ raw/
+├─ debug/
+├─ undistorted/
+└─ reports/
+```
+
+역할:
+
+- `raw/`: 체커보드 또는 ChArUco 원본 이미지
+- `debug/`: corner 검출 결과 시각화
+- `undistorted/`: 보정 결과 확인 이미지
+- `reports/`: calibration 결과 백업 JSON/YAML
+
+이 데이터는 mission 실행 입력 이미지와 섞지 않습니다.
+
+### `data/raw/drone_images/`
+
+드론으로 수집한 원본 이미지 보관 위치입니다.
+
+```text
+data/raw/drone_images/
+├─ overview/
+├─ low_alt_uxo/
+└─ building_exterior/
+```
+
+역할:
+
+- `overview/`: 고고도 top-view 이미지
+- `low_alt_uxo/`: 저고도 불발탄 탐지 이미지
+- `building_exterior/`: 기울어진 짐벌로 촬영한 건물 외벽 파손 이미지
+
+원본은 항상 보존합니다. undistort 결과나 학습 데이터셋과 섞지 않습니다.
+
+### `data/processed/undistorted/dji_neo2/`
+
+저장된 `configs/camera/dji_neo2.yaml` profile로 undistort한 이미지 산출물입니다.
+
+역할:
+
+- 학습 데이터 생성 전 중간 산출물
+- raw vs undistort 비교 실험
+- 라벨링 전처리 결과 보관
+
+주의:
+
+```text
+추론에서 undistort를 사용할 계획이면,
+학습 데이터도 같은 camera profile로 undistort한 이미지를 기준으로 만드는 것이 안전하다.
+```
+
+### `data/labeling/`
+
+라벨링 작업 공간입니다.
+
+```text
+data/labeling/
+├─ crater/
+├─ facility/
+├─ uxo/
+└─ building_exterior/
+```
+
+역할:
+
+- 라벨링 툴 export 전후 작업물
+- 사람이 검수 중인 중간 데이터
+- 최종 YOLO dataset으로 확정되기 전 단계
+
+### `data/datasets/`
+
+YOLO 학습에 바로 넣는 최종 데이터셋입니다.
+
+```text
+data/datasets/
+├─ crater/
+├─ facility/
+├─ uxo/
+└─ building_exterior/
+```
+
+각 task는 일반적인 Ultralytics 구조를 따릅니다.
+
+```text
+task_dataset/
+├─ data.yaml
+├─ images/
+│  ├─ train/
+│  └─ val/
+└─ labels/
+   ├─ train/
+   └─ val/
+```
+
+## 모델 경로
+
+```text
+models/
+├─ crater/
+├─ facility/
+├─ uxo/
+└─ building_exterior/
+```
+
+역할:
+
+- `models/crater/best.pt`: 폭파구 탐지 모델
+- `models/facility/best.pt`: 시설/화재 상태 모델
+- `models/uxo/best.pt`: 불발탄 탐지 모델
+- `models/building_exterior/best.pt`: 건물 외벽 파손 모델
+
+## 권장 작업 흐름
+
+### 1. 드론 수령 후 카메라 준비
+
+```text
+data/calibration/dji_neo2/raw/
+-> camera calibration
+-> configs/camera/dji_neo2.yaml 생성
+```
+
+### 2. 학습 데이터 준비
+
+```text
+data/raw/drone_images/*
+-> configs/camera/dji_neo2.yaml로 undistort
+-> data/processed/undistorted/dji_neo2/
+-> data/labeling/*
+-> data/datasets/*
+```
+
+### 3. 모델 학습
+
+```text
+data/datasets/*
+-> bda_pipeline.app.train_models
+-> models/*/best.pt
+```
+
+### 4. 실전 실행
+
+```text
+image source
+-> raw archive
+-> configs/camera/dji_neo2.yaml로 undistort 전처리
+-> run_mission event pipeline
+-> JSON 생성/전송
+```
+
+## 경계 규칙
+
+- `run_mission`은 camera calibration을 계산하지 않는다.
+- `run_mission`은 저장된 camera profile로 undistort 전처리만 한다.
+- calibration 이미지는 `data/calibration/`에만 둔다.
+- 원본 드론 이미지는 `data/raw/drone_images/`에 보관한다.
+- undistort 중간 산출물은 `data/processed/`에 둔다.
+- 라벨링 중간 작업물은 `data/labeling/`에 둔다.
+- 학습 가능한 최종 데이터셋만 `data/datasets/`에 둔다.
+- 학습 완료 모델만 `models/`에 둔다.

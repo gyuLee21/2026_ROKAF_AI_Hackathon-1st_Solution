@@ -16,15 +16,21 @@ teamaf/
 │  ├─ detectors/          # crater/facility/uxo detector
 │  ├─ analysis/           # 탐지 결과를 대회 JSON 값으로 분석
 │  ├─ reporting/          # JSON 생성, schema validation, Gemini 보고서
-│  └─ training/           # YOLO 모델 학습 파이프라인
+│  ├─ training/           # YOLO 모델 학습 파이프라인
+│  └─ calibration/        # 카메라 calibration/undistort 사전 준비 로직
 ├─ configs/               # 현장 수정 중심 설정 파일
 │  ├─ mission.yaml
 │  ├─ field_map.yaml
 │  ├─ class_map.yaml
 │  ├─ model_paths.yaml
 │  ├─ training.yaml
-│  └─ schemas/
+│  ├─ schemas/
+│  └─ camera/             # DJI Neo2 camera profile 저장 위치
 ├─ data/
+│  ├─ calibration/        # 카메라 calibration용 이미지/리포트
+│  ├─ raw/                # 원본 드론 이미지
+│  ├─ processed/          # undistort 등 중간 산출물
+│  ├─ labeling/           # 라벨링 작업 공간
 │  ├─ datasets/           # 학습 데이터셋 위치
 │  ├─ local_inbox/        # local 이미지 입력
 │  ├─ ai_outbox/          # 생성 JSON
@@ -34,7 +40,8 @@ teamaf/
 ├─ models/                # 학습 완료 모델 best.pt
 │  ├─ crater/
 │  ├─ facility/
-│  └─ uxo/
+│  ├─ uxo/
+│  └─ building_exterior/
 ├─ docs/
 │  └─ materials/          # 대회 참고 자료
 ├─ runs/                  # 실행별 로그/백업
@@ -46,6 +53,8 @@ teamaf/
 ```
 
 초기 placeholder였던 `src/`와 중복 출력 폴더였던 `outputs/`는 제거했습니다. 이제 실제 개발과 실행의 중심은 `bda_pipeline/`입니다.
+
+폴더별 상세 역할과 사전 준비 데이터 흐름은 `docs/project-structure.md`에 정리합니다.
 
 ## 설치 방식
 
