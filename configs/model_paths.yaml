@@ -4,11 +4,16 @@ models:
     imgsz: 1280
     conf: 0.25
     device: "cuda"
+    precision: "fp16"
   facility_closeup:
     path: "models/building_exterior/best.pt"
     imgsz: 1024
     conf: 0.25
+    device: "cuda"
+    precision: "fp16"
   uxo:
     path: "models/uxo/best.pt"
     imgsz: 1024
     conf: 0.20
+    device: "cuda"
+    precision: "fp16"

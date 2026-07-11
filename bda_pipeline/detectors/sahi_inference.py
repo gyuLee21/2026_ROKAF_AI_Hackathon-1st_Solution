@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from bda_pipeline.core.event_models import RawDetection
-from bda_pipeline.detectors.base_detector import validate_model_class_names
+from bda_pipeline.detectors.base_detector import precision_predict_kwargs, validate_model_class_names
 
 
 class SahiInferenceEngine:
@@ -112,6 +112,12 @@ class SahiInferenceEngine:
                 image_size=int(self.config.get("imgsz", self.config.get("slice_width", 640))),
             )
             validate_model_class_names(self._model, self.class_names, self.task_name)
+            self._plain_model = getattr(self._model, "model", None)
+            precision_kwargs = precision_predict_kwargs(self.config.get("precision", "fp32"))
+            if self._plain_model is not None and precision_kwargs:
+                overrides = getattr(self._plain_model, "overrides", None)
+                if isinstance(overrides, dict):
+                    overrides.update(precision_kwargs)
             return self._model
         except Exception as exc:
             if self.dummy_if_missing:
@@ -135,20 +141,21 @@ class SahiInferenceEngine:
         )
 
     def _predict_plain_yolo(self, image: np.ndarray) -> list[RawDetection]:
-        if not self.model_path.exists():
-            if self.dummy_if_missing:
-                return self._dummy(image, "plain_yolo_missing")
-            raise FileNotFoundError(f"{self.task_name} model not found: {self.model_path}")
         try:
             if self._plain_model is None:
-                from ultralytics import YOLO
-
-                self._plain_model = YOLO(str(self.model_path))
+                self._load_model()
+            if self._plain_model is None:
+                raise RuntimeError("loaded SAHI wrapper does not expose its Ultralytics model")
+            predict_kwargs = {
+                "imgsz": int(self.config.get("imgsz", self.config.get("slice_width", 1024))),
+                "conf": float(self.config.get("conf", 0.20)),
+                "verbose": False,
+                "device": str(self.config.get("device", "cuda")),
+            }
+            predict_kwargs.update(precision_predict_kwargs(self.config.get("precision", "fp32")))
             results = self._plain_model.predict(
                 image,
-                imgsz=int(self.config.get("imgsz", self.config.get("slice_width", 1024))),
-                conf=float(self.config.get("conf", 0.20)),
-                verbose=False,
+                **predict_kwargs,
             )
             detections: list[RawDetection] = []
             for result in results:

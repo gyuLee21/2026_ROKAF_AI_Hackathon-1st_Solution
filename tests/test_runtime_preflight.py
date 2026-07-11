@@ -52,3 +52,13 @@ def test_preflight_rejects_placeholder_code_and_noncanonical_wire_value(tmp_path
     assert not report.ok
     assert any("TEST1234" in error for error in report.errors)
     assert any("must be exactly 'missile'" in error for error in report.errors)
+
+
+def test_preflight_rejects_invalid_model_precision(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["model_paths"]["models"]["uxo"]["precision"] = "int4"
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("invalid inference precision for uxo" in error for error in report.errors)

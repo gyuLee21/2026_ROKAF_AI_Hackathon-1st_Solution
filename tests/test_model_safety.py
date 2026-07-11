@@ -6,7 +6,11 @@ import numpy as np
 import pytest
 
 from bda_pipeline.app.run_mission import main
-from bda_pipeline.detectors.base_detector import BaseDetector, validate_model_class_names
+from bda_pipeline.detectors.base_detector import (
+    BaseDetector,
+    precision_predict_kwargs,
+    validate_model_class_names,
+)
 from bda_pipeline.detectors.sahi_inference import SahiInferenceEngine
 
 
@@ -33,6 +37,7 @@ def test_model_warmup_uses_explicit_cuda_device(monkeypatch, tmp_path: Path):
         imgsz=1280,
         conf=0.25,
         device="cuda",
+        precision="fp16",
     )
     model = Mock()
     monkeypatch.setattr(detector, "_load_model", lambda: model)
@@ -41,6 +46,12 @@ def test_model_warmup_uses_explicit_cuda_device(monkeypatch, tmp_path: Path):
 
     assert model.predict.call_args.kwargs["device"] == "cuda"
     assert model.predict.call_args.kwargs["imgsz"] == 1280
+    assert model.predict.call_args.kwargs["quantize"] == 16
+
+
+def test_invalid_inference_precision_is_rejected():
+    with pytest.raises(ValueError, match="unsupported inference precision"):
+        precision_predict_kwargs("int4")
 
 
 def test_model_class_metadata_mismatch_fails_fast():

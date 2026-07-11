@@ -140,7 +140,7 @@ class EventMissionPipeline:
         self.overview_damage_detector = self._make_overview_damage_detector()
         self.uxo_detector = self._make_sahi_uxo_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
-        self.timings: dict[str, float] = {}
+        self.timings: dict[str, Any] = {}
         self.processed_count = 0
         self._last_report_facts: dict[str, int | str] | None = None
 
@@ -151,8 +151,11 @@ class EventMissionPipeline:
         prepared_source = None
         uploads_flushed = True
         try:
-            if not self.dry_run:
+            dummy_mode = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
+            if not dummy_mode:
                 self._preload_models()
+            else:
+                self.logger.info("explicit dummy mode: operational model warmup skipped")
             if watch:
                 # Snapshot pre-existing files before start.json so photos created
                 # after mission start are never mistaken for prior-round files.
@@ -221,11 +224,36 @@ class EventMissionPipeline:
 
     def _preload_models(self) -> None:
         started = time.perf_counter()
-        self.overview_damage_detector.warmup()
-        self.uxo_detector.warmup()
-        self.facility_closeup_detector.warmup()
+        detectors = (
+            ("overview_damage", self.overview_damage_detector),
+            ("uxo", self.uxo_detector),
+            ("facility_closeup", self.facility_closeup_detector),
+        )
+        for name, detector in detectors:
+            model_started = time.perf_counter()
+            detector.warmup()
+            self.timings[f"model_preload_{name}_time"] = time.perf_counter() - model_started
+            snapshot = self._gpu_memory_snapshot()
+            for metric, value in snapshot.items():
+                self.timings[f"model_preload_{name}_{metric}"] = value
         self.timings["model_preload_time"] = time.perf_counter() - started
         self.logger.info("all three models preloaded in %.3fs", self.timings["model_preload_time"])
+
+    @staticmethod
+    def _gpu_memory_snapshot() -> dict[str, float]:
+        try:
+            import torch
+
+            if not torch.cuda.is_available():
+                return {}
+            return {
+                "allocated_mb": round(torch.cuda.memory_allocated() / 1024**2, 2),
+                "reserved_mb": round(torch.cuda.memory_reserved() / 1024**2, 2),
+                "peak_allocated_mb": round(torch.cuda.max_memory_allocated() / 1024**2, 2),
+                "peak_reserved_mb": round(torch.cuda.max_memory_reserved() / 1024**2, 2),
+            }
+        except Exception:
+            return {}
 
     def _prepare_watch_source(self, source: str):
         if source == "local":

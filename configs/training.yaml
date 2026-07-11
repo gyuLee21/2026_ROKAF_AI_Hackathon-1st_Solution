@@ -21,7 +21,7 @@ tasks:
   uxo:
     data: "data/datasets/uxo/data.yaml"
     output_model: "models/uxo/best.pt"
-    pretrained: "yolo26s.pt"
+    pretrained: "yolo26m.pt"
     epochs: 80
     imgsz: 1024
     batch: 4
@@ -30,7 +30,7 @@ tasks:
   facility_closeup:
     data: "data/datasets/building_exterior/data.yaml"
     output_model: "models/building_exterior/best.pt"
-    pretrained: "yolo26s.pt"
+    pretrained: "yolo26n.pt"
     epochs: 50
     imgsz: 1024
     batch: 4

@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from bda_pipeline.calibration.camera_profile import load_camera_profile
 from bda_pipeline.core.models import MissionResult
+from bda_pipeline.detectors.base_detector import precision_predict_kwargs
 from bda_pipeline.reporting.json_builder import (
     CANONICAL_WIRE_VALUES,
     JSON_FILENAMES,
@@ -146,15 +147,33 @@ def _check_configuration(
     if check_models:
         models = config.get("model_paths", {}).get("models", {})
         for name in MODEL_NAMES:
-            raw_path = models.get(name, {}).get("path")
+            model_cfg = models.get(name, {})
+            raw_path = model_cfg.get("path")
             if not raw_path:
                 report.errors.append(f"model path is missing for {name}")
                 continue
             path = _resolve(root, raw_path)
             if not path.is_file() or path.stat().st_size <= 0:
                 report.errors.append(f"model file is missing or empty for {name}: {path}")
+            try:
+                precision_predict_kwargs(model_cfg.get("precision", "fp32"))
+            except ValueError as exc:
+                report.errors.append(f"invalid inference precision for {name}: {exc}")
         if not any(error.startswith("model ") for error in report.errors):
             report.checks.append("model_files")
+
+        event_cfg = config.get("event_pipeline", {})
+        legacy_configs = {
+            "uxo": event_cfg.get("sahi_uxo", {}),
+            "facility_closeup": event_cfg.get("facility_closeup", {}).get("sahi", {}),
+        }
+        for name, legacy in legacy_configs.items():
+            for key in ("imgsz", "conf", "device", "precision"):
+                if key in legacy and key in models.get(name, {}) and legacy[key] != models[name][key]:
+                    report.warnings.append(
+                        f"legacy event_pipeline {name}.{key}={legacy[key]!r} is ignored; "
+                        f"model_paths value {models[name][key]!r} is authoritative"
+                    )
 
     preprocessing = config.get("event_pipeline", {}).get("preprocessing", {})
     if preprocessing.get("undistort_enabled", False):
@@ -283,17 +302,8 @@ def run_environment_smoke(
 
 
 def _cuda_required(config: dict[str, Any]) -> bool:
-    event_cfg = config.get("event_pipeline", {})
-    devices = [
-        str(
-            config.get("model_paths", {})
-            .get("models", {})
-            .get("overview_damage", {})
-            .get("device", "cpu")
-        ),
-        str(event_cfg.get("sahi_uxo", {}).get("device", "cpu")),
-        str(event_cfg.get("facility_closeup", {}).get("sahi", {}).get("device", "cpu")),
-    ]
+    models = config.get("model_paths", {}).get("models", {})
+    devices = [str(models.get(name, {}).get("device", "cpu")) for name in MODEL_NAMES]
     return any(device.lower().startswith("cuda") for device in devices)
 
 

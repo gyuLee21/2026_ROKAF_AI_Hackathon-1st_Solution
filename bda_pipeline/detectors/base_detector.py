@@ -15,6 +15,16 @@ from bda_pipeline.core.models import Detection, HomographyResult
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
+def precision_predict_kwargs(precision: str | None) -> dict[str, Any]:
+    """Translate the configured precision into current Ultralytics arguments."""
+    normalized = str(precision or "fp32").strip().lower()
+    if normalized in {"fp32", "32", "float32"}:
+        return {}
+    if normalized in {"fp16", "16", "float16", "half"}:
+        return {"quantize": 16}
+    raise ValueError(f"unsupported inference precision: {precision!r}; expected fp16 or fp32")
+
+
 def extract_model_class_names(model: Any) -> list[str] | None:
     """Read ordered class metadata from YOLO or a SAHI YOLO wrapper."""
     candidates = [model]
@@ -63,6 +73,7 @@ class BaseDetector:
         conf: float,
         class_names: dict[int, str] | None = None,
         device: str | None = None,
+        precision: str = "fp32",
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
@@ -71,6 +82,8 @@ class BaseDetector:
         self.conf = conf
         self.class_names = class_names or {}
         self.device = device
+        self.precision = precision
+        precision_predict_kwargs(precision)
         self.dummy_if_missing = dummy_if_missing
         self.logger = logger or logging.getLogger("bda_pipeline")
         self._model = None
@@ -113,6 +126,7 @@ class BaseDetector:
         }
         if self.device:
             kwargs["device"] = self.device
+        kwargs.update(precision_predict_kwargs(self.precision))
         model.predict(np.zeros((64, 64, 3), dtype=np.uint8), **kwargs)
 
     def _world_to_detection(
@@ -210,6 +224,7 @@ class BaseDetector:
             }
             if self.device:
                 predict_kwargs["device"] = self.device
+            predict_kwargs.update(precision_predict_kwargs(self.precision))
             raw = model.predict(image, **predict_kwargs)
             detections: list[Detection] = []
             for result in raw:

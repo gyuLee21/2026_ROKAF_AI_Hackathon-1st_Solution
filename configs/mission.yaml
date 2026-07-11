@@ -90,26 +90,20 @@ event_pipeline:
   facility_closeup:
     # An FA-position confirmation shot arms the next non-overview image.
     sahi:
-      imgsz: 1024
       slice_height: 1024
       slice_width: 1024
       overlap_height_ratio: 0.20
       overlap_width_ratio: 0.20
       postprocess_match_threshold: 0.45
-      conf: 0.25
-      device: "cuda"
       batch_size: 4
   sahi_uxo:
-    imgsz: 1024
     slice_height: 1024
     slice_width: 1024
     overlap_height_ratio: 0.20
     overlap_width_ratio: 0.20
     postprocess_match_threshold: 0.45
-    conf: 0.20
-    device: "cuda"
     batch_size: 4
-    fallback_to_base_detector: true
+    fallback_to_full_frame: true
   state:
     # Competition rule: at most one UXO may be reported in each RW/TW zone.
     uxo_one_per_zone: true
