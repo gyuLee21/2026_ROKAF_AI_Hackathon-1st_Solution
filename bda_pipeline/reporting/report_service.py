@@ -12,7 +12,7 @@ from bda_pipeline.reporting.report_builder import (
     REPORT_MAX_LENGTH,
     REPORT_MIN_LENGTH,
     ReportBuilder,
-    validate_report_text,
+    validate_report_against_summary,
 )
 
 
@@ -69,7 +69,7 @@ class MissionReportGenerator:
                 report = payload.get("report")
                 if not isinstance(report, str):
                     raise ValueError("Gemini response does not contain report string")
-                validate_report_text(report)
+                validate_report_against_summary(report, summary)
                 self.logger.info("Gemini report generated attempt=%s chars=%s", attempt, len(report))
                 return report
             except Exception as exc:

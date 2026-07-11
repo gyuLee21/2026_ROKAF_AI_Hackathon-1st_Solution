@@ -35,6 +35,26 @@ def validate_report_text(report: str) -> None:
         raise ValueError("report must include year/month/day/hour/minute")
 
 
+def validate_report_against_summary(report: str, summary: dict) -> None:
+    """Ensure Gemini preserved every deterministic competition report value."""
+    validate_report_text(report)
+    data = summary.get("summary", {})
+    required_fragments = [
+        str(data.get("report_time", "")),
+        "폭파구",
+        f"{int(data.get('runway_crater_count', 0))}개",
+        str(data.get("runway_condition", "")),
+        str(data.get("runway_operation", "")),
+    ]
+    missing = [fragment for fragment in required_fragments if fragment and fragment not in report]
+    available_length = int(data.get("runway_available_length_m", 0))
+    length_fragments = {str(available_length), f"{available_length:,}"}
+    if not any(fragment in report for fragment in length_fragments):
+        missing.append(f"runway_available_length_m={available_length}")
+    if missing:
+        raise ValueError(f"report changed or omitted required summary values: {', '.join(missing)}")
+
+
 def summarize_for_report(
     result: MissionResult,
     facility_status: list[dict] | None = None,

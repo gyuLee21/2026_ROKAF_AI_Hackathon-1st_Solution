@@ -16,7 +16,9 @@ DEFAULT_SYSTEM_PROMPT = (
     "mission summary provided by the pipeline. Preserve its report time, crater "
     "count, runway length, condition, and operation decision exactly. Write one "
     "Korean sentence of 50 to 100 characters including spaces. Do not infer or "
-    "recalculate facts. Return JSON only and match the provided schema."
+    "recalculate facts. Always use the exact Korean term '폭파구'; never replace "
+    "it with '분화구', '탄흔', or another synonym. Return JSON only and "
+    "match the provided schema."
 )
 
 
@@ -65,7 +67,8 @@ class GeminiReportClient:
             "Write one Korean BDA situation report of 50 to 100 characters including "
             "spaces. Include the supplied report_time, runway_crater_count, "
             "runway_available_length_m, runway_condition, and runway_operation exactly. "
-            "Do not add, infer, or recalculate facts. Return only one JSON object "
+            "Use the exact term '폭파구' and do not use a synonym. Do not add, "
+            "infer, or recalculate facts. Return only one JSON object "
             "that matches this schema: "
             f"{json.dumps(schema, ensure_ascii=False)} "
             "Mission summary: "

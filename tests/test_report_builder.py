@@ -6,7 +6,11 @@ import pytest
 from bda_pipeline.core.config_loader import load_yaml
 from bda_pipeline.core.models import Detection, MissionResult
 from bda_pipeline.reporting.json_builder import MissionJsonBuilder
-from bda_pipeline.reporting.report_builder import ReportBuilder, validate_report_text
+from bda_pipeline.reporting.report_builder import (
+    ReportBuilder,
+    validate_report_against_summary,
+    validate_report_text,
+)
 from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
@@ -91,6 +95,15 @@ def test_gemini_report_is_retried_and_validated():
 
     assert client.calls == 2
     validate_report_text(report)
+
+
+def test_report_rejects_crater_synonym():
+    builder = _fixed_builder()
+    summary = builder.summarize(_result())
+    report = builder.build_template(summary).replace("폭파구", "분화구")
+
+    with pytest.raises(ValueError, match="required summary values"):
+        validate_report_against_summary(report, summary)
 
 
 def test_report_schema_rejects_out_of_range_text():

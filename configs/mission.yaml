@@ -109,4 +109,5 @@ gemini:
     mission summary provided by the pipeline. Preserve the supplied report time,
     runway crater count, available length, condition, and operation decision
     exactly. Write one Korean sentence of 50 to 100 characters including spaces.
+    Always use the exact Korean term '폭파구' and never replace it with a synonym.
     Do not infer or recalculate facts. Return JSON only and match the schema.
