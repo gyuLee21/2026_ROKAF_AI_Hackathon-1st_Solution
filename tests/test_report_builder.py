@@ -8,6 +8,7 @@ from bda_pipeline.core.models import Detection, MissionResult
 from bda_pipeline.reporting.json_builder import MissionJsonBuilder
 from bda_pipeline.reporting.report_builder import (
     ReportBuilder,
+    report_facts_for_result,
     validate_report_against_summary,
     validate_report_text,
 )
@@ -112,3 +113,15 @@ def test_report_schema_rejects_out_of_range_text():
     validator = SchemaValidator(Path("configs/schemas"))
     with pytest.raises(ValueError, match="too short"):
         validator.validate_payload("report.json", {"mission_code": "TEST1234", "report": "짧음"})
+
+
+def test_report_facts_exclude_time_and_non_report_state():
+    result = _result(1500)
+    facts = report_facts_for_result(result)
+
+    assert facts == {
+        "runway_crater_count": 1,
+        "runway_available_length_m": 1500,
+        "runway_condition": "제한 운용",
+        "runway_operation": "제한적 사용 가능",
+    }

@@ -9,7 +9,7 @@ from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
-from bda_pipeline.core.mission_state import CRATER_CHANGED_JSONS, FACILITY_CHANGED_JSONS, MissionState
+from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
 from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
@@ -24,6 +24,7 @@ from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
 from bda_pipeline.pipeline.image_router import ImageRoute, ImageRouter
 from bda_pipeline.reporting.json_builder import MissionJsonBuilder
 from bda_pipeline.reporting.report_service import MissionReportGenerator
+from bda_pipeline.reporting.report_builder import report_facts_for_result
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
 from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
@@ -124,6 +125,7 @@ class EventMissionPipeline:
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.timings: dict[str, float] = {}
         self.processed_count = 0
+        self._last_report_facts: dict[str, int | str] | None = None
 
     def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
         started = time.perf_counter()
@@ -236,8 +238,7 @@ class EventMissionPipeline:
         changed = self.state.update_overview_detections(crater_results, facility_results)
         if not facility_results:
             changed |= FACILITY_CHANGED_JSONS
-        if reference_created or changed.intersection(CRATER_CHANGED_JSONS):
-            self._refresh_report()
+        if self._refresh_report_if_changed(force=reference_created):
             changed.add("report.json")
         self.changed_sender.send_changed(changed)
         self.timings["last_overview_time"] = time.perf_counter() - started
@@ -257,6 +258,16 @@ class EventMissionPipeline:
     def _refresh_report(self) -> None:
         result = self.state.to_mission_result()
         self.state.report_text = self.report_generator.generate(result, self.json_builder)
+
+    def _refresh_report_if_changed(self, *, force: bool = False) -> bool:
+        result = self.state.to_mission_result()
+        facts = report_facts_for_result(result)
+        previous = getattr(self, "_last_report_facts", None)
+        if not force and facts == previous:
+            return False
+        self.state.report_text = self.report_generator.generate(result, self.json_builder)
+        self._last_report_facts = facts
+        return True
 
     def _process_low_alt(self, image_id: str, image_path: Path, image) -> None:
         started = time.perf_counter()

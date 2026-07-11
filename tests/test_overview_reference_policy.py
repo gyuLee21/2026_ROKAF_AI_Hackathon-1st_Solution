@@ -95,3 +95,23 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"
     assert "report.json" in sent[0]
+    assert "report.json" not in sent[1]
+
+
+def test_report_refreshes_only_when_report_facts_change():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    calls: list[int] = []
+    pipeline.json_builder = SimpleNamespace()
+    pipeline.report_generator = SimpleNamespace(
+        generate=lambda result, json_builder: calls.append(int(result.runway_available_length_m or 0)) or "report"
+    )
+    pipeline._last_report_facts = None
+
+    assert pipeline._refresh_report_if_changed() is True
+    assert pipeline._refresh_report_if_changed() is False
+
+    pipeline.state.runway_available_length_m = 1500
+    assert pipeline._refresh_report_if_changed() is True
+    assert calls == [0, 1500]

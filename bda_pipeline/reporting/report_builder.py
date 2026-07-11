@@ -55,6 +55,19 @@ def validate_report_against_summary(report: str, summary: dict) -> None:
         raise ValueError(f"report changed or omitted required summary values: {', '.join(missing)}")
 
 
+def report_facts_for_result(result: MissionResult) -> dict[str, int | str]:
+    """Return only deterministic values that affect the competition report."""
+    available_length = int(result.runway_available_length_m or 0)
+    condition, operation = runway_status_for_length(available_length)
+    runway_craters = [det for det in result.craters if (det.zone or "").startswith("RW-")]
+    return {
+        "runway_crater_count": len(runway_craters),
+        "runway_available_length_m": available_length,
+        "runway_condition": condition,
+        "runway_operation": operation,
+    }
+
+
 def summarize_for_report(
     result: MissionResult,
     facility_status: list[dict] | None = None,
@@ -62,17 +75,12 @@ def summarize_for_report(
     *,
     report_time: str | None = None,
 ) -> dict:
-    available_length = int(result.runway_available_length_m or 0)
-    condition, operation = runway_status_for_length(available_length)
-    runway_craters = [det for det in result.craters if (det.zone or "").startswith("RW-")]
+    facts = report_facts_for_result(result)
     return {
         "mission_code": result.mission_code,
         "summary": {
             "report_time": report_time or ReportBuilder.current_report_time(),
-            "runway_crater_count": len(runway_craters),
-            "runway_available_length_m": available_length,
-            "runway_condition": condition,
-            "runway_operation": operation,
+            **facts,
             "facilities": facility_status or [],
             "uxos": uxo_items or [],
         },
