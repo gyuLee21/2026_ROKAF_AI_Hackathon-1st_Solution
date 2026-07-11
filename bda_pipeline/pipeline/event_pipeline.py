@@ -12,6 +12,7 @@ from bda_pipeline.core.event_models import GeoMatchResult, RawDetection, UxoObse
 from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.crater_detector import CraterDetector
+from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
 from bda_pipeline.detectors.facility_detector import FacilityDetector
 from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
@@ -109,6 +110,7 @@ class EventMissionPipeline:
         self.crop_cache = []
         self.crater_detector, self.facility_detector = self._make_overview_detectors()
         self.uxo_detector = self._make_sahi_uxo_detector()
+        self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.timings: dict[str, float] = {}
         self.processed_count = 0
 
@@ -204,10 +206,17 @@ class EventMissionPipeline:
             geo = self.registrar.estimate(image_id, image, self.crop_cache, self.state.map_state)
             raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
 
+        if not geo.ok:
+            # No ArUco markers and the ground-plane registration failed: treat this as
+            # an oblique facility close-up shot rather than a failed low-alt UXO shot.
+            self._process_facility_closeup(image_id, image_path, image, geo)
+            self.timings["last_low_alt_time"] = time.perf_counter() - started
+            return
+
+        self._update_last_known_position(image_id, image, geo)
         accepted, rejected = self._map_and_filter_uxos(image_id, raw_uxos, geo)
-        if geo.ok:
-            changed = self.state.update_uxos(accepted)
-            self.changed_sender.send_changed(changed)
+        changed = self.state.update_uxos(accepted)
+        self.changed_sender.send_changed(changed)
         self._save_low_alt_debug(image_id, geo, raw_uxos, accepted, rejected)
         self.timings["last_low_alt_time"] = time.perf_counter() - started
         self.logger.info(
@@ -217,6 +226,33 @@ class EventMissionPipeline:
             geo.best_crop_id,
             len(accepted),
             rejected,
+        )
+
+    def _update_last_known_position(self, image_id: str, image, geo: GeoMatchResult) -> None:
+        if geo.h_low_to_world_cm is None:
+            return
+        h, w = image.shape[:2]
+        center_world = transform_point(geo.h_low_to_world_cm, (w / 2.0, h / 2.0))
+        self.state.update_last_known_position(center_world, image_id)
+
+    def _process_facility_closeup(self, image_id: str, image_path: Path, image, geo: GeoMatchResult) -> None:
+        results = self.facility_closeup_detector.predict(image, image_path.name, self.state, self.zone_mapper)
+        draw_detections(image, results, self.archive.debug_dir / f"{image_id}_facility_closeup_detections.jpg")
+        changed: set[str] = set()
+        for det in results:
+            if det.zone is None:
+                self.logger.info("facility_closeup no zone resolved image_id=%s", image_id)
+                continue
+            changed |= self.state.apply_facility_closeup(det.zone, det.status or "normal")
+        if changed:
+            self.changed_sender.send_changed(changed)
+        self._save_facility_closeup_debug(image_id, geo, results)
+        self.logger.info(
+            "facility_closeup processed image_id=%s geo_reason=%s detections=%s changed=%s",
+            image_id,
+            geo.reason,
+            len(results),
+            sorted(changed),
         )
 
     def _map_and_filter_uxos(
@@ -338,6 +374,17 @@ class EventMissionPipeline:
             },
         )
 
+    def _save_facility_closeup_debug(self, image_id: str, geo: GeoMatchResult, results) -> None:
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_facility_closeup.json",
+            {
+                "image_id": image_id,
+                "geo_reason": geo.reason,
+                "last_known_position": self.state.last_known_position,
+                "detections": [det.to_dict() for det in results],
+            },
+        )
+
     def _make_image_id(self, path: Path) -> str:
         safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)
         return f"{timestamp_for_path()}_{self.processed_count + 1:04d}_{safe_stem}"
@@ -365,6 +412,21 @@ class EventMissionPipeline:
                 dummy_if_missing=dummy,
                 logger=self.logger,
             ),
+        )
+
+    def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
+        model_paths = self.config.get("model_paths", {}).get("models", {})
+        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True))
+        closeup_model_cfg = model_paths.get("facility_closeup", {})
+        closeup_cfg = self.event_cfg.get("facility_closeup", {})
+        return FacilityCloseupDetector(
+            Path(closeup_model_cfg.get("path", "models/facility_closeup/best.pt")),
+            int(closeup_model_cfg.get("imgsz", 640)),
+            float(closeup_model_cfg.get("conf", 0.25)),
+            self.config.get("class_map", {}),
+            max_position_age_sec=float(closeup_cfg.get("max_position_age_sec", 5.0)),
+            dummy_if_missing=dummy,
+            logger=self.logger,
         )
 
     def _make_sahi_uxo_detector(self) -> SahiUXODetector:
