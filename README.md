@@ -222,6 +222,35 @@ python -m bda_pipeline.app.calibrate_homography --image data/local_inbox/base.jp
 data/archive/homography_cache.json
 ```
 
+## Camera Calibration / Undistort 준비
+
+DJI Neo2를 받은 뒤 먼저 checkerboard 이미지를 촬영해 카메라 profile을 생성합니다. 이 작업은 대회 전 사전 준비입니다.
+
+```bash
+python -m bda_pipeline.app.calibrate_camera \
+  --images data/calibration/dji_neo2/raw \
+  --out configs/camera/dji_neo2.yaml \
+  --board-width 9 \
+  --board-height 6 \
+  --square-size-mm 25
+```
+
+사전 준비 상태만 확인하려면:
+
+```bash
+python -m bda_pipeline.app.prepare --dry-run
+```
+
+학습 데이터용 이미지 폴더를 undistort하려면:
+
+```bash
+python -m bda_pipeline.app.undistort_images \
+  --input data/raw/drone_images/low_alt_uxo \
+  --output data/processed/undistorted/dji_neo2/low_alt_uxo
+```
+
+실제 mission pipeline은 calibration을 새로 계산하지 않습니다. `configs/mission.yaml`에서 `event_pipeline.preprocessing.undistort_enabled`가 `true`이면 `configs/camera/dji_neo2.yaml`을 읽어 이미지 수신 직후 undistort 전처리만 수행합니다. profile이 없으면 warning을 남기고 raw 이미지로 계속 진행합니다.
+
 ## 모델 학습
 
 모델 학습 파이프라인은 대회 시작 전 데이터 수집/라벨링 이후에만 독립적으로 실행하는 사전 준비 도구입니다. `run_mission` 메인 파이프라인은 학습 코드를 import하거나 호출하지 않습니다. 메인 파이프라인은 오직 `models/*/best.pt`에 이미 저장된 모델 파일을 읽어 추론만 수행합니다.

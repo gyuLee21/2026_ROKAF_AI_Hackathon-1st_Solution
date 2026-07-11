@@ -130,9 +130,27 @@ YOLO 학습 이미지와 추론 이미지의 전처리 방식은 맞춰야 한�
 event_pipeline:
   preprocessing:
     undistort_enabled: false
+    camera_profile: "configs/camera/dji_neo2.yaml"
 ```
 
 즉, 지금은 YOLO에 원본 이미지를 넣습니다. 이 자체는 문제 없습니다. 실제 드론 렌즈 왜곡이 심하지 않거나 학습 데이터가 원본 기반이면 오히려 안정적일 수 있습니다. 다만 SIFT 정합과 zone 변환 정확도는 undistort가 개선할 수 있으므로, calibration 후 현장 전 테스트에서 비교해야 합니다.
+
+구현된 경계:
+
+```text
+대회 전:
+  python -m bda_pipeline.app.calibrate_camera
+  -> configs/camera/dji_neo2.yaml 생성
+
+학습 데이터 준비:
+  python -m bda_pipeline.app.undistort_images
+  -> raw 이미지 폴더를 profile 기반으로 undistort
+
+실전 main pipeline:
+  run_mission은 calibration을 계산하지 않음
+  저장된 camera profile만 읽어 이미지 수신 직후 undistort 전처리
+  profile이 없으면 warning 후 raw 이미지로 계속 진행
+```
 
 ## 현재 코드 구조
 

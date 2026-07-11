@@ -59,19 +59,16 @@ run_mission.py
 dry_run.py
 train_models.py
 calibrate_homography.py
-```
-
-추후 추가 예정:
-
-```text
-prepare.py
+calibrate_camera.py
 undistort_images.py
+prepare.py
 ```
 
 역할:
 
 - `run_mission.py`: 실제 대회 mission pipeline 실행
 - `prepare.py`: 대회 전 사전 준비 통합 진입점
+- `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
 - `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
 
 주의:
@@ -99,6 +96,8 @@ undistort.py
 - distortion coefficients `D` 계산
 - `configs/camera/dji_neo2.yaml` 저장/로드
 - 저장된 profile로 이미지 undistort
+
+현재 기본 구현은 checkerboard 기반입니다. ChArUco는 추후 필요 시 확장합니다.
 
 이 경로는 mission 판단 로직, YOLO detector, JSON 생성 로직과 분리합니다.
 
@@ -294,7 +293,7 @@ models/
 
 ```text
 data/calibration/dji_neo2/raw/
--> camera calibration
+-> python -m bda_pipeline.app.calibrate_camera
 -> configs/camera/dji_neo2.yaml 생성
 ```
 
@@ -302,7 +301,7 @@ data/calibration/dji_neo2/raw/
 
 ```text
 data/raw/drone_images/*
--> configs/camera/dji_neo2.yaml로 undistort
+-> python -m bda_pipeline.app.undistort_images
 -> data/processed/undistorted/dji_neo2/
 -> data/labeling/*
 -> data/datasets/*
