@@ -91,7 +91,6 @@ def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_pa
     pipeline = object.__new__(EventMissionPipeline)
     pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
     pipeline.event_cfg = {
-        "overview": {"require_initial_overview": True},
         "preprocessing": {"undistort_enabled": False},
     }
     pipeline.processed_count = 0

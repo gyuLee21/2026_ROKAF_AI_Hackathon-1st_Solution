@@ -148,10 +148,7 @@ class EventMissionPipeline:
         markers = self.aruco_estimator.detect_markers(image)
         self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
         is_overview = self.overview_builder.is_overview(markers)
-        require_initial = bool(
-            self.event_cfg.get("overview", {}).get("require_initial_overview", True)
-        )
-        if require_initial and not self.state.has_valid_map() and not is_overview:
+        if not self.state.has_valid_map() and not is_overview:
             raise InitialOverviewRequiredError(
                 f"initial overview required before other images: image_id={image_id}"
             )

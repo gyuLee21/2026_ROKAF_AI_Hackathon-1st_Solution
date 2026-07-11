@@ -40,7 +40,6 @@ event_pipeline:
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
     min_expected_markers: 4
-    require_initial_overview: true
     use_marker_corners: false
     # The first valid overview remains the SIFT/world-coordinate reference.
     # Later overview images are warped transiently for damage re-detection only.

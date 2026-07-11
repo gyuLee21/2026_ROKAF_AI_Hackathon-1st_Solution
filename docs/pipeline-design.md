@@ -50,7 +50,7 @@ first image
 -> 실패: 첫 overview 실패로 기록하고 재촬영 필요
 ```
 
-`require_initial_overview: true`이므로 유효한 기준 map이 없는 상태에서 ArUco 4개가 보이지 않는 이미지는 처리하지 않고 명시적으로 실패시킵니다. 파일 감시는 계속되며, 다음 유효 overview 사진으로 다시 시도할 수 있습니다.
+첫 overview는 확정된 운영 규칙이므로 flag가 아닙니다. 유효한 기준 map이 없는 상태에서 ArUco 4개가 보이지 않는 이미지는 항상 처리하지 않고 명시적으로 실패시킵니다. 파일 감시는 계속되며, 다음 유효 overview 사진으로 다시 시도할 수 있습니다.
 
 ### 3. 중앙 ImageRouter
 
@@ -100,7 +100,7 @@ ArUco 4개 미검출 + facility target 없음
 -> warpPerspective로 5000 x 4000 BEV map 생성
 ```
 
-BEV map은 실제로 평면화한 기준 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. world 좌표는 `500cm x 400cm`, BEV 이미지 좌표는 scale 10을 적용한 `5000px x 4000px`입니다.
+BEV map은 실제로 평면화하고 resampling한 NumPy/OpenCV 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. DJI Neo 2 원본 최대 사진은 4000x3000이고, world 좌표 `500cm x 400cm`에 scale 10을 적용해 width 5000px x height 4000px 출력 배열을 새로 만듭니다. 보간으로 픽셀 수는 늘지만 원본에 없던 디테일이 생기지는 않습니다.
 
 처음 성공한 overview 한 장만 저고도 정합의 **기준 map**으로 등록합니다. 이때 전체 BEV의 SIFT descriptor와 FLANN index를 한 번 생성하며, 이후 overview가 다시 들어와도 기준 map과 정합 cache는 교체하지 않습니다.
 
@@ -849,7 +849,7 @@ new image
 하지만 유효한 map_state가 없으므로 pending_low_alt에 저장됨
 ```
 
-현행 구현은 `require_initial_overview: true`로 변경되어, 위 과거 방식 대신 첫 기준 map 전 비-overview 이미지를 명시적으로 거부합니다.
+현행 구현은 flag 없이 첫 기준 map 전 비-overview 이미지를 항상 명시적으로 거부합니다.
 
 ## 목표 시나리오 상세
 

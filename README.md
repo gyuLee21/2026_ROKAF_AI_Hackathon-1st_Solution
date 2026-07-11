@@ -248,6 +248,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 중요한 구분:
 
 - overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
+- DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 이를 실제 5000x4000(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
 - low-alt 이미지는 UXO YOLO 전에 BEV로 펴지 않습니다. 작은 UXO가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
@@ -369,7 +370,7 @@ models/building_exterior/best.pt
 3: fire
 ```
 
-폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 5000x4000 BEV 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
+폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 실제로 생성된 5000x4000 BEV 이미지 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
