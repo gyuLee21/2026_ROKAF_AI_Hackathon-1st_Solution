@@ -55,6 +55,23 @@ teamaf/
 
 폴더별 상세 역할과 사전 준비 데이터 흐름은 `docs/project-structure.md`에 정리합니다.
 
+## gyLee2 후보 Crop 실험
+
+`gyLee2`는 `gyLee` 최신 코드를 그대로 유지하면서 저고도 위치 정합 전략만 junhwa의 candidate-crop 방식으로 바꾼 비교 브랜치입니다.
+
+```text
+첫 overview BEV 고정
+-> RW / TW-A / TW-B / RW+TW / FA 상단 / FA 하단 crop 생성
+-> crop별 SIFT descriptor cache
+저고도 이미지
+-> SIFT 1회
+-> 각 crop과 FLANN + Lowe ratio + USAC_MAGSAC
+-> inlier 수를 최우선으로 best crop 선택
+-> crop offset을 전체 BEV/world Homography에 복원
+```
+
+`gyLee`는 전체 BEV와 단일 정합하는 비교 기준으로 그대로 보존됩니다. 두 방식은 실제 드론 사진에서 정합 성공률, 소요 시간, zone 정확도를 같은 조건으로 benchmark해 최종 선택합니다.
+
 ## 설치 방식
 
 ### 대회장 방식: 가상환경 없이 직접 설치
@@ -225,7 +242,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
    -> overview pipeline
       -> H_overview_to_map 계산
       -> BEV map 생성
-      -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
+      -> BEV에서 RW/TW/FA 후보 crop 6개 생성 및 crop별 SIFT descriptor cache
       -> BEV 전체에서 crater_small/crater_medium/crater_big/fire 4-class 분석
       -> 고고도 overview에는 SAHI/tile inference를 사용하지 않음
       -> state 변경 시 관련 JSON만 전송
@@ -235,7 +252,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> facility state 변경 시 facility_status.json 전송
    -> 예약이 없으면 geolocation pipeline
       -> 첫 기준 BEV map이 없으면 이미지를 거부하고 overview 재촬영 요구
-      -> SIFT + USAC_MAGSAC으로 H_low_to_map 계산
+      -> 후보 crop별 SIFT + USAC_MAGSAC 비교로 best crop과 H_low_to_map 계산
       -> 정합 실패면 detector를 실행하지 않고 geo_failed 기록
       -> 이미지 중심이 FA이면 다음 비-overview 이미지 1장을 근접샷으로 예약
       -> 이미지 중심이 RW/TW이면 UXO SAHI 실행
@@ -253,7 +270,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
 - UXO SAHI는 `event_pipeline.sahi_uxo`, 시설 근접샷 SAHI는 `event_pipeline.facility_closeup.sahi`에서 조절합니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
-- 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
+- 후보 crop margin/개수/SIFT 특징 수와 저고도 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
 
 여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 한 이미지 내부에서는 CPU SIFT가 먼저 위치를 확정하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
 
