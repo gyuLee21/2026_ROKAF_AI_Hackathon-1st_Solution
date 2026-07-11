@@ -8,6 +8,7 @@ import numpy as np
 
 from bda_pipeline.core.models import Detection, HomographyResult
 from bda_pipeline.detectors.base_detector import BaseDetector
+from bda_pipeline.detectors.crater_sizing import crater_size_from_world_area, world_bbox_geometry
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
@@ -23,6 +24,30 @@ class CraterDetector(BaseDetector):
             **kwargs,
         )
         self.size_config = class_map.get("crater", {}).get("size_by_area", {})
+
+    def _map_yolo_detection(
+        self,
+        label: str,
+        confidence: float,
+        bbox: tuple[float, float, float, float],
+        image_name: str,
+        homography: HomographyResult,
+        zone_mapper: ZoneMapper,
+    ) -> Detection:
+        detection = super()._map_yolo_detection(
+            label,
+            confidence,
+            bbox,
+            image_name,
+            homography,
+            zone_mapper,
+        )
+        geometry = world_bbox_geometry(bbox, homography)
+        if geometry is not None:
+            world_area, polygon = geometry
+            detection.metadata["bbox_world_area_cm2"] = world_area
+            detection.metadata["bbox_world_polygon_cm"] = polygon
+        return detection
 
     def _dummy_predictions(
         self,
@@ -44,22 +69,12 @@ class CraterDetector(BaseDetector):
             )
         ]
 
-    def _size_from_label_or_area(self, det: Detection) -> str:
-        label = det.label.lower()
-        for size in ("big", "medium", "small"):
-            if size in label:
-                return size
-        x1, y1, x2, y2 = det.bbox_xyxy
-        area = max((x2 - x1) * (y2 - y1), 0.0)
-        if area <= float(self.size_config.get("small_max_area_cm2", 800)):
-            return "small"
-        if area <= float(self.size_config.get("medium_max_area_cm2", 1800)):
-            return "medium"
-        return "big"
+    def _size_from_world_area(self, det: Detection) -> str:
+        area = det.metadata.get("bbox_world_area_cm2")
+        return crater_size_from_world_area(float(area) if area is not None else None, self.size_config)
 
     def _postprocess(self, detections: list[Detection]) -> list[Detection]:
         for det in detections:
+            det.size = det.size or self._size_from_world_area(det)
             det.label = "crater"
-            det.size = det.size or self._size_from_label_or_area(det)
         return detections
-

@@ -15,8 +15,7 @@ from bda_pipeline.core.config_loader import ensure_directories, load_all_configs
 from bda_pipeline.core.execution_settings import ExecutionSettings
 from bda_pipeline.core.logging_utils import setup_logging
 from bda_pipeline.core.models import MissionResult
-from bda_pipeline.detectors.crater_detector import CraterDetector
-from bda_pipeline.detectors.facility_detector import FacilityDetector
+from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
 from bda_pipeline.detectors.uxo_detector import UXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
@@ -72,22 +71,13 @@ def _make_detectors(config: dict[str, Any], logger: logging.Logger):
     class_map = config.get("class_map", {})
     model_paths = config.get("model_paths", {}).get("models", {})
     dummy = bool(config.get("pipeline", {}).get("dummy_if_model_missing", True))
-    crater_cfg = model_paths.get("crater", {})
-    facility_cfg = model_paths.get("facility", {})
+    overview_cfg = model_paths.get("overview_damage", {})
     uxo_cfg = model_paths.get("uxo", {})
     return [
-        CraterDetector(
-            Path(crater_cfg.get("path", "models/crater/best.pt")),
-            int(crater_cfg.get("imgsz", 960)),
-            float(crater_cfg.get("conf", 0.25)),
-            class_map,
-            dummy_if_missing=dummy,
-            logger=logger,
-        ),
-        FacilityDetector(
-            Path(facility_cfg.get("path", "models/facility/best.pt")),
-            int(facility_cfg.get("imgsz", 640)),
-            float(facility_cfg.get("conf", 0.25)),
+        OverviewDamageDetector(
+            Path(overview_cfg.get("path", "models/overview_damage/best.pt")),
+            int(overview_cfg.get("imgsz", 1280)),
+            float(overview_cfg.get("conf", 0.25)),
             class_map,
             dummy_if_missing=dummy,
             logger=logger,

@@ -10,9 +10,8 @@ from typing import Any
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.mission_state import FACILITY_CHANGED_JSONS, MissionState
 from bda_pipeline.core.time_utils import timestamp_for_path
-from bda_pipeline.detectors.crater_detector import CraterDetector
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
-from bda_pipeline.detectors.facility_detector import FacilityDetector
+from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
 from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
@@ -29,7 +28,11 @@ from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debu
 from bda_pipeline.vision.global_map_features import GlobalMapFeatureBuilder
 from bda_pipeline.vision.low_alt_registration import LowAltRegistrar
 from bda_pipeline.vision.map_geometry import transform_point
-from bda_pipeline.vision.overview_map import OverviewMapBuilder, homography_result_from_overview
+from bda_pipeline.vision.overview_map import (
+    OverviewMapBuilder,
+    homography_result_from_bev,
+    homography_result_from_overview,
+)
 from bda_pipeline.vision.preprocess import load_image, undistort_if_configured
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
@@ -107,7 +110,7 @@ class EventMissionPipeline:
         self.registrar = LowAltRegistrar(registration_cfg, logger=logger)
         self.image_router = ImageRouter()
         self.map_feature_cache = None
-        self.crater_detector, self.facility_detector = self._make_overview_detectors()
+        self.overview_damage_detector = self._make_overview_damage_detector()
         self.uxo_detector = self._make_sahi_uxo_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.timings: dict[str, float] = {}
@@ -158,40 +161,78 @@ class EventMissionPipeline:
 
     def _process_overview(self, image_id: str, image_path: Path, image, markers) -> None:
         started = time.perf_counter()
-        map_version = self.state.map_version + 1
-        overview, bev = self.overview_builder.build(
-            image_id=image_id,
-            image=image,
-            markers=markers,
-            out_dir=self.archive.warped_dir,
-            map_version=map_version,
-        )
-        if overview is None or bev is None:
-            self.logger.warning("overview failed image_id=%s", image_id)
-            return
-        self.map_feature_cache = self.map_feature_builder.build(bev, overview.map_version)
-        self.state.update_map(overview)
-        homography = homography_result_from_overview(overview, tuple(image.shape[:2]))
-        draw_homography_debug(image, homography, self.archive.debug_dir / f"{image_id}_overview_homography.jpg")
+        overview_cfg = self.event_cfg.get("overview", {})
+        update_policy = str(overview_cfg.get("update_policy", "first_valid"))
+        reference_updated = self.state.map_state is None or update_policy == "latest"
+        reference_created = self.state.map_state is None
+        if reference_updated:
+            overview, bev = self.overview_builder.build(
+                image_id=image_id,
+                image=image,
+                markers=markers,
+                out_dir=self.archive.warped_dir,
+                map_version=self.state.map_version + 1,
+            )
+            if overview is None or bev is None:
+                self.logger.warning("initial overview failed image_id=%s", image_id)
+                return
+            self.map_feature_cache = self.map_feature_builder.build(bev, overview.map_version)
+            if self.map_feature_cache is None:
+                self.logger.warning("initial overview rejected: global SIFT cache failed image_id=%s", image_id)
+                return
+            self.state.update_map(overview)
+            image_homography = homography_result_from_overview(overview, tuple(image.shape[:2]))
+            detection_image = bev
+            self._save_overview_debug(image_id, overview)
+        else:
+            image_homography = self.overview_builder.estimate_observation_homography(
+                markers,
+                tuple(image.shape[:2]),
+            )
+            if image_homography is None:
+                self.logger.warning("overview observation homography failed image_id=%s", image_id)
+                return
+            detection_image = self.overview_builder.warp_observation_to_bev(image, image_homography)
+            if detection_image is None:
+                self.logger.warning("overview observation BEV warp failed image_id=%s", image_id)
+                return
+            self._save_overview_observation_debug(image_id, image_homography)
 
-        crater_results = self.crater_detector.predict(image, image_path.name, homography, self.zone_mapper)
-        facility_results = self.facility_detector.predict(image, image_path.name, homography, self.zone_mapper)
-        draw_detections(image, crater_results + facility_results, self.archive.debug_dir / f"{image_id}_overview_detections.jpg")
+        draw_homography_debug(
+            image,
+            image_homography,
+            self.archive.debug_dir / f"{image_id}_overview_homography.jpg",
+        )
+
+        assert self.state.map_state is not None
+        bev_homography = homography_result_from_bev(self.state.map_state)
+        overview_results = self.overview_damage_detector.predict(
+            detection_image,
+            image_path.name,
+            bev_homography,
+            self.zone_mapper,
+        )
+        crater_results = [result for result in overview_results if result.task == "crater"]
+        facility_results = [result for result in overview_results if result.task == "facility"]
+        draw_detections(
+            detection_image,
+            overview_results,
+            self.archive.debug_dir / f"{image_id}_overview_bev_detections.jpg",
+        )
         changed = self.state.update_overview_detections(crater_results, facility_results)
         if not facility_results:
             changed |= FACILITY_CHANGED_JSONS
         self.changed_sender.send_changed(changed)
-        self._save_overview_debug(image_id, overview)
         self.timings["last_overview_time"] = time.perf_counter() - started
         self.logger.info(
-            "overview updated image_id=%s map_version=%s map_features=%s sharpness=%s reprojection_error=%s",
+            "overview processed image_id=%s reference_created=%s reference_map_version=%s map_features=%s reprojection_error=%s",
             image_id,
-            overview.map_version,
+            reference_created,
+            self.state.map_version,
             self.map_feature_cache.feature_count if self.map_feature_cache else 0,
-            overview.sharpness,
-            overview.reprojection_error,
+            image_homography.reprojection_error,
         )
-        if self.event_cfg.get("low_alt", {}).get("pending_reprocess_on_map_update", True):
+        if reference_updated and self.event_cfg.get("low_alt", {}).get("pending_reprocess_on_map_update", True):
             for pending in self.state.pop_pending_low_alt():
                 self.logger.info("reprocess pending low-alt image=%s", pending)
                 self.process_image(pending)
@@ -435,6 +476,19 @@ class EventMissionPipeline:
             {"image_id": image_id, "geo": geo.to_dict(), "target": target.to_dict()},
         )
 
+    def _save_overview_observation_debug(self, image_id: str, homography) -> None:
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_overview_observation.json",
+            {
+                "image_id": image_id,
+                "reference_map_source_image_id": (
+                    self.state.map_state.source_image_id if self.state.map_state is not None else None
+                ),
+                "reference_map_version": self.state.map_version,
+                "observation_homography": homography.to_dict(),
+            },
+        )
+
     def _save_facility_closeup_debug(
         self,
         image_id: str,
@@ -454,29 +508,18 @@ class EventMissionPipeline:
         safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)
         return f"{timestamp_for_path()}_{self.processed_count + 1:04d}_{safe_stem}"
 
-    def _make_overview_detectors(self):
+    def _make_overview_damage_detector(self) -> OverviewDamageDetector:
         class_map = self.config.get("class_map", {})
         model_paths = self.config.get("model_paths", {}).get("models", {})
         dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True))
-        crater_cfg = model_paths.get("crater", {})
-        facility_cfg = model_paths.get("facility", {})
-        return (
-            CraterDetector(
-                Path(crater_cfg.get("path", "models/crater/best.pt")),
-                int(crater_cfg.get("imgsz", 960)),
-                float(crater_cfg.get("conf", 0.25)),
-                class_map,
-                dummy_if_missing=dummy,
-                logger=self.logger,
-            ),
-            FacilityDetector(
-                Path(facility_cfg.get("path", "models/facility/best.pt")),
-                int(facility_cfg.get("imgsz", 640)),
-                float(facility_cfg.get("conf", 0.25)),
-                class_map,
-                dummy_if_missing=dummy,
-                logger=self.logger,
-            ),
+        damage_cfg = model_paths.get("overview_damage", {})
+        return OverviewDamageDetector(
+            Path(damage_cfg.get("path", "models/overview_damage/best.pt")),
+            int(damage_cfg.get("imgsz", 1280)),
+            float(damage_cfg.get("conf", 0.25)),
+            class_map,
+            dummy_if_missing=dummy,
+            logger=self.logger,
         )
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:

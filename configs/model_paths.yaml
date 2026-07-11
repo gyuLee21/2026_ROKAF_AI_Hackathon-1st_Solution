@@ -1,11 +1,7 @@
 models:
-  crater:
-    path: "models/crater/best.pt"
-    imgsz: 960
-    conf: 0.25
-  facility:
-    path: "models/facility/best.pt"
-    imgsz: 640
+  overview_damage:
+    path: "models/overview_damage/best.pt"
+    imgsz: 1280
     conf: 0.25
   facility_closeup:
     path: "models/building_exterior/best.pt"

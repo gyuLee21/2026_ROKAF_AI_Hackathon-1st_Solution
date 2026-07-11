@@ -46,6 +46,24 @@ def homography_result_from_overview(
     )
 
 
+def homography_result_from_bev(overview: OverviewMap) -> HomographyResult:
+    scale = float(overview.scale_px_per_cm)
+    matrix = np.array(
+        [[1.0 / scale, 0.0, 0.0], [0.0, 1.0 / scale, 0.0], [0.0, 0.0, 1.0]],
+        dtype=float,
+    )
+    inverse = world_to_bev_matrix(scale)
+    return HomographyResult(
+        matrix=matrix_to_list(matrix),
+        inverse_matrix=matrix_to_list(inverse),
+        used_marker_ids=list(overview.aruco_ids),
+        reprojection_error=overview.reprojection_error,
+        source_image_shape=(overview.height_px, overview.width_px),
+        timestamp=iso_timestamp(),
+        warnings=list(overview.warnings),
+    )
+
+
 class OverviewMapBuilder:
     def __init__(
         self,
@@ -67,6 +85,46 @@ class OverviewMapBuilder:
     def is_overview(self, markers: list[ArucoMarker]) -> bool:
         return has_expected_markers(markers, self.expected_aruco_ids, self.min_expected_markers)
 
+    def estimate_observation_homography(
+        self,
+        markers: list[ArucoMarker],
+        source_image_shape: tuple[int, int] | None,
+    ) -> HomographyResult | None:
+        estimated = self._estimate_world_homography(markers)
+        if estimated is None:
+            return None
+        matrix, used_ids, reprojection_error = estimated
+        return HomographyResult(
+            matrix=matrix_to_list(matrix),
+            inverse_matrix=matrix_to_list(invert_homography(matrix)),
+            used_marker_ids=used_ids,
+            reprojection_error=reprojection_error,
+            source_image_shape=source_image_shape,
+            timestamp=iso_timestamp(),
+            warnings=[],
+        )
+
+    def warp_observation_to_bev(
+        self,
+        image: np.ndarray,
+        image_to_world: HomographyResult,
+    ) -> np.ndarray | None:
+        try:
+            import cv2
+
+            image_to_bev = world_to_bev_matrix(self.scale_px_per_cm) @ np.array(
+                image_to_world.matrix,
+                dtype=float,
+            )
+            size = (
+                int(round(self.field_width_cm * self.scale_px_per_cm)),
+                int(round(self.field_height_cm * self.scale_px_per_cm)),
+            )
+            return cv2.warpPerspective(image, image_to_bev, size)
+        except Exception as exc:
+            self.logger.warning("overview observation BEV warp failed: %s", exc)
+            return None
+
     def build(
         self,
         image_id: str,
@@ -75,6 +133,43 @@ class OverviewMapBuilder:
         out_dir: Path,
         map_version: int,
     ) -> tuple[OverviewMap | None, np.ndarray | None]:
+        estimated = self._estimate_world_homography(markers)
+        if estimated is None:
+            return None, None
+        h_overview_to_world, used_ids, reprojection_error = estimated
+
+        try:
+            import cv2
+
+            h_overview_to_bev = world_to_bev_matrix(self.scale_px_per_cm) @ h_overview_to_world
+            width_px = int(round(self.field_width_cm * self.scale_px_per_cm))
+            height_px = int(round(self.field_height_cm * self.scale_px_per_cm))
+            bev = cv2.warpPerspective(image, h_overview_to_bev, (width_px, height_px))
+            out_dir.mkdir(parents=True, exist_ok=True)
+            bev_path = out_dir / f"{image_id}_bev.jpg"
+            cv2.imwrite(str(bev_path), bev)
+            overview = OverviewMap(
+                map_version=map_version,
+                source_image_id=image_id,
+                bev_image_path=bev_path,
+                width_px=width_px,
+                height_px=height_px,
+                scale_px_per_cm=self.scale_px_per_cm,
+                h_overview_to_world_cm=matrix_to_list(h_overview_to_world),
+                h_overview_to_bev_px=matrix_to_list(h_overview_to_bev),
+                aruco_ids=used_ids,
+                sharpness=sharpness_laplacian(image),
+                reprojection_error=reprojection_error,
+            )
+            return overview, bev
+        except Exception as exc:
+            self.logger.warning("overview BEV creation failed image_id=%s: %s", image_id, exc)
+            return None, None
+
+    def _estimate_world_homography(
+        self,
+        markers: list[ArucoMarker],
+    ) -> tuple[np.ndarray, list[int], float] | None:
         world_points = {
             int(k): (float(v[0]), float(v[1]))
             for k, v in self.field_map.get("aruco_world_points", {}).items()
@@ -86,7 +181,7 @@ class OverviewMapBuilder:
         ]
         if len(pairs) < self.min_expected_markers:
             self.logger.warning("overview rejected: expected ArUco markers not enough ids=%s", sorted(marker_ids(markers)))
-            return None, None
+            return None
 
         try:
             import cv2
@@ -95,30 +190,10 @@ class OverviewMapBuilder:
             dst_world = np.array([world for _, world in pairs], dtype=np.float32)
             h_overview_to_world, _ = cv2.findHomography(src, dst_world, method=0)
             if h_overview_to_world is None:
-                self.logger.warning("overview homography failed for image_id=%s", image_id)
-                return None, None
-            h_overview_to_bev = world_to_bev_matrix(self.scale_px_per_cm) @ h_overview_to_world
-            width_px = int(round(self.field_width_cm * self.scale_px_per_cm))
-            height_px = int(round(self.field_height_cm * self.scale_px_per_cm))
-            bev = cv2.warpPerspective(image, h_overview_to_bev, (width_px, height_px))
-            out_dir.mkdir(parents=True, exist_ok=True)
-            bev_path = out_dir / f"{image_id}_bev.jpg"
-            cv2.imwrite(str(bev_path), bev)
+                self.logger.warning("overview homography calculation returned no matrix")
+                return None
             reprojection_error = mean_reprojection_error(src, dst_world, h_overview_to_world)
-            overview = OverviewMap(
-                map_version=map_version,
-                source_image_id=image_id,
-                bev_image_path=bev_path,
-                width_px=width_px,
-                height_px=height_px,
-                scale_px_per_cm=self.scale_px_per_cm,
-                h_overview_to_world_cm=matrix_to_list(h_overview_to_world),
-                h_overview_to_bev_px=matrix_to_list(h_overview_to_bev),
-                aruco_ids=[marker.marker_id for marker, _ in pairs],
-                sharpness=sharpness_laplacian(image),
-                reprojection_error=reprojection_error,
-            )
-            return overview, bev
+            return h_overview_to_world, [marker.marker_id for marker, _ in pairs], reprojection_error
         except Exception as exc:
-            self.logger.warning("overview BEV creation failed image_id=%s: %s", image_id, exc)
-            return None, None
+            self.logger.warning("overview homography failed: %s", exc)
+            return None
