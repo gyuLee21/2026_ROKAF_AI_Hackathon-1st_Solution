@@ -72,7 +72,7 @@ class MissionJsonBuilder:
             "uxo_detect": [
                 {"zone": det.zone, "type": det.label}
                 for det in uxos
-                if det.zone
+                if det.zone and det.zone.startswith(("RW-", "TW-"))
             ],
         }
 

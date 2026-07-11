@@ -66,3 +66,37 @@ def test_crater_json_rejects_facility_zones():
     )
 
     assert builder.build_crater_detect(result)["crater_detect"] == []
+
+
+def test_uxo_json_accepts_only_runway_and_taxiway_zones():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    builder = MissionJsonBuilder(mapper, load_yaml("configs/class_map.yaml"))
+
+    def uxo(zone: str, label: str) -> Detection:
+        return Detection(
+            task="uxo",
+            label=label,
+            confidence=0.9,
+            bbox_xyxy=(0, 0, 10, 10),
+            center_px=(5, 5),
+            center_world=(5, 5),
+            zone=zone,
+            size=None,
+            status=None,
+            image_name=f"{zone}.jpg",
+        )
+
+    result = MissionResult(
+        mission_code="TEST1234",
+        uxos=[
+            uxo("RW-01", "cluster"),
+            uxo("TW-A1", "dumb"),
+            uxo("FA-01", "missile"),
+        ],
+    )
+
+    assert builder.build_uxo_detect(result)["uxo_detect"] == [
+        {"zone": "RW-01", "type": "cluster"},
+        {"zone": "TW-A1", "type": "dumb"},
+    ]
+    assert builder.build_uxo_count(result)["uxo_count"] == 1
