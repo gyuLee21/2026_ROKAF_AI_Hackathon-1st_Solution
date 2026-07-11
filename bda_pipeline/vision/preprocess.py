@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from bda_pipeline.calibration.camera_profile import CameraProfile, load_camera_profile
 from bda_pipeline.core.exceptions import ImageLoadError
 
 
@@ -71,3 +72,69 @@ def undistort_if_configured(
             raise RuntimeError(f"required undistort preprocessing failed: {exc}") from exc
         logger.warning("undistort preprocessing failed; using raw image: %s", exc)
         return image
+
+
+class ImagePreprocessor:
+    """Load calibration once and reuse OpenCV remap tables for fixed camera images."""
+
+    def __init__(self, config: dict[str, Any], logger: logging.Logger | None = None):
+        self.config = config
+        self.logger = logger or logging.getLogger("bda_pipeline")
+        self.enabled = bool(config.get("undistort_enabled", False))
+        self.required = bool(config.get("required", False))
+        self.profile: CameraProfile | None = None
+        self._maps: dict[tuple[int, int], tuple[np.ndarray, np.ndarray]] = {}
+        if not self.enabled:
+            return
+        profile_path = config.get("camera_profile")
+        if not profile_path:
+            if self.required:
+                raise RuntimeError("undistort enabled but camera_profile is not configured")
+            self.logger.warning("undistort enabled without camera profile; raw images will be used")
+            self.enabled = False
+            return
+        try:
+            self.profile = load_camera_profile(Path(profile_path))
+        except Exception as exc:
+            if self.required:
+                raise RuntimeError(f"camera profile load failed: {exc}") from exc
+            self.logger.warning("camera profile load failed; raw images will be used: %s", exc)
+            self.enabled = False
+
+    @property
+    def cached_map_count(self) -> int:
+        return len(self._maps)
+
+    def process(self, image: np.ndarray) -> np.ndarray:
+        if not self.enabled or self.profile is None:
+            return image
+        warnings = self.profile.validate_image_shape(tuple(image.shape))
+        if self.required and warnings:
+            raise RuntimeError("; ".join(warnings))
+        for warning in warnings:
+            self.logger.warning(warning)
+        height, width = image.shape[:2]
+        key = (width, height)
+        maps = self._maps.get(key)
+        if maps is None:
+            maps = self._build_maps(width, height)
+            self._maps[key] = maps
+            self.logger.info("camera undistort remap cached resolution=%sx%s", width, height)
+        import cv2
+
+        return cv2.remap(image, maps[0], maps[1], interpolation=cv2.INTER_LINEAR)
+
+    def _build_maps(self, width: int, height: int) -> tuple[np.ndarray, np.ndarray]:
+        import cv2
+
+        assert self.profile is not None
+        camera_matrix = np.asarray(self.profile.camera_matrix, dtype=np.float64)
+        distortion = np.asarray(self.profile.distortion_coeffs, dtype=np.float64)
+        return cv2.initUndistortRectifyMap(
+            camera_matrix,
+            distortion,
+            None,
+            camera_matrix,
+            (width, height),
+            cv2.CV_32FC1,
+        )

@@ -148,6 +148,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
         skip_validation=args.skip_validation,
         debug=args.debug,
     )
+    if settings.debug:
+        config.setdefault("pipeline", {})["save_debug_images"] = True
     if settings.send and config.get("pipeline", {}).get("dummy_if_model_missing", False):
         raise ValueError("dummy model mode is forbidden when server sending is enabled")
     if settings.send and not settings.event_mode:

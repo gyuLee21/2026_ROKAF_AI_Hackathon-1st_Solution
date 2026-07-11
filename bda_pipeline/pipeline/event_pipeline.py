@@ -26,6 +26,7 @@ from bda_pipeline.detectors.factory import (
 from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
 from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
 from bda_pipeline.io.dashboard_client import DashboardClient
+from bda_pipeline.io.async_artifacts import AsyncArtifactWriter
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
 from bda_pipeline.io.image_watcher import DirectoryImageWatcher, ImageWatchService
@@ -47,7 +48,7 @@ from bda_pipeline.vision.overview_map import (
     homography_result_from_bev,
     homography_result_from_overview,
 )
-from bda_pipeline.vision.preprocess import load_image, undistort_if_configured
+from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image, undistort_if_configured
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
@@ -68,6 +69,10 @@ class EventMissionPipeline:
         self.skip_validation = skip_validation
         self.mission_code = str(config["mission"]["mission_code"])
         self.event_cfg = config.get("event_pipeline", {})
+        self.save_debug_images = bool(config.get("pipeline", {}).get("save_debug_images", False))
+        self.save_input_images = bool(config.get("pipeline", {}).get("save_input_images", True))
+        self.preprocessor = ImagePreprocessor(self.event_cfg.get("preprocessing", {}), logger=logger)
+        self.artifact_writer = AsyncArtifactWriter(logger)
         self.zone_mapper = ZoneMapper(
             config["field_map"],
             nearest_zone_max_distance_cm=config.get("zone_mapping", {}).get("nearest_zone_max_distance_cm"),
@@ -127,6 +132,7 @@ class EventMissionPipeline:
             scale_px_per_cm=float(self.event_cfg.get("map_scale_px_per_cm", 10)),
             expected_aruco_ids=list(overview_cfg.get("expected_aruco_ids", [1, 2, 3, 4])),
             min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
+            image_writer=self._queue_bev_image if bool(overview_cfg.get("save_bev", True)) else None,
             logger=logger,
         )
         registration_cfg = self.event_cfg.get("registration", {})
@@ -141,6 +147,7 @@ class EventMissionPipeline:
         self.uxo_detector = self._make_sahi_uxo_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.timings: dict[str, Any] = {}
+        self.image_timings: list[dict[str, Any]] = []
         self.processed_count = 0
         self._last_report_facts: dict[str, int | str] | None = None
 
@@ -187,11 +194,20 @@ class EventMissionPipeline:
                     float(self.config.get("server", {}).get("async_flush_timeout_sec", 5.0))
                 )
             self.changed_sender.close()
+            artifact_writer = getattr(self, "artifact_writer", None)
+            artifact_flushed = True
+            if artifact_writer is not None:
+                artifact_flushed = artifact_writer.flush(
+                    float(self.config.get("pipeline", {}).get("artifact_flush_timeout_sec", 3.0))
+                )
+                artifact_writer.close()
+            self.timings["artifacts_flushed"] = artifact_flushed
             self.timings["total_time"] = time.perf_counter() - started
             if mission_clock_started is not None:
                 self.timings["mission_elapsed_time"] = time.monotonic() - mission_clock_started
             self.archive.save_json("mission_result.json", self.state.to_mission_result().to_dict())
             self.archive.save_json("timings.json", self.timings)
+            self.archive.save_json("image_timings.json", {"images": getattr(self, "image_timings", [])})
             self.archive.save_json(
                 "upload_status.json",
                 self.changed_sender.upload_status(uploads_flushed),
@@ -278,12 +294,32 @@ class EventMissionPipeline:
         self.process_image(image_path)
 
     def process_image(self, image_path: Path) -> None:
+        image_started = time.perf_counter()
         image_id = self._make_image_id(image_path)
         self.processed_count += 1
+        stages: dict[str, Any] = {"image_id": image_id, "source": str(image_path)}
+        stage_started = time.perf_counter()
         image = load_image(image_path)
-        self.archive.copy_input(image_path)
-        image = undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
+        stages["decode_sec"] = time.perf_counter() - stage_started
+        stage_started = time.perf_counter()
+        if getattr(self, "save_input_images", True):
+            writer = getattr(self, "artifact_writer", None)
+            if writer is None:
+                self.archive.copy_input(image_path)
+            else:
+                writer.submit_copy(image_path, self.archive.input_dir / image_path.name)
+        stages["archive_queue_sec"] = time.perf_counter() - stage_started
+        stage_started = time.perf_counter()
+        preprocessor = getattr(self, "preprocessor", None)
+        image = (
+            preprocessor.process(image)
+            if preprocessor is not None
+            else undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
+        )
+        stages["undistort_sec"] = time.perf_counter() - stage_started
+        stage_started = time.perf_counter()
         markers = self.aruco_estimator.detect_markers(image)
+        stages["aruco_sec"] = time.perf_counter() - stage_started
         self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
         is_overview = self.overview_builder.is_overview(markers)
         if not self.state.has_valid_map() and not is_overview:
@@ -295,6 +331,8 @@ class EventMissionPipeline:
             facility_closeup_pending=self.state.pending_facility_closeup is not None,
         )
         self.logger.info("image_id=%s route=%s", image_id, route.value)
+        stages["route"] = route.value
+        stage_started = time.perf_counter()
         if route is ImageRoute.OVERVIEW:
             self._process_overview(image_id, image_path, image, markers)
         elif route is ImageRoute.FACILITY_CLOSEUP:
@@ -303,6 +341,9 @@ class EventMissionPipeline:
                 self._process_facility_closeup(image_id, image_path, image, target)
         else:
             self._process_low_alt(image_id, image_path, image)
+        stages["route_processing_sec"] = time.perf_counter() - stage_started
+        stages["total_sec"] = time.perf_counter() - image_started
+        self.image_timings.append(stages)
 
     def _process_overview(self, image_id: str, image_path: Path, image, markers) -> None:
         started = time.perf_counter()
@@ -343,7 +384,9 @@ class EventMissionPipeline:
                 return
             self._save_overview_observation_debug(image_id, image_homography)
 
-        draw_homography_debug(
+        self._queue_debug_artifact(
+            f"{image_id}:overview_homography",
+            draw_homography_debug,
             image,
             image_homography,
             self.archive.debug_dir / f"{image_id}_overview_homography.jpg",
@@ -359,7 +402,9 @@ class EventMissionPipeline:
         )
         crater_results = [result for result in overview_results if result.task == "crater"]
         facility_results = [result for result in overview_results if result.task == "facility"]
-        draw_detections(
+        self._queue_debug_artifact(
+            f"{image_id}:overview_detections",
+            draw_detections,
             detection_image,
             overview_results,
             self.archive.debug_dir / f"{image_id}_overview_bev_detections.jpg",
@@ -474,7 +519,13 @@ class EventMissionPipeline:
         target: FacilityCloseupTarget,
     ) -> None:
         results = self.facility_closeup_detector.predict(image, image_path.name, target)
-        draw_detections(image, results, self.archive.debug_dir / f"{image_id}_facility_closeup_detections.jpg")
+        self._queue_debug_artifact(
+            f"{image_id}:facility_detections",
+            draw_detections,
+            image,
+            results,
+            self.archive.debug_dir / f"{image_id}_facility_closeup_detections.jpg",
+        )
         changed: set[str] = set()
         for det in results:
             if det.zone is None:
@@ -630,6 +681,8 @@ class EventMissionPipeline:
             time.sleep(poll_sec)
 
     def _save_overview_debug(self, image_id: str, overview) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_overview.json",
             {
@@ -647,6 +700,8 @@ class EventMissionPipeline:
         accepted: list[UxoObservation],
         rejected: int,
     ) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_low_alt.json",
             {
@@ -665,12 +720,16 @@ class EventMissionPipeline:
         geo: GeoMatchResult,
         target: FacilityCloseupTarget,
     ) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_facility_target.json",
             {"image_id": image_id, "geo": geo.to_dict(), "target": target.to_dict()},
         )
 
     def _save_overview_observation_debug(self, image_id: str, homography) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_overview_observation.json",
             {
@@ -689,6 +748,8 @@ class EventMissionPipeline:
         target: FacilityCloseupTarget,
         results,
     ) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
         atomic_write_json(
             self.archive.debug_dir / f"{image_id}_facility_closeup.json",
             {
@@ -697,6 +758,18 @@ class EventMissionPipeline:
                 "detections": [det.to_dict() for det in results],
             },
         )
+
+    def _queue_bev_image(self, path: Path, image) -> None:
+        self.artifact_writer.submit(f"bev:{path.name}", save_image, path, image)
+
+    def _queue_debug_artifact(self, name: str, callback, *args) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
+        writer = getattr(self, "artifact_writer", None)
+        if writer is None:
+            callback(*args)
+        else:
+            writer.submit(name, callback, *args)
 
     def _make_image_id(self, path: Path) -> str:
         safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -71,12 +72,14 @@ class OverviewMapBuilder:
         scale_px_per_cm: float,
         expected_aruco_ids: list[int],
         min_expected_markers: int = 4,
+        image_writer: Callable[[Path, np.ndarray], None] | None = None,
         logger: logging.Logger | None = None,
     ):
         self.field_map = field_map
         self.scale_px_per_cm = float(scale_px_per_cm)
         self.expected_aruco_ids = [int(v) for v in expected_aruco_ids]
         self.min_expected_markers = int(min_expected_markers)
+        self.image_writer = image_writer
         self.logger = logger or logging.getLogger("bda_pipeline")
         field = field_map.get("field", {})
         self.field_width_cm = float(field.get("width_cm", 500))
@@ -147,7 +150,10 @@ class OverviewMapBuilder:
             bev = cv2.warpPerspective(image, h_overview_to_bev, (width_px, height_px))
             out_dir.mkdir(parents=True, exist_ok=True)
             bev_path = out_dir / f"{image_id}_bev.jpg"
-            cv2.imwrite(str(bev_path), bev)
+            if self.image_writer is None:
+                cv2.imwrite(str(bev_path), bev)
+            else:
+                self.image_writer(bev_path, bev)
             overview = OverviewMap(
                 map_version=map_version,
                 source_image_id=image_id,

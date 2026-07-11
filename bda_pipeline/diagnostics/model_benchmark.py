@@ -23,7 +23,7 @@ from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
 from bda_pipeline.vision.debug_draw import draw_detections
 from bda_pipeline.vision.overview_map import OverviewMapBuilder, homography_result_from_bev
-from bda_pipeline.vision.preprocess import load_image, save_image, undistort_if_configured
+from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
@@ -106,6 +106,7 @@ class ModelBenchmark:
         self.logger = logger
         self.zone_mapper = ZoneMapper(config["field_map"])
         self.preprocessing = config.get("event_pipeline", {}).get("preprocessing", {})
+        self.preprocessor = ImagePreprocessor(self.preprocessing, logger=logger)
         self.detector = self._make_detector()
         self.overview_builder = self._make_overview_builder() if task == "overview_damage" else None
         self.aruco = self._make_aruco() if task == "overview_damage" else None
@@ -172,7 +173,7 @@ class ModelBenchmark:
 
     def _run_one(self, index: int, path: Path) -> dict[str, Any]:
         preprocess_started = time.perf_counter()
-        image = undistort_if_configured(load_image(path), self.preprocessing, logger=self.logger)
+        image = self.preprocessor.process(load_image(path))
         inference_image = image
         homography = None
         if self.task == "overview_damage":
@@ -199,24 +200,28 @@ class ModelBenchmark:
                 inference_image, path.name, homography, self.zone_mapper
             )
             serializable = [item.to_dict() for item in detections]
-            draw_detections(inference_image, detections, self.out_dir / "annotated" / f"{path.stem}.jpg")
         elif self.task == "uxo":
             raw = self.detector.predict_raw(inference_image, path.name)
             serializable = [asdict(item) for item in raw]
-            _draw_raw(inference_image, raw, self.out_dir / "annotated" / f"{path.stem}.jpg")
         else:
             target = FacilityCloseupTarget("FA-01", self.zone_mapper.zone_center("FA-01"), "benchmark", 0)
             detections = self.detector.predict(inference_image, path.name, target)
             serializable = [item.to_dict() for item in detections]
-            draw_detections(inference_image, detections, self.out_dir / "annotated" / f"{path.stem}.jpg")
         _sync_cuda()
         inference_sec = time.perf_counter() - inference_started
+        annotation_started = time.perf_counter()
+        if self.task == "uxo":
+            _draw_raw(inference_image, raw, self.out_dir / "annotated" / f"{path.stem}.jpg")
+        else:
+            draw_detections(inference_image, detections, self.out_dir / "annotated" / f"{path.stem}.jpg")
+        annotation_sec = time.perf_counter() - annotation_started
         return {
             "image": str(path),
             "ok": True,
             "shape": list(image.shape),
             "preprocess_sec": preprocess_sec,
             "inference_sec": inference_sec,
+            "annotation_sec": annotation_sec,
             "detection_count": len(serializable),
             "detections": serializable,
         }

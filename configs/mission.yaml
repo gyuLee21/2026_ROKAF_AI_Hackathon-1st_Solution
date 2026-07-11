@@ -7,7 +7,7 @@ execution:
   send: false  # set true only for the real competition server
   max_images: 0  # 0 means keep watching until interrupted
   latest_only: false
-  poll_sec: 2
+  poll_sec: 0.5
   # Deterministic local report generation avoids an external API stall during 180s.
   skip_gemini: true
   skip_validation: false
@@ -52,7 +52,9 @@ adb:
   poll_sec: 3
   ignore_existing_on_start: true
 pipeline:
-  save_debug_images: true
+  save_debug_images: false
+  save_input_images: true
+  artifact_flush_timeout_sec: 3
   dummy_if_model_missing: false
 event_pipeline:
   watcher:
@@ -60,7 +62,7 @@ event_pipeline:
     queue_size: 0  # 0 means unbounded; every completed image is kept
     # A competition run must never consume photos left over from a prior round.
     ignore_existing_on_start: true
-  map_scale_px_per_cm: 10
+  map_scale_px_per_cm: 8
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
     min_expected_markers: 4
