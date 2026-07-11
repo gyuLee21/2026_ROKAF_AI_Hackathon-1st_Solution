@@ -45,6 +45,9 @@ class YoloTrainingPipeline:
     def __init__(self, config_path: str | Path = "configs/training.yaml"):
         self.config_path = Path(config_path)
         self.config = load_yaml(self.config_path)
+        class_map_path = self.config.get("training", {}).get("class_map", "configs/class_map.yaml")
+        self.class_map_path = Path(class_map_path)
+        self.class_map = load_yaml(self.class_map_path)
 
     def task_names(self) -> list[str]:
         configured = self.config.get("tasks", {})
@@ -106,8 +109,40 @@ class YoloTrainingPipeline:
                     f"{job.task} dataset YAML is missing required YOLO keys: {', '.join(missing)}. "
                     f"File: {job.data_path}"
                 )
+            self._validate_class_names(job.task, dataset_config["names"], job.data_path)
         job.output_model.parent.mkdir(parents=True, exist_ok=True)
         job.project_dir.mkdir(parents=True, exist_ok=True)
+
+    def _validate_class_names(self, task: str, dataset_names: Any, data_path: Path) -> None:
+        expected_classes = self.class_map.get(task, {}).get("classes")
+        if not expected_classes:
+            raise ValueError(
+                f"Runtime class mapping is missing for task '{task}': {self.class_map_path}"
+            )
+        expected = self._ordered_class_names(expected_classes, f"{self.class_map_path}:{task}")
+        actual = self._ordered_class_names(dataset_names, f"{data_path}:names")
+        if actual != expected:
+            raise ValueError(
+                f"{task} dataset class order does not match runtime mapping. "
+                f"expected={expected}, actual={actual}, data={data_path}, class_map={self.class_map_path}"
+            )
+
+    @staticmethod
+    def _ordered_class_names(value: Any, source: str) -> list[str]:
+        if isinstance(value, list):
+            return [str(name) for name in value]
+        if isinstance(value, dict):
+            try:
+                indexed = {int(key): str(name) for key, name in value.items()}
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"class IDs must be integers: {source}") from exc
+            expected_ids = list(range(len(indexed)))
+            if sorted(indexed) != expected_ids:
+                raise ValueError(
+                    f"class IDs must be contiguous from 0 in {source}: found={sorted(indexed)}"
+                )
+            return [indexed[index] for index in expected_ids]
+        raise ValueError(f"class names must be a list or ID-to-name mapping: {source}")
 
     def train(self, job: TrainingJob, dry_run: bool = False, require_dataset: bool = True) -> TrainingResult:
         self.validate_job(job, require_dataset=require_dataset)

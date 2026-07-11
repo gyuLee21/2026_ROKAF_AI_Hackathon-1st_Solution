@@ -33,7 +33,7 @@ def calibrate_checkerboard_camera(
     board_width: int,
     board_height: int,
     square_size_mm: float,
-    min_images: int = 5,
+    min_images: int = 15,
     debug_dir: Path | None = None,
     logger: logging.Logger | None = None,
 ) -> CameraProfile:

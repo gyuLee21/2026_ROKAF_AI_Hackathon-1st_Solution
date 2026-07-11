@@ -19,7 +19,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--board-width", type=int, default=9)
     parser.add_argument("--board-height", type=int, default=6)
     parser.add_argument("--square-size-mm", type=float, default=25.0)
-    parser.add_argument("--min-images", type=int, default=5)
+    parser.add_argument("--min-images", type=int, default=15)
     parser.add_argument("--force-calibration", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     return parser

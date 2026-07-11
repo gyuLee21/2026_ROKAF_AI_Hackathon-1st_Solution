@@ -94,6 +94,7 @@ class SahiInferenceEngine:
                 model_path=str(self.model_path),
                 confidence_threshold=float(self.config.get("conf", 0.20)),
                 device=str(self.config.get("device", "cuda")),
+                image_size=int(self.config.get("imgsz", self.config.get("slice_width", 640))),
             )
             return self._model
         except Exception as exc:

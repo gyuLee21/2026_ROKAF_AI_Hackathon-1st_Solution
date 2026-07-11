@@ -21,7 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--board-width", type=int, default=9, help="Checkerboard inner corner count along width.")
     parser.add_argument("--board-height", type=int, default=6, help="Checkerboard inner corner count along height.")
     parser.add_argument("--square-size-mm", type=float, default=25.0)
-    parser.add_argument("--min-images", type=int, default=5)
+    parser.add_argument("--min-images", type=int, default=15)
     parser.add_argument("--debug-dir", type=Path, default=Path("data/calibration/dji_neo2/debug"))
     parser.add_argument("--report-dir", type=Path, default=Path("data/calibration/dji_neo2/reports"))
     parser.add_argument("--dry-run", action="store_true")
@@ -58,4 +58,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
