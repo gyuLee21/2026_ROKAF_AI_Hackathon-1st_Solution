@@ -18,7 +18,7 @@ class SahiUXODetector:
         model_path: Path,
         class_map: dict,
         config: dict[str, Any],
-        dummy_if_missing: bool = True,
+        dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
         self.engine = SahiInferenceEngine(

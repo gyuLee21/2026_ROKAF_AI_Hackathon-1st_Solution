@@ -32,7 +32,7 @@ DEFAULT_CONFIG = {
         "max_images": 3,
         "process_latest_only": True,
         "save_debug_images": True,
-        "dummy_if_model_missing": True,
+        "dummy_if_model_missing": False,
     },
 }
 
@@ -70,4 +70,3 @@ def load_all_configs(config_path: str | Path = "configs/mission.yaml") -> dict[s
 def ensure_directories(config: dict[str, Any]) -> None:
     for raw in config.get("paths", {}).values():
         Path(raw).mkdir(parents=True, exist_ok=True)
-

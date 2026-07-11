@@ -28,7 +28,7 @@ class SahiInferenceEngine:
         config: dict[str, Any],
         normalize_label: Callable[[str], str] | None = None,
         dummy_factory: Callable[[np.ndarray, str], list[RawDetection]] | None = None,
-        dummy_if_missing: bool = True,
+        dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
         self.task_name = task_name
@@ -82,9 +82,11 @@ class SahiInferenceEngine:
         if self._model_failed:
             return None
         if not self.model_path.exists():
-            self.logger.warning("%s model missing for SAHI", self.task_name)
-            self._model_failed = True
-            return None
+            if self.dummy_if_missing:
+                self.logger.warning("%s model missing for SAHI; using explicit dummy mode", self.task_name)
+                self._model_failed = True
+                return None
+            raise FileNotFoundError(f"{self.task_name} model not found: {self.model_path}")
         try:
             os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
             from sahi import AutoDetectionModel
@@ -98,9 +100,11 @@ class SahiInferenceEngine:
             )
             return self._model
         except Exception as exc:
-            self.logger.warning("%s SAHI model load failed: %s", self.task_name, exc)
-            self._model_failed = True
-            return None
+            if self.dummy_if_missing:
+                self.logger.warning("%s SAHI model load failed; using explicit dummy mode: %s", self.task_name, exc)
+                self._model_failed = True
+                return None
+            raise RuntimeError(f"{self.task_name} SAHI model load failed: {exc}") from exc
 
     def _to_raw(self, obj) -> RawDetection:
         category_name = str(getattr(obj.category, "name", "unknown")).lower()
@@ -118,7 +122,9 @@ class SahiInferenceEngine:
 
     def _predict_plain_yolo(self, image: np.ndarray) -> list[RawDetection]:
         if not self.model_path.exists():
-            return []
+            if self.dummy_if_missing:
+                return self._dummy(image, "plain_yolo_missing")
+            raise FileNotFoundError(f"{self.task_name} model not found: {self.model_path}")
         try:
             if self._plain_model is None:
                 from ultralytics import YOLO
@@ -147,8 +153,10 @@ class SahiInferenceEngine:
                     )
             return detections
         except Exception as exc:
-            self.logger.warning("%s plain YOLO fallback failed: %s", self.task_name, exc)
-            return []
+            if self.dummy_if_missing:
+                self.logger.warning("%s plain YOLO fallback failed; using explicit dummy mode: %s", self.task_name, exc)
+                return self._dummy(image, "plain_yolo_failed")
+            raise RuntimeError(f"{self.task_name} plain YOLO fallback failed: {exc}") from exc
 
     def _dummy(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
         if not self.dummy_if_missing or self.dummy_factory is None:

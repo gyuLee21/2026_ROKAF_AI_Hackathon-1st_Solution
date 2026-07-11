@@ -21,7 +21,7 @@ class FacilityCloseupDetector:
         conf: float,
         class_map: dict,
         sahi_config: dict[str, Any] | None = None,
-        dummy_if_missing: bool = True,
+        dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
         config = dict(sahi_config or {})

@@ -518,7 +518,7 @@ class EventMissionPipeline:
     def _make_overview_damage_detector(self) -> OverviewDamageDetector:
         class_map = self.config.get("class_map", {})
         model_paths = self.config.get("model_paths", {}).get("models", {})
-        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True))
+        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
         damage_cfg = model_paths.get("overview_damage", {})
         return OverviewDamageDetector(
             Path(damage_cfg.get("path", "models/overview_damage/best.pt")),
@@ -531,7 +531,7 @@ class EventMissionPipeline:
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
         model_paths = self.config.get("model_paths", {}).get("models", {})
-        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True))
+        dummy = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
         closeup_model_cfg = model_paths.get("facility_closeup", {})
         closeup_cfg = self.event_cfg.get("facility_closeup", {})
         return FacilityCloseupDetector(
@@ -551,6 +551,6 @@ class EventMissionPipeline:
             model_path=Path(uxo_cfg.get("path", "models/uxo/best.pt")),
             class_map=self.config.get("class_map", {}),
             config=self.event_cfg.get("sahi_uxo", {}),
-            dummy_if_missing=bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", True)),
+            dummy_if_missing=bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False)),
             logger=self.logger,
         )

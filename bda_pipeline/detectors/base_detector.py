@@ -24,7 +24,7 @@ class BaseDetector:
         imgsz: int,
         conf: float,
         class_names: dict[int, str] | None = None,
-        dummy_if_missing: bool = True,
+        dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
         self.model_path = model_path

@@ -70,7 +70,7 @@ def _model_cfg(config: dict[str, Any], name: str) -> dict[str, Any]:
 def _make_detectors(config: dict[str, Any], logger: logging.Logger):
     class_map = config.get("class_map", {})
     model_paths = config.get("model_paths", {}).get("models", {})
-    dummy = bool(config.get("pipeline", {}).get("dummy_if_model_missing", True))
+    dummy = bool(config.get("pipeline", {}).get("dummy_if_model_missing", False))
     overview_cfg = model_paths.get("overview_damage", {})
     uxo_cfg = model_paths.get("uxo", {})
     return [
@@ -159,6 +159,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
     config = load_all_configs(args.config)
     ensure_directories(config)
 
+    if args.allow_dummy_models:
+        config.setdefault("pipeline", {})["dummy_if_model_missing"] = True
+
     if args.mission_code:
         config["mission"]["mission_code"] = args.mission_code
 
@@ -179,6 +182,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
         skip_validation=args.skip_validation,
         debug=args.debug,
     )
+    if settings.send and config.get("pipeline", {}).get("dummy_if_model_missing", False):
+        raise ValueError("dummy model mode is forbidden when server sending is enabled")
 
     mission_code = config["mission"]["mission_code"]
     dry_run = not settings.send
@@ -260,9 +265,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
     timings["image_wait_time"] = time.perf_counter() - image_t
 
     synthetic = False
+    if not images and not args.allow_dummy_models:
+        raise RuntimeError("no input images found; synthetic input is allowed only by the dry-run entrypoint")
     if not images:
         synthetic = True
-        logger.warning("no input images found; using synthetic dry-run image")
+        logger.warning("no input images found; using explicit dry-run synthetic image")
     _state(logger, "IMAGE_RECEIVED")
 
     detectors = _make_detectors(config, logger)
@@ -379,6 +386,7 @@ def build_parser() -> argparse.ArgumentParser:
     watch_group.add_argument("--watch", dest="watch", action="store_true", default=None, help="Override YAML and keep watching for images.")
     watch_group.add_argument("--no-watch", dest="watch", action="store_false", help="Override YAML and collect images once.")
     parser.add_argument("--poll-sec", type=float, default=None, help="Polling interval for --watch event mode.")
+    parser.add_argument("--allow-dummy-models", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 

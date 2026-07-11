@@ -30,7 +30,7 @@ adb:
   ignore_existing_on_start: true
 pipeline:
   save_debug_images: true
-  dummy_if_model_missing: true
+  dummy_if_model_missing: false
 event_pipeline:
   watcher:
     stable_polls: 2

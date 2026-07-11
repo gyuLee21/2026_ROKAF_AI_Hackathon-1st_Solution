@@ -30,6 +30,7 @@ def main(argv: list[str] | None = None) -> int:
         "0",
         "--dry-run",
         "--skip-gemini",
+        "--allow-dummy-models",
     ]
     if args.debug:
         forwarded.append("--debug")

@@ -16,6 +16,7 @@ def test_dummy_pipeline_generates_json():
             "--skip-gemini",
             "--max-images",
             "0",
+            "--allow-dummy-models",
         ]
     )
     assert code == 0
