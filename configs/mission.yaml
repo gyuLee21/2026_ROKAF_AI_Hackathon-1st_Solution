@@ -49,8 +49,12 @@ event_pipeline:
     undistort_enabled: true
     required: true
     camera_profile: "configs/camera/dji_neo2.yaml"
+  candidate_crops:
+    # Broad overlapping BEV search regions: RW, TW-A, TW-B, RW+TW, FA top/bottom.
+    margin_px: 250
+    max_crops: 6
+    sift_nfeatures: 4000
   registration:
-    map_sift_nfeatures: 12000
     low_sift_nfeatures: 4000
     lowe_ratio: 0.75
     matcher: "flann"

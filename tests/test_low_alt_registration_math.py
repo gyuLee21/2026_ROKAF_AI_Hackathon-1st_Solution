@@ -1,6 +1,6 @@
 import numpy as np
 
-from bda_pipeline.vision.low_alt_registration import compose_bev_to_world
+from bda_pipeline.vision.low_alt_registration import compose_bev_to_world, compose_low_to_world
 from bda_pipeline.vision.map_geometry import inlier_coverage_ratio, transform_point
 
 
@@ -10,6 +10,20 @@ def test_low_to_world_composition_applies_bev_scale():
         dtype=float,
     )
     h_low_to_world = compose_bev_to_world(h_low_to_bev, scale_px_per_cm=10)
+
+    assert transform_point(h_low_to_bev, (20, 30)) == (1020.0, 530.0)
+    assert transform_point(h_low_to_world, (20, 30)) == (102.0, 53.0)
+
+
+def test_crop_offset_is_restored_before_world_conversion():
+    h_low_to_crop = np.eye(3, dtype=float)
+
+    h_low_to_bev, h_low_to_world = compose_low_to_world(
+        h_low_to_crop,
+        crop_x0_px=1000,
+        crop_y0_px=500,
+        scale_px_per_cm=10,
+    )
 
     assert transform_point(h_low_to_bev, (20, 30)) == (1020.0, 530.0)
     assert transform_point(h_low_to_world, (20, 30)) == (102.0, 53.0)

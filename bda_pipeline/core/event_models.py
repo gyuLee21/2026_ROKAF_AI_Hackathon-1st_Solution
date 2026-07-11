@@ -45,10 +45,39 @@ class GlobalMapFeatures:
 
 
 @dataclass
+class CandidateCrop:
+    crop_id: str
+    x0_px: int
+    y0_px: int
+    width_px: int
+    height_px: int
+    zones: list[str]
+    image_path: Path | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["image_path"] = str(self.image_path) if self.image_path else None
+        return data
+
+
+@dataclass
+class CachedCandidateCrop:
+    crop: CandidateCrop
+    image: Any
+    keypoints: Any = None
+    descriptors: Any = None
+
+    @property
+    def feature_count(self) -> int:
+        return len(self.keypoints or [])
+
+
+@dataclass
 class GeoMatchResult:
     ok: bool
     image_id: str
     registration_source: str | None = None
+    best_crop_id: str | None = None
     h_low_to_world_cm: list[list[float]] | None = None
     h_low_to_bev_px: list[list[float]] | None = None
     inlier_count: int = 0

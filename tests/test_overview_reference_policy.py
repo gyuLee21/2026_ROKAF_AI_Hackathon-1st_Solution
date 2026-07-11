@@ -6,7 +6,7 @@ import numpy as np
 
 import bda_pipeline.pipeline.event_pipeline as event_module
 from bda_pipeline.core.config_loader import load_yaml
-from bda_pipeline.core.event_models import OverviewMap
+from bda_pipeline.core.event_models import CandidateCrop, CachedCandidateCrop, OverviewMap
 from bda_pipeline.core.mission_state import MissionState
 from bda_pipeline.core.models import HomographyResult
 from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
@@ -40,7 +40,7 @@ def _homography() -> HomographyResult:
 
 
 def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
-    calls = {"build": 0, "observe": 0, "features": 0}
+    calls = {"build": 0, "observe": 0, "crop_cache": 0}
     sent: list[set[str]] = []
 
     class _OverviewBuilder:
@@ -60,11 +60,16 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
     pipeline.zone_mapper = mapper
     pipeline.overview_builder = _OverviewBuilder()
-    pipeline.map_feature_builder = SimpleNamespace(
-        build=lambda bev, map_version: calls.__setitem__("features", calls["features"] + 1)
-        or SimpleNamespace(feature_count=100, map_version=map_version)
+    crop = CandidateCrop("rw", 0, 0, 100, 100, ["RW-01"])
+    pipeline.crop_builder = SimpleNamespace(
+        build=lambda bev, out_dir: [crop],
+        build_cache=lambda bev, crops, sift_nfeatures: calls.__setitem__(
+            "crop_cache", calls["crop_cache"] + 1
+        )
+        or [CachedCandidateCrop(crop=crop, image=bev, keypoints=[object()], descriptors=np.ones((1, 128)))],
     )
-    pipeline.map_feature_cache = None
+    pipeline.crop_sift_nfeatures = 100
+    pipeline.crop_cache = []
     pipeline.overview_damage_detector = SimpleNamespace(predict=lambda *args: [])
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.json_builder = SimpleNamespace()
@@ -90,7 +95,7 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline._process_overview("overview_001", Path("one.jpg"), image, [])
     pipeline._process_overview("overview_002", Path("two.jpg"), image, [])
 
-    assert calls == {"build": 1, "observe": 1, "features": 1}
+    assert calls == {"build": 1, "observe": 1, "crop_cache": 1}
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"

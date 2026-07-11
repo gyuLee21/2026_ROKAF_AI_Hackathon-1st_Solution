@@ -29,7 +29,7 @@ def _pipeline(geo: GeoMatchResult, events: list[str]) -> EventMissionPipeline:
     pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
     pipeline.state.map_state = SimpleNamespace(map_version=1)
     pipeline.zone_mapper = mapper
-    pipeline.map_feature_cache = SimpleNamespace(map_version=1)
+    pipeline.crop_cache = [SimpleNamespace(crop=SimpleNamespace(crop_id="test"))]
     pipeline.registrar = SimpleNamespace(
         estimate=lambda *args: events.append("sift") or geo,
     )
