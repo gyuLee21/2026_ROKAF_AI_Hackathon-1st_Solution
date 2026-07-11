@@ -100,7 +100,7 @@ undistort.py
 - `configs/camera/dji_neo2.yaml` 저장/로드
 - 저장된 profile로 이미지 undistort
 
-현재 기본 구현은 checkerboard 기반입니다. ChArUco는 추후 필요 시 확장합니다.
+현재 기본 구현은 9x6 inner-corner checkerboard와 최소 15장의 유효 이미지를 사용합니다. ChArUco는 추후 필요 시 확장합니다.
 
 이 경로는 mission 판단 로직, YOLO detector, JSON 생성 로직과 분리합니다.
 

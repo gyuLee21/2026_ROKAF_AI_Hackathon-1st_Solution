@@ -236,7 +236,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> 해당 FA 구역의 facility damage SAHI 실행
       -> facility state 변경 시 facility_status.json 전송
    -> 예약이 없으면 geolocation pipeline
-      -> 현재 BEV map이 없으면 pending 저장
+      -> 첫 기준 BEV map이 없으면 이미지를 거부하고 overview 재촬영 요구
       -> SIFT + USAC_MAGSAC으로 H_low_to_map 계산
       -> 정합 실패면 detector를 실행하지 않고 geo_failed 기록
       -> 이미지 중심이 FA이면 다음 비-overview 이미지 1장을 근접샷으로 예약
@@ -253,7 +253,8 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
 - UXO SAHI는 `event_pipeline.sahi_uxo`, 시설 근접샷 SAHI는 `event_pipeline.facility_closeup.sahi`에서 조절합니다.
-- 전체-map/저고도 SIFT 특징 수, MAGSAC threshold, UXO cluster 병합 거리는 모두 `event_pipeline` 설정에서 조절합니다.
+- UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
+- 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
 
 여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 한 이미지 내부에서는 CPU SIFT가 먼저 위치를 확정하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
 
@@ -273,7 +274,7 @@ data/archive/homography_cache.json
 
 ## Camera Calibration / Undistort 준비
 
-DJI Neo2를 받은 뒤 먼저 checkerboard 이미지를 촬영해 카메라 profile을 생성합니다. 이 작업은 대회 전 사전 준비입니다.
+DJI Neo2를 받은 뒤 checkerboard 이미지를 최소 15장 촬영해 camera profile을 생성합니다. 보드는 같은 위치에만 두지 말고 화면 중앙/모서리, 거리, 기울기를 바꿔 촬영해야 합니다. 여기서 15장은 촬영 파일 수가 아니라 checkerboard corner 검출에 성공한 유효 이미지 수입니다.
 
 ```bash
 python -m bda_pipeline.app.calibrate_camera \
@@ -289,6 +290,8 @@ python -m bda_pipeline.app.calibrate_camera \
 ```bash
 python -m bda_pipeline.app.prepare --dry-run
 ```
+
+기존 profile을 새 checkerboard 촬영값으로 다시 만들려면 `python -m bda_pipeline.app.prepare --force-calibration`을 사용합니다.
 
 학습 데이터용 이미지 폴더를 undistort하려면:
 
@@ -324,6 +327,8 @@ dataset/
    ├─ train/
    └─ val/
 ```
+
+학습 시작 전 `data.yaml`의 `names` 순서를 `configs/class_map.yaml`과 비교합니다. 순서가 다르면 class ID가 잘못 해석될 수 있으므로 학습을 중단합니다.
 
 학습 계획만 확인:
 
@@ -367,6 +372,8 @@ models/building_exterior/best.pt
 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 5000x4000 BEV 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
+
+현재 입력 크기는 학습과 추론 모두 overview `1280`, UXO `1024`, facility close-up `1024`로 맞춰져 있습니다. UXO와 facility close-up은 1024 tile을 SAHI로 처리합니다.
 
 ## Server Send
 
@@ -419,7 +426,8 @@ runs/<timestamp>/json/
 ## Troubleshooting
 
 - ADB 없음: `adb`가 PATH에 있는지 확인하고, local source로도 실행 가능하게 준비합니다.
-- 이미지 없음: synthetic dummy image로 dry-run은 계속 진행됩니다.
+- batch dry-run에서 입력 이미지가 전혀 없음: 명시적으로 synthetic dummy image를 생성합니다.
+- mission 이미지 파일 손상/디코딩 실패: synthetic으로 대체하지 않고 해당 파일 처리를 실패시킵니다.
 - Homography 실패: cache가 있으면 cache를 쓰고, 없으면 image-size fallback으로 진행합니다.
 - 모델 없음: dummy detector가 샘플 결과를 생성합니다.
 - Gemini 실패: `GEMINI_API_KEY`가 없거나 API 오류가 나면 템플릿 보고서를 생성합니다.

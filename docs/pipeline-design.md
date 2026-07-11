@@ -50,7 +50,7 @@ first image
 -> 실패: 첫 overview 실패로 기록하고 재촬영 필요
 ```
 
-현재 코드는 첫 이미지에서 ArUco가 부족하면 map이 없으므로 low-alt pending으로 보관하는 수준입니다. `first_image_requires_overview`로 명시적으로 거부하고 경고 상태를 남기는 강한 검증은 아직 구현해야 합니다.
+`require_initial_overview: true`이므로 유효한 기준 map이 없는 상태에서 ArUco 4개가 보이지 않는 이미지는 처리하지 않고 명시적으로 실패시킵니다. 파일 감시는 계속되며, 다음 유효 overview 사진으로 다시 시도할 수 있습니다.
 
 ### 3. 중앙 ImageRouter
 
@@ -280,10 +280,13 @@ CPU/GPU 실행 원칙:
 저고도 사진 overlap 때문에 같은 UXO가 여러 장에 잡히면 다음 기준으로 하나의 cluster에 병합합니다.
 
 - 같은 zone이어야 함
-- map/world 좌표 거리가 설정값 이하여야 함
+- 대회 규칙에 따라 같은 zone에는 거리에 관계없이 cluster를 하나만 유지
 - 대표 관측은 inlier 수, confidence, reprojection error를 비교해 선택
 - source image 목록과 관측 횟수는 누적
-- 새 사진에서 미검출됐다는 이유만으로 기존 UXO를 바로 삭제하지 않음
+- 새 사진에서 미검출됐다는 이유만으로 기존 UXO를 삭제하지 않음
+- 사진에 포함되지 않거나 잘린 zone에 대해서도 부재 판정을 만들지 않음
+
+즉 cluster는 객체 자체를 새로 생성하는 알고리즘이 아니라, overlap 촬영에서 같은 불발탄에 대한 여러 양성 관측을 묶는 state 단위입니다. 현재 정책은 positive-only이며 시간상 나중 사진을 자동 우선하지 않습니다.
 
 ### 9. MissionState와 변경 JSON 전송
 
@@ -307,7 +310,7 @@ UXO 규칙:
 - 같은 구역의 중복 관측은 confidence와 geo quality 기준으로 대표값 갱신
 - 추가 촬영으로 새 UXO가 확인되거나 종류/구역/개수가 달라지면 state 변경
 
-현재 구현은 같은 zone + 거리 기준 cluster 병합까지 되어 있지만, 같은 zone에서 멀리 떨어진 두 cluster가 생기는 것을 막는 **zone별 최대 1개 강제 정책은 아직 구현해야 합니다.**
+현재 구현은 `uxo_one_per_zone: true`로 zone별 최대 1개를 강제합니다. 같은 zone에서 type이 다르게 검출되면 inlier 수, confidence, reprojection error 순으로 더 좋은 관측의 type을 대표값으로 사용합니다.
 
 시설 규칙:
 
@@ -347,12 +350,14 @@ state update
 - router는 flow 선택만 하고 vision/model/JSON 세부 로직을 갖지 않음
 - training과 calibration은 main event pipeline에서 import하거나 실행하지 않음
 - 모든 실패는 route, image_id, geo quality, target, state change와 함께 로그로 남김
+- 학습 시작 전 각 `data.yaml names`의 ID 순서를 런타임 `class_map.yaml`과 비교하고 불일치하면 중단
+- overview는 1280, UXO와 facility close-up은 학습/추론 모두 1024로 유지
 
 현장 우선 보강 순서는 다음입니다.
 
-1. 첫 이미지 overview 강제 정책
-2. overview의 FA/RW/TW crop별 detector dispatch
-3. UXO zone별 최대 1개 state 제약
+1. overview의 실제 경기장 ArUco ID/좌표와 polygon 확정
+2. 실제 저고도 사진으로 SIFT/MAGSAC threshold 검증
+3. 모델별 confidence와 SAHI batch 크기 benchmark
 4. facility target 취소/만료 및 잘못된 촬영 순서 복구
 5. 실패 JSON과 마지막 성공 hash의 디스크 영속화
 6. 실제 모델과 GPU 환경에서 SAHI batch size 및 VRAM 튜닝
@@ -609,7 +614,7 @@ overview:
 low-alt (ArUco 4개 없음):
 
 ```text
-1. 유효한 overview map이 없으면 pending 저장
+1. 유효한 overview map이 없으면 initial overview required 오류로 거부
 2. 저고도 SIFT와 전체 BEV FLANN matching 1회
 3. USAC_MAGSAC으로 H_low_to_bev_px 계산 및 inlier coverage 검증
 4. scale inverse를 붙여 H_low_to_world_cm 계산
@@ -659,6 +664,7 @@ event_pipeline:
     slice_width: 1024
     conf: 0.20
   state:
+    uxo_one_per_zone: true
     uxo_merge_distance_cm: 30.0
 ```
 
@@ -761,7 +767,7 @@ image
 
 - crop-per-zone 방식을 활주로/유도로까지 확장하는 것: 반려. 저고도 정합도 후보 crop 반복 비교 대신 전체 BEV descriptor cache와 단일 FLANN/MAGSAC을 사용한다.
 - 고고도 overview에서도 불발탄을 같이 학습/탐지: 보류(우선순위 낮음). 핵심 흐름 안정화 후 시간 남으면 추가 검토.
-- "구간당 불발탄 최대 1개" 등 불확실한 규정은 코드에 하드코딩하지 않고 config 값으로 분리, 대회 당일 공지 확인 후 조정.
+- "구간당 불발탄 최대 1개"는 `uxo_one_per_zone` config로 분리하고 현재 `true`로 확정.
 - 건물 외형(종류)으로 시설물을 식별하는 방식: 반려. 위 참고.
 
 ## 앞으로 계속 추적할 TODO
@@ -772,12 +778,11 @@ image
 - 실제 대회장 BEV map에서 전체-map SIFT 특징 수와 정합 threshold 튜닝
 - SIFT/MAGSAC threshold 현장 이미지 기준으로 조정
 - low-alt geo 실패 이미지 재처리/리포트 강화
-- UXO cluster merge distance 현장 스케일 기준 재조정
+- 서로 다른 zone 경계 부근에서 동일 UXO가 양쪽으로 흔들리는 사례 검증
 - SAHI tile size, overlap, confidence GPU 속도 기준 튜닝
 - DJI Neo2 실제 촬영 파일 메타데이터(exiftool)로 gimbal pitch 필드 존재 여부 확인 (확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환 검토)
 - facility_closeup 모델 weight 확보 및 학습 (현재 dummy fallback)
-- "정합 실패 = 근접 사각샷" 판별 기준의 오탐률(진짜 저고도 UXO 사진인데 정합 실패)을 현장 데이터로 검증하고, 필요하면 LSD 기반 소실점 pitch 추정 보조 신호 추가
-- last_known_position 유효 시간(기본 5초)을 현장 촬영 리듬(수직샷 -> 짐벌 기울임 소요 시간)에 맞게 튜닝
+- 시설 위치 확인샷과 다음 close-up 사이 촬영 순서가 어긋나는 사례 검증
 
 ## 2026-07-11 시나리오 업데이트: 중앙 라우터 기반 운영 흐름
 
@@ -836,7 +841,7 @@ new image
 -> 실패 시 명확한 경고/재촬영 요청 상태로 남김
 ```
 
-현재 구현:
+과거 구현 기록:
 
 ```text
 첫 이미지에서 ArUco 4개가 보이면 overview flow 정상 실행
@@ -844,7 +849,7 @@ new image
 하지만 유효한 map_state가 없으므로 pending_low_alt에 저장됨
 ```
 
-즉, 현재도 큰 사고 없이 멈추지는 않지만, `첫 이미지는 overview여야 한다`는 강한 검증 정책은 아직 없습니다. 다음 구현 단계에서 `first_image_requires_overview` 같은 설정과 명시적 상태를 추가하는 것이 맞습니다.
+현행 구현은 `require_initial_overview: true`로 변경되어, 위 과거 방식 대신 첫 기준 map 전 비-overview 이미지를 명시적으로 거부합니다.
 
 ## 목표 시나리오 상세
 
@@ -924,23 +929,23 @@ new image
 ```text
 구현됨:
   - low-alt image 입력
-  - 유효한 BEV map이 없으면 pending_low_alt 저장
+  - 유효한 BEV map이 없으면 initial overview required 오류
   - 전체 BEV cache와 low-alt image 사이 SIFT + FLANN + USAC_MAGSAC 정합
   - H_low_to_crop_px -> H_low_to_bev_px -> H_low_to_world_cm 합성
   - SAHI-style UXO detector wrapper
   - bbox center를 world/map 좌표로 변환
   - RW/TW polygon 내부만 accept
-  - UXO cluster 기반 MissionState 갱신
+  - UXO zone별 단일 cluster 기반 MissionState 갱신
+  - 미검출을 삭제 신호로 사용하지 않는 positive-only 누적
   - 변경 JSON만 hash 비교 후 전송
 
-부분 구현:
-  - overlap된 여러 이미지에서 동일 UXO merge는 같은 zone + 거리 기준으로 구현됨
-  - 관측 품질 비교는 inlier_count, confidence, reprojection_error 기준으로 단순 구현됨
+구현됨:
+  - overlap된 여러 이미지의 동일 zone UXO를 하나의 cluster로 병합
+  - 관측 품질 비교는 inlier_count, confidence, reprojection_error 기준
+  - 다른 type이 검출되어도 zone당 최종 대표값 하나만 유지
 
 미구현 또는 보강 필요:
-  - 대회 규정상 `한 구간에 UXO 최대 1개` 제한의 강제 적용
-  - 같은 zone에서 두 UXO 후보가 생겼을 때 conflict policy
-  - UXO 미검출이 반복될 때 삭제/유지 정책
+  - zone 경계 좌표 흔들림으로 동일 UXO가 인접 zone에 중복되는 경우의 현장 검증
   - geo 실패 이미지 재처리 정책 고도화
 ```
 
@@ -1057,7 +1062,7 @@ Facility:
 | 중앙 라우터 | 구현 | `ImageRouter` + SIFT 이후 zone dispatch |
 | local inbox 지속 감시 | 구현 | 안정화 검사 후 별도 watcher thread에서 FIFO queue 적재 |
 | 다중 이미지 동시 유입 | 구현 | 모든 완성 이미지를 queue에 넣고 라우터는 순차 처리 |
-| 첫 이미지 overview 강제 | 미구현 | 현재는 marker 없으면 low-alt pending |
+| 첫 이미지 overview 강제 | 구현 | 기준 map 전 비-overview 입력은 명시적으로 실패 |
 | ArUco 4개 overview 판별 | 구현 | `OverviewMapBuilder.is_overview()` |
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
 | 전체 BEV SIFT cache | 구현 | map 갱신 시 descriptor/FLANN index 1회 생성 |
@@ -1069,17 +1074,16 @@ Facility:
 | low-alt SIFT + USAC_MAGSAC | 구현 | `LowAltRegistrar` |
 | bbox center map 좌표 변환 | 구현 | `H_low_to_world_cm` 사용 |
 | RW/TW 내부 UXO만 반영 | 구현 | zone prefix filter |
-| overlap 이미지 UXO merge | 부분 구현 | 같은 zone + 거리 기준 |
-| 한 구간 UXO 최대 1개 | 미구현 | state policy 보강 필요 |
+| overlap 이미지 UXO merge | 구현 | 같은 zone의 양성 관측을 하나의 cluster로 병합 |
+| 한 구간 UXO 최대 1개 | 구현 | `uxo_one_per_zone: true` |
 | 변경 시 JSON 재전송 | 구현 | 성공 hash 비교, 실패 payload pending 재시도 |
 | 건물 외벽 파손 flow | 부분 구현 | FA 위치 확인샷 -> 다음 사진 SAHI, 실제 weight 필요 |
 | tilted camera 판별 | 불필요 | 촬영 순서 기반 pending target을 사용 |
 
 ## 다음 구현 우선순위
 
-1. `ImageRouter` 보강
-   - 현재 분리된 routing에 first image overview requirement 설정 추가
-   - route enum: `OVERVIEW`, `LOW_ALT_UXO`, `BUILDING_EXTERIOR`, `PENDING`, `REJECTED`
+1. 현장 입력 계약 검증
+   - 실제 ArUco ID/좌표, camera profile 해상도, 모델 class metadata 확인
 
 2. State 규칙 강화
    - UXO zone별 최대 1개 정책
