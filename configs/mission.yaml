@@ -59,6 +59,8 @@ event_pipeline:
   low_alt:
     pending_reprocess_on_map_update: true
     run_geo_and_yolo_parallel: true
+  facility_closeup:
+    max_position_age_sec: 5.0
   sahi_uxo:
     slice_height: 1024
     slice_width: 1024
