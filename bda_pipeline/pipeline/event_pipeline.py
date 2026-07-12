@@ -35,6 +35,7 @@ from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.io.local_image_source import LocalImageSource
 from bda_pipeline.pipeline.changed_sender import ChangedJsonSender
 from bda_pipeline.pipeline.image_router import ImageRoute, ImageRouter
+from bda_pipeline.reporting.async_report import AsyncReportCoordinator
 from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuilder
 from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.reporting.report_builder import report_facts_for_result
@@ -147,10 +148,18 @@ class EventMissionPipeline:
         self.overview_damage_detector = self._make_overview_damage_detector()
         self.uxo_detector = self._make_sahi_uxo_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
+        self.report_coordinator = (
+            AsyncReportCoordinator(self.report_generator, logger)
+            if self.report_generator.gemini_enabled
+            else None
+        )
         self.timings: dict[str, Any] = {}
         self.image_timings: list[dict[str, Any]] = []
         self.processed_count = 0
         self._last_report_facts: dict[str, int | str] | None = None
+        self._report_version = 0
+        self._latest_report_requested = 0
+        self._mission_clock_started: float | None = None
 
     def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
         started = time.perf_counter()
@@ -169,6 +178,7 @@ class EventMissionPipeline:
                 # after mission start are never mistaken for prior-round files.
                 prepared_source = self._prepare_watch_source(source)
             mission_clock_started = time.monotonic()
+            self._mission_clock_started = mission_clock_started
             self.changed_sender.send_start_once()
             if not self.dry_run and "start.json" in self.changed_sender.pending_filenames:
                 raise RuntimeError("start.json was not accepted by the dashboard server")
@@ -186,6 +196,8 @@ class EventMissionPipeline:
                 for path in self._collect_once(source, max_images, latest_only):
                     self._dispatch_image(path)
         finally:
+            report_flushed = self._finalize_async_report()
+            self.timings["gemini_report_flushed"] = report_flushed
             if mission_started:
                 # A zero detection is still a competition result. Guarantee all
                 # seven post-start payloads are represented at least once.
@@ -225,8 +237,18 @@ class EventMissionPipeline:
 
     def _processing_deadline(self, mission_clock_started: float) -> float | None:
         execution_cfg = self.config.get("execution", {})
+        policy = str(execution_cfg.get("deadline_policy", "monitor_only")).strip().lower()
         duration = float(execution_cfg.get("mission_duration_sec", 0))
         reserve = float(execution_cfg.get("finalize_reserve_sec", 0))
+        if policy == "monitor_only":
+            self.logger.info(
+                "mission clock started duration=%.1fs deadline_policy=monitor_only; "
+                "image monitoring continues until Ctrl+C or max_images",
+                duration,
+            )
+            return None
+        if policy != "start_json":
+            raise ValueError(f"unsupported execution.deadline_policy: {policy}")
         if duration <= 0:
             return None
         processing_window = max(duration - reserve, 0.0)
@@ -291,13 +313,20 @@ class EventMissionPipeline:
         raise ValueError(f"unsupported image source: {source}")
 
     def _dispatch_image(self, image_path: Path) -> None:
+        self._drain_report_results()
         self.changed_sender.retry_pending()
-        self.process_image(image_path)
+        try:
+            self.process_image(image_path)
+        finally:
+            self._drain_report_results()
 
     def process_image(self, image_path: Path) -> None:
         image_started = time.perf_counter()
         image_id = self._make_image_id(image_path)
         self.processed_count += 1
+        mission_clock = getattr(self, "_mission_clock_started", None)
+        if mission_clock is not None and "first_image_elapsed_sec" not in self.timings:
+            self.timings["first_image_elapsed_sec"] = time.monotonic() - mission_clock
         stages: dict[str, Any] = {"image_id": image_id, "source": str(image_path)}
         stage_started = time.perf_counter()
         image = load_image(image_path)
@@ -461,6 +490,9 @@ class EventMissionPipeline:
         if self._refresh_report_if_changed(force=reference_created):
             self.changed_sender.send_changed({"report.json"})
         self.timings["last_overview_time"] = time.perf_counter() - started
+        mission_clock = getattr(self, "_mission_clock_started", None)
+        if mission_clock is not None and "first_overview_elapsed_sec" not in self.timings:
+            self.timings["first_overview_elapsed_sec"] = time.monotonic() - mission_clock
         self.logger.info(
             "overview processed image_id=%s reference_created=%s reference_map_version=%s map_features=%s reprojection_error=%s",
             image_id,
@@ -480,8 +512,7 @@ class EventMissionPipeline:
         return cache, time.perf_counter() - started
 
     def _refresh_report(self) -> None:
-        result = self.state.to_mission_result()
-        self.state.report_text = self.report_generator.generate(result, self.json_builder)
+        self._refresh_report_if_changed(force=True)
 
     def _refresh_report_if_changed(self, *, force: bool = False) -> bool:
         result = self.state.to_mission_result()
@@ -489,9 +520,67 @@ class EventMissionPipeline:
         previous = getattr(self, "_last_report_facts", None)
         if not force and facts == previous:
             return False
-        self.state.report_text = self.report_generator.generate(result, self.json_builder)
+        coordinator = getattr(self, "report_coordinator", None)
+        if coordinator is None:
+            self.state.report_text = self.report_generator.generate(result, self.json_builder)
+        else:
+            summary, fallback = self.report_generator.prepare(result, self.json_builder)
+            # Publish a valid deterministic report immediately. Gemini works on
+            # the immutable snapshot and may replace it later without blocking
+            # the next image.
+            self.state.report_text = fallback
+            self._report_version = getattr(self, "_report_version", 0) + 1
+            self._latest_report_requested = self._report_version
+            coordinator.submit(
+                self._report_version,
+                summary,
+                result.mission_code,
+                fallback,
+            )
         self._last_report_facts = facts
         return True
+
+    def _drain_report_results(self) -> int:
+        coordinator = getattr(self, "report_coordinator", None)
+        if coordinator is None:
+            return 0
+        applied = 0
+        latest = getattr(self, "_latest_report_requested", 0)
+        for result in coordinator.poll_results():
+            if result.version != latest:
+                self.logger.info(
+                    "discarding stale Gemini report version=%s latest=%s",
+                    result.version,
+                    latest,
+                )
+                continue
+            if result.report != self.state.report_text:
+                self.state.report_text = result.report
+                self.changed_sender.send_changed({"report.json"})
+                applied += 1
+            self.logger.info(
+                "Gemini report completed version=%s applied=%s fallback_error=%s",
+                result.version,
+                bool(applied),
+                bool(result.error),
+            )
+        return applied
+
+    def _finalize_async_report(self) -> bool:
+        coordinator = getattr(self, "report_coordinator", None)
+        if coordinator is None:
+            return True
+        timeout = float(self.config.get("gemini", {}).get("async_flush_timeout_sec", 25.0))
+        flushed = coordinator.flush(timeout)
+        self._drain_report_results()
+        coordinator.close(timeout_sec=0.2)
+        self._drain_report_results()
+        if not flushed:
+            self.logger.warning(
+                "Gemini report did not finish within %.1fs; validated template remains active",
+                timeout,
+            )
+        return flushed
 
     def _process_low_alt(self, image_id: str, image_path: Path, image) -> None:
         started = time.perf_counter()
@@ -699,6 +788,7 @@ class EventMissionPipeline:
                     self._dispatch_image,
                     max_images=max_images,
                     stop_event=stop_event,
+                    idle_handler=self._drain_report_results,
                 )
             finally:
                 if deadline_timer is not None:
@@ -724,6 +814,7 @@ class EventMissionPipeline:
             (max_images <= 0 or processed < max_images)
             and (processing_deadline is None or time.monotonic() < processing_deadline)
         ):
+            self._drain_report_results()
             if source == "adb" and receiver is not None:
                 images = receiver.poll_new_images()
             else:

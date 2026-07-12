@@ -120,6 +120,7 @@ class ImageWatchService:
         handler: Callable[[Path], None],
         max_images: int = 0,
         stop_event: threading.Event | None = None,
+        idle_handler: Callable[[], None] | None = None,
     ) -> ImageWatchStats:
         stop = stop_event or threading.Event()
         stats = ImageWatchStats()
@@ -144,6 +145,11 @@ class ImageWatchService:
                 try:
                     path = self.queue.get(timeout=min(self.poll_sec, 0.5))
                 except Empty:
+                    if idle_handler is not None:
+                        try:
+                            idle_handler()
+                        except Exception:
+                            self.logger.exception("image watcher idle handler failed")
                     continue
                 try:
                     handler(path)
@@ -153,6 +159,11 @@ class ImageWatchService:
                     self.logger.exception("image routing failed path=%s", path)
                 finally:
                     self.queue.task_done()
+                    if idle_handler is not None:
+                        try:
+                            idle_handler()
+                        except Exception:
+                            self.logger.exception("image watcher idle handler failed")
         except KeyboardInterrupt:
             self.logger.info("image watcher interrupted")
         finally:

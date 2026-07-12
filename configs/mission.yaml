@@ -8,12 +8,15 @@ execution:
   max_images: 0  # 0 means keep watching until interrupted
   latest_only: false
   poll_sec: 0.5
-  # Deterministic local report generation avoids an external API stall during 180s.
-  skip_gemini: true
+  # Gemini runs in a background worker; deterministic JSON/image processing never waits for it.
+  skip_gemini: false
   skip_validation: false
   debug: false
   mission_duration_sec: 180
-  # Stop consuming new photos early enough to flush dashboard uploads before landing.
+  # start.json is sent during preparation, so it is not a reliable image cutoff.
+  # monitor_only keeps accepting operator-selected photos until Ctrl+C/max_images.
+  deadline_policy: "monitor_only"
+  # Used only when deadline_policy is explicitly changed to "start_json".
   finalize_reserve_sec: 8
 server:
   dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
@@ -126,6 +129,7 @@ gemini:
   enabled: true
   model: "gemini-2.5-flash"
   timeout_sec: 20
+  async_flush_timeout_sec: 25
   fallback_to_template: true
   system_prompt: >
     You are a Korean military BDA reporting assistant. Use only the structured

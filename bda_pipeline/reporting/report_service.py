@@ -32,13 +32,35 @@ class MissionReportGenerator:
         self.report_builder = report_builder or ReportBuilder()
         self.client = client
 
-    def generate(self, result: MissionResult, json_builder: MissionJsonBuilder) -> str:
+    @property
+    def gemini_enabled(self) -> bool:
+        return bool(self.config.get("gemini", {}).get("enabled", False)) and not self.skip_gemini
+
+    def prepare(
+        self,
+        result: MissionResult,
+        json_builder: MissionJsonBuilder,
+    ) -> tuple[dict[str, Any], str]:
+        """Build immutable Gemini input and the immediately usable fallback."""
         facility_status = json_builder.build_facility_status(result)["facility_status"]
         uxo_items = json_builder.build_uxo_detect(result)["uxo_detect"]
         summary = self.report_builder.summarize(result, facility_status, uxo_items)
         fallback = self.report_builder.build_template(summary)
+        return summary, fallback
+
+    def generate(self, result: MissionResult, json_builder: MissionJsonBuilder) -> str:
+        summary, fallback = self.prepare(result, json_builder)
+        return self.generate_from_summary(summary, result.mission_code, fallback)
+
+    def generate_from_summary(
+        self,
+        summary: dict[str, Any],
+        mission_code: str,
+        fallback: str,
+    ) -> str:
+        """Generate and validate Gemini text from a prepared state snapshot."""
         gemini_cfg = self.config.get("gemini", {})
-        if self.skip_gemini or not gemini_cfg.get("enabled", False):
+        if not self.gemini_enabled:
             return fallback
 
         client = self.client or GeminiReportClient(
@@ -64,7 +86,7 @@ class MissionReportGenerator:
         for attempt in range(1, 3):
             try:
                 payload = client.generate_report(summary, schema)
-                if payload.get("mission_code") != result.mission_code:
+                if payload.get("mission_code") != mission_code:
                     raise ValueError("Gemini response mission_code does not match the mission")
                 report = payload.get("report")
                 if not isinstance(report, str):

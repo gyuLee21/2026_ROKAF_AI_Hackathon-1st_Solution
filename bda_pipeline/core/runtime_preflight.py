@@ -101,17 +101,28 @@ def _check_configuration(
         report.errors.append("server.retry_count must be at least one")
 
     execution_cfg = config.get("execution", {})
+    deadline_policy = str(execution_cfg.get("deadline_policy", "monitor_only")).strip().lower()
     mission_duration = float(execution_cfg.get("mission_duration_sec", 0))
     finalize_reserve = float(execution_cfg.get("finalize_reserve_sec", 0))
     flush_timeout = float(server_cfg.get("async_flush_timeout_sec", 0))
     if operational and mission_duration != 180:
         report.errors.append("execution.mission_duration_sec must be 180 for this competition")
-    if finalize_reserve <= 0 or finalize_reserve >= mission_duration:
-        report.errors.append("execution.finalize_reserve_sec must be between zero and mission_duration_sec")
-    elif flush_timeout > finalize_reserve:
-        report.errors.append("server.async_flush_timeout_sec must not exceed finalize_reserve_sec")
+    if deadline_policy not in {"monitor_only", "start_json"}:
+        report.errors.append("execution.deadline_policy must be monitor_only or start_json")
+    elif deadline_policy == "start_json" and (
+        finalize_reserve <= 0 or finalize_reserve >= mission_duration
+    ):
+        report.errors.append(
+            "execution.finalize_reserve_sec must be between zero and mission_duration_sec "
+            "when deadline_policy is start_json"
+        )
+    elif deadline_policy == "start_json" and flush_timeout > finalize_reserve:
+        report.errors.append(
+            "server.async_flush_timeout_sec must not exceed finalize_reserve_sec "
+            "when deadline_policy is start_json"
+        )
     else:
-        report.checks.append("mission_deadline_and_flush_reserve")
+        report.checks.append("mission_deadline_policy")
 
     configured_wire = config.get("wire_format", {}).get("values", {})
     for category, allowed in CANONICAL_WIRE_VALUES.items():
@@ -376,6 +387,11 @@ def run_preflight(
                 report.warnings.append(f"environment: {detail}")
         else:
             report.errors.append(detail)
+    if require_gemini:
+        if os.environ.get("GEMINI_API_KEY"):
+            report.checks.append("gemini_api_key")
+        else:
+            report.errors.append("GEMINI_API_KEY is required when Gemini reporting is enabled")
     if check_server_tcp:
         issue = _check_server_tcp(config, server_timeout_sec)
         if issue:

@@ -45,3 +45,20 @@ def test_directory_watcher_can_ignore_files_present_at_start(tmp_path: Path):
     new_image = tmp_path / "new.jpg"
     new_image.write_bytes(b"new")
     assert watcher.poll_ready() == [new_image]
+
+
+def test_image_watch_service_runs_idle_handler_while_waiting(tmp_path: Path):
+    watcher = DirectoryImageWatcher(tmp_path, stable_polls=1)
+    service = ImageWatchService(watcher, poll_sec=0.01)
+    idle_calls: list[int] = []
+
+    def _idle():
+        idle_calls.append(1)
+        if len(idle_calls) == 2:
+            image = tmp_path / "arrived.jpg"
+            image.write_bytes(b"image")
+
+    stats = service.run(lambda path: None, max_images=1, idle_handler=_idle)
+
+    assert stats.processed == 1
+    assert len(idle_calls) >= 2

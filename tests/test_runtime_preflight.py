@@ -82,3 +82,27 @@ def test_preflight_rejects_unknown_class_threshold_label(tmp_path: Path):
 
     assert not report.ok
     assert any("unsupported labels" in error and "smoke" in error for error in report.errors)
+
+
+def test_preflight_requires_gemini_api_key_when_gemini_is_mandatory(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    report = run_preflight(
+        _ready_config(tmp_path),
+        root=Path.cwd(),
+        check_environment=False,
+        require_gemini=True,
+    )
+
+    assert not report.ok
+    assert "GEMINI_API_KEY is required when Gemini reporting is enabled" in report.errors
+
+
+def test_preflight_rejects_unknown_deadline_policy(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["execution"]["deadline_policy"] = "guess_from_clock"
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("deadline_policy" in error for error in report.errors)

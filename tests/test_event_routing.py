@@ -113,8 +113,26 @@ def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_pa
 def test_processing_deadline_reserves_final_upload_time():
     pipeline = object.__new__(EventMissionPipeline)
     pipeline.config = {
-        "execution": {"mission_duration_sec": 180, "finalize_reserve_sec": 8}
+        "execution": {
+            "mission_duration_sec": 180,
+            "deadline_policy": "start_json",
+            "finalize_reserve_sec": 8,
+        }
     }
     pipeline.logger = logging.getLogger("test_deadline")
 
     assert pipeline._processing_deadline(1000.0) == 1172.0
+
+
+def test_monitor_only_policy_does_not_stop_image_processing_at_172_seconds():
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.config = {
+        "execution": {
+            "mission_duration_sec": 180,
+            "deadline_policy": "monitor_only",
+            "finalize_reserve_sec": 8,
+        }
+    }
+    pipeline.logger = logging.getLogger("test_monitor_only")
+
+    assert pipeline._processing_deadline(1000.0) is None
