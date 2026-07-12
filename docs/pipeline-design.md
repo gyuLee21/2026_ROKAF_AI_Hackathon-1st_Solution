@@ -97,22 +97,23 @@ ArUco 4개 미검출 + facility target 없음
 -> ArUco marker 4개 검출
 -> H_overview_to_world_cm 계산
 -> H_overview_to_bev_px 계산
--> warpPerspective로 5000 x 4000 BEV map 생성
+-> warpPerspective로 4000 x 3200 BEV map 생성
 ```
 
-BEV map은 실제로 평면화하고 resampling한 NumPy/OpenCV 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. DJI Neo 2 원본 최대 사진은 4000x3000이고, world 좌표 `500cm x 400cm`에 scale 10을 적용해 width 5000px x height 4000px 출력 배열을 새로 만듭니다. 보간으로 픽셀 수는 늘지만 원본에 없던 디테일이 생기지는 않습니다.
+BEV map은 실제로 평면화하고 resampling한 NumPy/OpenCV 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. DJI Neo 2 원본 최대 사진은 4000x3000이고, world 좌표 `500cm x 400cm`에 기본 scale 8을 적용해 width 4000px x height 3200px 출력 배열을 만듭니다. 불필요한 확대를 줄인 값이며, 보간으로 원본에 없던 디테일이 생기지는 않습니다.
 
-처음 성공한 overview 한 장만 저고도 정합의 **기준 map**으로 등록합니다. 이때 전체 BEV의 SIFT descriptor와 FLANN index를 한 번 생성하며, 이후 overview가 다시 들어와도 기준 map과 정합 cache는 교체하지 않습니다.
+처음 성공한 overview 한 장만 저고도 정합의 **기준 map**으로 등록합니다. 이때 전체 BEV의 SIFT descriptor와 FLANN index를 한 번 생성하며, 이후 overview가 다시 들어와도 기준 map과 정합 cache는 교체하지 않습니다. 최초 overview에서는 이 CPU 작업을 GPU overview 추론과 동시에 시작하고, 둘 다 성공한 뒤에만 기준 map과 탐지 결과를 반영합니다.
 
 ```text
 첫 유효 overview
--> 5000x4000 기준 BEV 생성 및 고정
--> 전체 BEV SIFT descriptor/FLANN index 1회 생성
--> BEV 전체에 overview_damage YOLO 1회 실행
+-> 4000x3200 기준 BEV 생성
+-> CPU: 전체 BEV SIFT descriptor/FLANN index 1회 생성
+   + GPU: BEV 전체 overview_damage YOLO 1회 실행
+-> 둘 다 성공하면 기준 map과 탐지 결과 확정
 
 후속 overview
 -> 현재 이미지의 ArUco Homography만 계산
--> 고정 좌표계와 같은 5000x4000 임시 BEV 생성
+-> 고정 좌표계와 같은 4000x3200 임시 BEV 생성
 -> overview_damage YOLO만 다시 실행
 -> 기준 BEV, map version, SIFT/FLANN cache는 유지
 ```
@@ -130,7 +131,9 @@ class 3: fire
 - `fire`: bbox 중심이 FA polygon 안에 있을 때만 해당 시설의 `fire` 상태로 반영합니다. 탐지되지 않은 시설은 JSON 생성 시 `normal` 기본값을 채웁니다.
 - 건물 외벽 `destroy`는 이 모델이 아니라 별도의 2장 촬영 `facility_closeup` flow에서 판정합니다.
 
-폭파구별 모양 차이까지 모델이 학습하도록 크기 클래스를 분리합니다. BEV bbox의 world cm 면적은 `bbox_geometry_size_estimate`와 모델 클래스의 일치 여부를 디버그 메타데이터로 남기지만 최종 `size`를 바꾸지는 않습니다. 고고도 overview에는 SAHI나 tile inference를 사용하지 않으며, 5000x4000 BEV 전체를 설정된 `imgsz`로 한 번 추론합니다. 실제 데이터 검증 결과 small/medium/big 혼동이 크면 그때 촬영 고도, `imgsz`, 학습 augmentation 또는 후처리 보강을 조정합니다.
+폭파구별 모양 차이까지 모델이 학습하도록 크기 클래스를 분리합니다. BEV bbox의 world cm 면적은 `bbox_geometry_size_estimate`와 모델 클래스의 일치 여부를 디버그 메타데이터로 남기지만 최종 `size`를 바꾸지는 않습니다. 고고도 overview에는 SAHI나 tile inference를 사용하지 않으며, 4000x3200 BEV 전체를 설정된 `imgsz`로 한 번 추론합니다. 실제 데이터 검증 결과 small/medium/big 혼동이 크면 그때 촬영 고도, `imgsz`, 학습 augmentation 또는 후처리 보강을 조정합니다.
+
+모델의 공통 `conf` 아래에서 클래스별 threshold를 적용할 수 있습니다. threshold는 `configs/model_paths.yaml`에 있으며, 모델 호출에는 가장 낮은 threshold를 사용하고 detector wrapper가 원래 class label별로 최종 필터링합니다. 따라서 `fire`만 높이거나 UXO 종류별로 다르게 조절해도 다른 클래스 후보가 모델 내부에서 먼저 제거되지 않습니다. 숫자는 현장 검증 전 임의로 크게 올리지 않습니다.
 
 ### 5. 저고도 위치 정합과 UXO Flow
 
@@ -146,7 +149,7 @@ undistorted low-alt image
 -> BEV scale inverse를 합성해 H_low_to_world 계산
 ```
 
-5000x4000 map의 SIFT 특징 추출과 FLANN train은 overview map이 갱신될 때 한 번만 수행합니다. 저고도 사진마다 map을 다시 분석하지 않으며, 저고도 SIFT 1회, 캐시된 map index와 FLANN 1회, MAGSAC 1회만 실행합니다. map keypoint가 처음부터 전역 BEV 좌표이므로 crop offset은 필요하지 않습니다.
+4000x3200 map의 SIFT 특징 추출과 FLANN train은 overview map이 갱신될 때 한 번만 수행합니다. 저고도 사진마다 map을 다시 분석하지 않으며, 저고도 SIFT 1회, 캐시된 map index와 FLANN 1회, MAGSAC 1회만 실행합니다. map keypoint가 처음부터 전역 BEV 좌표이므로 crop offset은 필요하지 않습니다.
 
 #### SIFT, FLANN, MAGSAC 역할
 
@@ -223,7 +226,7 @@ CPU SIFT/MAGSAC 완료
 짐벌을 기울여 같은 건물 외벽과 파손 부위를 촬영
 -> 다음 비-overview 이미지가 inbox에 들어옴
 -> pending target이 있으므로 SIFT 없이 FACILITY_CLOSEUP route
--> facility damage SAHI/YOLO 실행
+-> 설정된 facility damage full-frame/SAHI 실행
 -> target에 저장된 FA-xx zone을 결과에 적용
 -> normal 또는 destroy 상태를 MissionState에 병합
 -> pending target은 한 번 소비하고 제거
@@ -231,7 +234,7 @@ CPU SIFT/MAGSAC 완료
 
 overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
 
-### 7. SAHI 공통 실행기의 의미
+### 7. resident YOLO/SAHI 공통 실행기의 의미
 
 `detectors/sahi_inference.py`는 UXO 모델과 시설 파손 모델을 합친 모델이 아닙니다.
 
@@ -245,13 +248,10 @@ FacilityCloseupDetector
   - normal / damage class 해석
 ```
 
-두 detector가 공통으로 필요로 하는 아래 실행 절차만 `SahiInferenceEngine`으로 분리했습니다.
+두 detector가 모델을 한 번만 로드해 재사용하는 공통 실행 절차를 `SahiInferenceEngine`으로 분리했습니다. UXO는 기본 SAHI이고, 시설 파손은 건물 크기를 고려해 full-frame이 기본입니다. `event_pipeline.facility_closeup.inference_mode`를 `sahi`로 바꾸면 같은 resident model로 tile inference를 사용할 수 있습니다.
 
-- 원본 이미지에서 겹치는 tile 생성
-- tile 크기와 overlap 설정 적용
-- 지원되는 SAHI API의 `batch_size`로 여러 tile을 한 GPU batch에서 추론
-- tile bbox를 원본 이미지 좌표로 복원
-- overlap detection 후처리
+- SAHI mode에서는 원본 이미지에서 겹치는 tile 생성, batch 추론, bbox 병합
+- full-frame mode에서는 동일한 SAHI wrapper 내부 Ultralytics model을 새로 로드하지 않고 1회 추론
 - `start.json` 전에 모델을 load하고 blank inference 1회로 CUDA warm-up한 뒤 계속 재사용
 - SAHI 실패 시 plain YOLO fallback
 - 전용 dry-run에서만 활성화되는 dummy 처리
@@ -262,7 +262,8 @@ task별 모델 경로, class 이름, 최종 `Detection` 변환은 각 wrapper de
 
 ```text
 여러 원본 사진: FIFO로 한 장씩 route
-한 원본 사진 내부: SAHI tile 여러 개를 GPU batch로 추론
+UXO 한 원본 사진 내부: SAHI tile 여러 개를 GPU batch로 추론
+시설 한 원본 사진 내부: 기본 full-frame 1회, 설정 시 SAHI
 ```
 
 ### 8. 여러 사진, overlap, CPU/GPU 정책
@@ -272,6 +273,7 @@ task별 모델 경로, class 이름, 최종 `Detection` 변환은 각 wrapper de
 CPU/GPU 실행 원칙:
 
 - undistort와 SIFT/MAGSAC은 CPU 단계입니다.
+- 최초 overview의 전역 SIFT cache 생성은 overview GPU 추론과 겹쳐 실행합니다.
 - 위치 판정 후 UXO 또는 시설 파손 GPU 모델 하나만 실행합니다.
 - crater/fire 통합 overview 모델은 overview flow에서만 실행합니다.
 - detector 모델은 실전 시작 전에 warm-up하고 메모리에 유지해 매 사진마다 다시 로드하지 않습니다.
@@ -287,6 +289,8 @@ CPU/GPU 실행 원칙:
 - 사진에 포함되지 않거나 잘린 zone에 대해서도 부재 판정을 만들지 않음
 
 즉 cluster는 객체 자체를 새로 생성하는 알고리즘이 아니라, overlap 촬영에서 같은 불발탄에 대한 여러 양성 관측을 묶는 state 단위입니다. 현재 정책은 positive-only이며 시간상 나중 사진을 자동 우선하지 않습니다.
+
+폭파구도 positive-only입니다. 후속 overview가 비어 있거나 더 약한 confidence를 내더라도 기존 양성을 지우지 않으며, 같은 zone에서 더 높은 confidence의 관측만 대표 크기/위치를 교체합니다. 대회 최대 5개와 zone당 1개 제한은 계속 적용합니다.
 
 ### 9. MissionState와 변경 JSON 전송
 
@@ -342,20 +346,22 @@ state update
 
 `report.json`은 파일 이벤트 자체가 아니라 보고서에 실제로 포함되는 규칙 기반 값의 signature를 비교한다. 보고 시각은 생성된 문장에는 포함하지만 signature에서는 제외하여, 시간이 흘렀다는 이유로 Gemini를 다시 호출하지 않는다. 현재 보고서에 포함되지 않는 시설/UXO state만 바뀐 경우에도 재전송하지 않는다.
 
-실전 기본값은 외부 Gemini API를 호출하지 않고 동일 규격의 로컬 template을 사용합니다. `--use-gemini`를 명시한 경우에만 아래 Gemini 경로를 사용합니다.
+실전 기본값은 Gemini API를 사용합니다. 다만 이미지 처리 thread가 API를 기다리지 않도록 아래 경로를 비동기 worker로 실행합니다.
 
 ```text
 overview state 확정
 -> 코드가 보고 시각(년/월/일/시/분), 활주로 폭파구 개수, 가용 길이 계산
 -> 길이 기준으로 정상/제한 운용/비상 운용/운용 불가와 운용 여부 확정
--> 구조화 summary만 Gemini에 전달
+-> 검증 가능한 template report.json을 즉시 반영·전송
+-> 구조화 summary의 immutable snapshot만 Gemini worker에 전달
+-> active 요청 1개 + 가장 최신 pending 요청 1개만 유지
 -> 50~100자, 보고 시각 포함, mission_code 일치 검증
 -> 실패 시 1회 재시도
 -> 계속 실패하면 동일한 규격의 규칙 기반 template 사용
 -> report.json schema validation 후 전송
 ```
 
-Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활주로 상태를 재계산하지 않습니다. 생성 결과가 코드가 확정한 값을 누락하거나 길이/시각 규격을 위반하면 제출하지 않습니다.
+Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활주로 상태를 재계산하지 않습니다. 생성 결과가 코드가 확정한 값을 누락하거나 길이/시각 규격을 위반하면 제출하지 않습니다. 대기 중 상태가 더 최신 버전으로 바뀌면 오래된 완료 결과도 main thread에서 폐기합니다. API key와 SDK는 실전 preflight에서 확인하고, 실행 중 timeout은 다음 사진 처리를 막지 않습니다.
 
 2026-07-11 실제 API 검증에서 Gemini가 `폭파구`를 `분화구`로 바꾸는 사례가 한 차례 관찰됐습니다. 따라서 system prompt와 request prompt 모두에 `폭파구` 용어 고정을 명시했고, request prompt에는 별도의 `EXAMPLE123` JSON 예시 답변과 예시 값을 복사하지 말라는 지시를 같이 전달합니다. 후처리는 시각, `폭파구`, 개수, 길이, 상태, 운용 여부가 summary와 정확히 일치하는지 검증합니다. 수정 후 실제 `gemini-2.5-flash` 호출에서 94자 보고서와 전체 계약 통과를 확인했습니다.
 
@@ -366,28 +372,31 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 - marker ID와 실제 좌표는 config에서 변경
 - RW/TW/FA polygon은 field map config에서 변경
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 config에서 변경
-- UXO와 파손 SAHI tile/batch/confidence는 각각 config에서 변경
+- UXO SAHI와 시설 full-frame/SAHI 선택, tile/batch/confidence는 config에서 변경
 - detector는 공통 interface 뒤에 두어 모델 교체가 router에 영향을 주지 않게 함
 - router는 flow 선택만 하고 vision/model/JSON 세부 로직을 갖지 않음
 - training과 calibration은 main event pipeline에서 import하거나 실행하지 않음
 - 모든 실패는 route, image_id, geo quality, target, state change와 함께 로그로 남김
 - 학습 시작 전 각 `data.yaml names`의 ID 순서를 런타임 `class_map.yaml`과 비교하고 불일치하면 중단
 - overview는 1280, UXO와 facility close-up은 학습/추론 모두 1024로 유지
+- 기본 weight 크기는 overview s, UXO m, facility n이며 세 모델은 FP16 resident 방식으로 유지
 
 현장 우선 보강 순서는 다음입니다.
 
 1. overview의 실제 경기장 ArUco ID/좌표와 polygon 확정
 2. 실제 저고도 사진으로 SIFT/MAGSAC threshold 검증
-3. 모델별 confidence와 SAHI batch 크기 benchmark
-4. facility target 취소/만료 및 잘못된 촬영 순서 복구
-5. 실패 JSON과 마지막 성공 hash의 디스크 영속화
-6. 실제 모델과 GPU 환경에서 SAHI batch size 및 VRAM 튜닝
+3. overview 화재 manifest 검증으로 구역 단위 recall이 거의 100%인지 확인
+4. 모델별 클래스 threshold, UXO SAHI batch, 시설 full-frame/SAHI benchmark
+5. facility target 취소/만료 및 잘못된 촬영 순서 복구
+6. 실패 JSON과 마지막 성공 hash의 디스크 영속화
 
 ### 모델별 실전 추론 진단
 
-`bda_pipeline.app.benchmark_model`은 한 번에 하나의 detector만 생성하고 실제 mission config와 detector factory를 재사용한다. overview는 undistort/ArUco/BEV를 포함하고, UXO와 facility close-up은 undistort 후 각 task의 SAHI 설정을 그대로 사용한다. SIFT와 router는 task 선택 속도에 해당하므로 모델 단독 진단에서 제외한다.
+`bda_pipeline.app.benchmark_model`은 한 번에 하나의 detector만 생성하고 실제 mission config와 detector factory를 재사용한다. overview는 undistort/ArUco/BEV를 포함하고, UXO는 SAHI, facility close-up은 선택된 full-frame/SAHI 설정을 그대로 사용한다. SIFT와 router는 task 선택 속도에 해당하므로 모델 단독 진단에서 제외한다.
 
 진단 JSON은 첫 load 추론, 후속 warm 추론, 전처리, P50/P95/최대 시간과 CUDA peak VRAM을 기록한다. 이 결과로 실제 대회장 GPU에서 180초 임무 여유를 실측하며, 시간에 따라 `imgsz`나 tile을 자동으로 낮추는 동적 저정밀 모드는 정확도 변동 위험 때문에 사용하지 않는다.
+
+`bda_pipeline.app.validate_overview_fire`는 정답 FA zone manifest를 받아 같은 overview 전처리와 detector를 실행한 뒤 image-zone pair 기준 recall/precision/FN/FP를 기록한다. 현장에서 `--min-recall 0.99`를 통과하면 overview-only 화재 구조를 유지하며, threshold를 바꿀 때마다 다시 실행한다.
 
 ## 2026-07-08 현재 핵심 결정
 

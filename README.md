@@ -120,7 +120,7 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 12. bbox 중심 pixel 좌표를 world coordinate로 변환
 13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
 14. crater/runway/facility/uxo 분석 수행
-15. 규칙 기반 보고 요소로 로컬 template 보고서 생성; `--use-gemini`일 때만 Gemini 호출 후 규격 검증/fallback
+15. 규칙 기반 template을 즉시 확정하고, 비동기 Gemini worker가 같은 구조화 값으로 보고서를 생성·검증; 실패 시 template 유지
 16. 8개 JSON 생성
 17. JSON schema validation
 18. --send가 있으면 /dashboard_json으로 multipart 전송
@@ -196,7 +196,7 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 두 모드는 동시에 실행되지 않습니다. 실제 대회는 event mode를 기준으로 합니다.
 
-event mode는 첫 overview 분석 후, 그리고 후속 overview에서 활주로 폭파구/가용 길이가 바뀌었을 때 50~100자 보고서를 갱신합니다. 실전 기본값은 로컬 template입니다. `--use-gemini`를 명시한 경우에도 코드가 먼저 보고 시각, 폭파구 개수, 가용 길이, 상태/운용 여부를 확정하며, API 실패나 규격 위반은 같은 규격의 template으로 대체됩니다.
+event mode는 첫 overview 분석 후, 그리고 후속 overview에서 활주로 폭파구/가용 길이가 바뀌었을 때 50~100자 보고서를 갱신합니다. 실전 기본값은 Gemini 사용이며, 코드가 먼저 보고 시각, 폭파구 개수, 가용 길이, 상태/운용 여부와 유효한 template을 확정합니다. Gemini는 별도 worker에서 실행되므로 API 지연 중에도 다음 사진을 처리하고, API 실패나 규격 위반 시 template을 유지합니다.
 
 자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
@@ -212,7 +212,7 @@ event_pipeline:
     ignore_existing_on_start: true
 ```
 
-감시 종료 조건인 `max_images`는 `execution.max_images`에 있습니다. 실전 설정에서 `0`은 이미지 개수 제한이 없다는 뜻이며, 감시는 180초 mission clock과 `finalize_reserve_sec`에 의해 자동 종료됩니다. dry-run에서는 Ctrl+C로 먼저 종료할 수도 있습니다.
+감시 종료 조건인 `max_images`는 `execution.max_images`에 있습니다. 실전 설정에서 `0`은 이미지 개수 제한이 없다는 뜻입니다. 기본 `deadline_policy: monitor_only`에서는 `start.json` 전송 후 172초에 자동 종료하지 않고 Ctrl+C까지 계속 감시합니다. 시작 시각 기준 자동 종료가 실제로 필요할 때만 `deadline_policy: start_json`으로 명시적으로 바꿉니다.
 
 watch mode에서는 `--latest-only`를 지정해도 사진 유실 방지를 위해 모든 새 이미지를 처리합니다. 프로그램을 다시 시작했을 때 이전 파일을 무시하려면 `ignore_existing_on_start: true`로 설정합니다.
 
@@ -231,7 +231,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> state 변경 시 관련 JSON만 전송
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
-      -> 해당 FA 구역의 facility damage SAHI 실행
+      -> 해당 FA 구역의 facility damage full-frame 실행(설정 시 SAHI)
       -> facility state 변경 시 facility_status.json 전송
    -> 예약이 없으면 geolocation pipeline
       -> 첫 기준 BEV map이 없으면 이미지를 거부하고 overview 재촬영 요구
@@ -246,16 +246,16 @@ event mode의 판단 기준은 단순하게 유지합니다.
 중요한 구분:
 
 - overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
-- DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 이를 실제 5000x4000(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
+- DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 기본 scale 8에서 실제 4000x3200(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
 - low-alt 이미지는 UXO YOLO 전에 BEV로 펴지 않습니다. 작은 UXO가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
-- UXO SAHI는 `event_pipeline.sahi_uxo`, 시설 근접샷 SAHI는 `event_pipeline.facility_closeup.sahi`에서 조절합니다.
+- UXO는 `event_pipeline.sahi_uxo`의 SAHI를 사용합니다. 시설 근접샷은 기본 `event_pipeline.facility_closeup.inference_mode: full_frame`이며, 현장 검증에서 작은 파손 때문에 필요할 때만 `sahi`로 바꿉니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
 
-여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 한 이미지 내부에서는 CPU SIFT가 먼저 위치를 확정하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
+여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 첫 overview에서는 기준-map SIFT/FLANN 캐시 생성(CPU)과 overview 추론(GPU)을 겹쳐 실행한 뒤 둘 다 성공해야 map을 확정합니다. 저고도 사진은 CPU SIFT가 먼저 위치를 확정해야 하므로 순차 실행하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
 
 ## Homography Calibration
 
@@ -368,11 +368,11 @@ models/building_exterior/best.pt
 3: fire
 ```
 
-폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 실제로 생성된 5000x4000 BEV 이미지 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
+폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 실제로 생성된 4000x3200 BEV 이미지 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 학습과 추론 모두 overview `1280`, UXO `1024`, facility close-up `1024`로 맞춰져 있습니다. UXO와 facility close-up은 1024 tile을 SAHI로 처리합니다.
+현재 입력 크기는 학습과 추론 모두 overview `1280`, UXO `1024`, facility close-up `1024`로 맞춰져 있습니다. 기본 pretrained 크기는 overview `yolo26s`, 작은 UXO용 `yolo26m`, 시설용 `yolo26n`입니다. UXO는 1024 tile SAHI, 시설은 1024 full-frame이 기본이며 세 모델은 FP16으로 시작 전에 warm-up한 뒤 GPU에 계속 상주시킵니다.
 
 ## 모델별 실전 추론 점검
 
@@ -384,13 +384,24 @@ python -m bda_pipeline.app.benchmark_model --task uxo --images data/datasets/uxo
 python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/datasets/building_exterior/images/val
 ```
 
-- `overview_damage`: undistort → ArUco 4개 검출 → 5000x4000 BEV → overview YOLO
+- `overview_damage`: undistort → ArUco 4개 검출 → 4000x3200 BEV → overview YOLO
 - `uxo`: undistort → 실전 SAHI 설정 → UXO YOLO
-- `facility_closeup`: undistort → 실전 SAHI 설정 → 시설 파손 YOLO
+- `facility_closeup`: undistort → 설정된 full-frame/SAHI 방식 → 시설 파손 YOLO
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 세 모델을 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
+
+### 현장 overview 화재 recall 검증
+
+화재는 현재 구조대로 overview 모델에서만 판정합니다. 대회장 연습 사진을 촬영한 뒤 예시 manifest를 복사해 각 사진의 실제 화재 시설 구역을 기록합니다. 경로는 manifest 파일 위치를 기준으로 해석됩니다.
+
+```powershell
+Copy-Item configs/fire_validation_manifest.example.json configs/fire_validation_manifest.json
+python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --manifest configs/fire_validation_manifest.json --min-recall 0.99
+```
+
+이 명령은 실전과 동일한 `undistort → ArUco → 4000x3200 BEV → overview detector → FA zone` 경로를 사용하고 `fire_validation.json`에 구역 단위 recall, precision, FN/FP를 기록합니다. 모든 사진 처리가 성공하고 recall이 기준 이상이어야 통과합니다. 현장 결과가 거의 100%일 때 overview-only 구조를 유지하고, `configs/model_paths.yaml`의 `class_thresholds.fire`는 이 검증을 다시 통과하는 범위에서만 올립니다.
 
 ## Server Send
 
@@ -422,7 +433,7 @@ powershell -ExecutionPolicy Bypass -File scripts/run_competition.ps1
 python -m bda_pipeline.app.run_mission --config configs/venue.yaml --event-mode --watch --send
 ```
 
-실전 기본값은 외부 Gemini 호출을 끄고 로컬 규칙 기반 50~100자 보고서를 만듭니다. 따라서 인터넷 API 지연이 다음 사진 처리를 막지 않습니다. Gemini가 꼭 필요하고 현장에서 별도 검증을 마친 경우에만 `--use-gemini`를 명시합니다.
+실전 기본값은 Gemini를 사용합니다. `GEMINI_API_KEY`와 SDK가 없으면 실전 preflight가 `start.json` 전에 실패합니다. 보고서 호출은 이미지 처리와 분리되어 있어 API가 느려도 다음 사진 정합·추론은 계속되고, 호출 실패 시에는 이미 검증된 template 보고서가 유지됩니다.
 
 180초 사람 조종 촬영 순서는 다음과 같습니다.
 
@@ -432,7 +443,7 @@ python -m bda_pipeline.app.run_mission --config configs/venue.yaml --event-mode 
 4. 이어서 같은 건물의 파손 부분 근접샷을 촬영합니다. 위치 확인샷 다음의 첫 비-overview 사진이 해당 건물 근접샷으로 연결됩니다.
 5. 시설 판정이 안 되면 같은 건물에서 `수직 위치 확인샷 → 파손 부분 근접샷` 두 장을 다시 촬영합니다. UXO 미탐 구역도 재방문해 다시 촬영합니다.
 
-`start.json` 요청 시점부터 180초 mission clock을 기록합니다. 기본 설정은 마지막 8초를 전송 마무리 시간으로 남겨 172초에 새 사진 소비를 멈추고, pending JSON을 재시도·flush합니다. 마지막 사진 한 장의 처리 시간이 이 여유보다 길 수 있으므로 실제 모델 benchmark에서 최악 처리 시간을 반드시 확인하고 `finalize_reserve_sec`를 그보다 크게 조정해야 합니다.
+`start.json` 요청 시점과 첫 사진/첫 overview 도착 경과 시간은 timing에 기록합니다. 다만 `start.json`은 준비 중 전송될 수 있으므로 기본 `monitor_only` 정책은 172초에 사진 소비를 중단하지 않습니다. 사람이 180초 비행을 마치고 마지막 선택 사진까지 전달한 뒤 Ctrl+C로 종료하면 pending JSON과 Gemini 결과를 제한 시간 동안 flush합니다. 규정상 시작 요청 기준 자동 종료가 확정된 경우에만 `start_json` 정책과 `finalize_reserve_sec`를 사용합니다.
 
 대시보드 서버가 응답하지 않을 때 한 요청은 timeout/retry 동안 기다릴 수 있지만, 실전 event mode에서는 전송을 별도 우선순위 worker가 담당합니다. 따라서 서버 Wi-Fi 단절, 서버 과부하, 잘못된 주소처럼 대시보드 네트워크가 멈춰도 이미지 정합·추론은 계속되며 전송할 JSON은 queue와 outbox에 남습니다. `start.json`만은 임무 시작 계약이므로 동기 전송하고 수신 실패 시 촬영을 시작하지 않습니다.
 
@@ -473,7 +484,7 @@ runs/<timestamp>/json/
 - `configs/mission.yaml`: 공통 event routing, timeout/retry, SAHI, Gemini 기본 정책
 - `configs/field_map.yaml`: ArUco ID, 경기장 크기, RW/TW/FA polygon
 - `configs/class_map.yaml`: 클래스 이름, 시설 상태 우선순위, crater size 기준
-- `configs/model_paths.yaml`: 모델 경로, imgsz, confidence
+- `configs/model_paths.yaml`: 모델 경로, imgsz, FP16/장치, 클래스별 confidence threshold
 - `configs/training.yaml`: 데이터셋 경로, epochs, batch, pretrained model
 - `configs/schemas/`: 대회 JSON schema가 바뀌면 여기부터 수정
 - `configs/samples/`: 정식 key/enum을 사용하는 8개 검증용 JSON 예시
@@ -485,5 +496,5 @@ runs/<timestamp>/json/
 - mission 이미지 파일 손상/디코딩 실패: synthetic으로 대체하지 않고 해당 파일 처리를 실패시킵니다.
 - Homography 실패: cache가 있으면 cache를 쓰고, 없으면 image-size fallback으로 진행합니다.
 - 모델 없음/로드 실패: 실전 파이프라인은 즉시 오류로 종료합니다. `configs/model_paths.yaml`과 weight 배치를 확인합니다.
-- Gemini 실패: `GEMINI_API_KEY`가 없거나 API 오류가 나면 템플릿 보고서를 생성합니다.
+- Gemini key/SDK 없음: 실전 preflight가 시작 전 실패합니다. 실행 중 API 오류·timeout은 이미지 처리를 막지 않고 검증된 템플릿 보고서를 유지합니다.
 - 서버 전송 실패: `data/failed/`와 `runs/<timestamp>/logs/pipeline.log`를 확인합니다.

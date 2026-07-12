@@ -99,6 +99,15 @@ def _check_configuration(
         report.errors.append("server.timeout_sec must be greater than zero")
     if int(server_cfg.get("retry_count", 0)) < 1:
         report.errors.append("server.retry_count must be at least one")
+    if float(server_cfg.get("async_flush_timeout_sec", 0)) <= 0:
+        report.errors.append("server.async_flush_timeout_sec must be greater than zero")
+
+    gemini_cfg = config.get("gemini", {})
+    if gemini_cfg.get("enabled", False):
+        if float(gemini_cfg.get("timeout_sec", 0)) <= 0:
+            report.errors.append("gemini.timeout_sec must be greater than zero")
+        if float(gemini_cfg.get("async_flush_timeout_sec", 0)) <= 0:
+            report.errors.append("gemini.async_flush_timeout_sec must be greater than zero")
 
     execution_cfg = config.get("execution", {})
     deadline_policy = str(execution_cfg.get("deadline_policy", "monitor_only")).strip().lower()

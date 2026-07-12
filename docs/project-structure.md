@@ -16,6 +16,7 @@ teamaf/
 │  ├─ detectors/
 │  ├─ analysis/
 │  ├─ reporting/
+│  ├─ diagnostics/
 │  ├─ training/
 │  └─ calibration/
 │
@@ -65,6 +66,8 @@ calibrate_homography.py
 calibrate_camera.py
 undistort_images.py
 prepare.py
+benchmark_model.py
+validate_overview_fire.py
 ```
 
 역할:
@@ -73,6 +76,8 @@ prepare.py
 - `prepare.py`: 대회 전 사전 준비 통합 진입점
 - `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
 - `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
+- `benchmark_model.py`: task별 실전 전처리·추론 시간/VRAM 진단
+- `validate_overview_fire.py`: 현장 overview 사진의 FA 구역 단위 화재 recall 검증
 
 주의:
 
@@ -85,7 +90,7 @@ run_mission.py는 저장된 camera profile을 읽어서 이미지 수신 직후 
 
 드론 카메라 렌즈 왜곡 보정값을 구하고 적용하는 사전 준비 로직을 둘 경로입니다.
 
-추후 구현 예정:
+구현 파일:
 
 ```text
 camera_calibrator.py
@@ -127,12 +132,21 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 
 ### `bda_pipeline/detectors/sahi_inference.py`
 
-UXO와 시설 파손 detector가 공유하는 SAHI 실행 계층입니다.
+UXO와 시설 파손 detector가 공유하는 resident YOLO/SAHI 실행 계층입니다.
 
 - 한 원본 이미지를 overlap tile로 분할
 - 지원되는 SAHI 버전에서는 tile batch 추론
-- 모델을 최초 사용 시 lazy-load하고 이후 이미지에서 재사용
+- 시설 기본 full-frame은 같은 wrapper 안의 Ultralytics model을 재사용
+- 세 모델을 mission 시작 전에 warm-up하고 이후 이미지에서 재사용
 - task별 class mapping은 wrapper detector에서 주입; dummy factory는 전용 dry-run에서만 활성화
+
+### `bda_pipeline/reporting/async_report.py`
+
+Gemini 문장 생성을 이미지 처리와 분리합니다. active 요청 하나와 가장 최신 pending snapshot 하나만 유지하며, 완료 결과는 main thread가 version을 확인한 뒤 `MissionState`에 반영합니다.
+
+### `bda_pipeline/diagnostics/`
+
+mission state를 변경하거나 서버에 전송하지 않는 현장 검증 도구입니다. 모델 benchmark와 overview 화재 recall 검증이 실제 detector factory와 전처리 설정을 재사용합니다.
 
 ## 설정 경로
 
@@ -176,7 +190,9 @@ camera:
 - event pipeline routing 설정
 - undistort 사용 여부
 - SIFT/MAGSAC threshold
-- SAHI tile 설정
+- UXO SAHI, 시설 full-frame/SAHI 선택
+- 모델별 class confidence threshold
+- Gemini background timeout과 image monitor deadline policy
 
 ### `configs/training.yaml`
 

@@ -1,0 +1,16 @@
+{
+  "images": [
+    {
+      "image": "../data/venue_validation/overview_fire_01.jpg",
+      "fire_zones": ["FA-01"]
+    },
+    {
+      "image": "../data/venue_validation/overview_fire_02.jpg",
+      "fire_zones": ["FA-03", "FA-05"]
+    },
+    {
+      "image": "../data/venue_validation/overview_no_fire_01.jpg",
+      "fire_zones": []
+    }
+  ]
+}

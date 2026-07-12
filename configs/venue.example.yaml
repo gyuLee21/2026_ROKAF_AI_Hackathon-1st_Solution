@@ -7,7 +7,9 @@ mission:
 
 execution:
   source: "local"           # local transfer folder or adb
-  send: false                # keep false; enable explicitly with --send
+  send: false               # keep false; enable explicitly with --send
+  skip_gemini: false        # competition path requires GEMINI_API_KEY
+  deadline_policy: "monitor_only"  # stop with Ctrl+C after the last selected photo
 
 server:
   dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
@@ -28,3 +30,5 @@ model_paths:
 event_pipeline:
   preprocessing:
     camera_profile: "configs/camera/dji_neo2.yaml"
+  facility_closeup:
+    inference_mode: "full_frame"  # change to sahi only after venue benchmark
