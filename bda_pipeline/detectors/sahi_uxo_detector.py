@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from bda_pipeline.core.event_models import RawDetection
+from bda_pipeline.detectors.base_detector import normalize_class_thresholds, passes_class_threshold
 from bda_pipeline.detectors.sahi_inference import SahiInferenceEngine
 
 
@@ -21,6 +22,8 @@ class SahiUXODetector:
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
+        self.conf = float(config.get("conf", 0.20))
+        self.class_thresholds = normalize_class_thresholds(config.get("class_thresholds"))
         self.engine = SahiInferenceEngine(
             task_name="uxo",
             model_path=model_path,
@@ -35,10 +38,20 @@ class SahiUXODetector:
     def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
         allowed = {"cluster", "dumb", "missile"}
         detections = self.engine.predict_raw(image, image_name)
-        accepted = [det for det in detections if det.label in allowed]
+        accepted = [
+            det
+            for det in detections
+            if det.label in allowed
+            and passes_class_threshold(
+                det.label,
+                det.confidence,
+                self.class_thresholds,
+                self.conf,
+            )
+        ]
         if len(accepted) != len(detections):
             self.engine.logger.warning(
-                "discarded %s UXO detections with unsupported class labels",
+                "discarded %s UXO detections with unsupported labels or low confidence",
                 len(detections) - len(accepted),
             )
         return accepted

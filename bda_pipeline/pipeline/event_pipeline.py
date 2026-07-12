@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -333,17 +334,21 @@ class EventMissionPipeline:
         self.logger.info("image_id=%s route=%s", image_id, route.value)
         stages["route"] = route.value
         stage_started = time.perf_counter()
-        if route is ImageRoute.OVERVIEW:
-            self._process_overview(image_id, image_path, image, markers)
-        elif route is ImageRoute.FACILITY_CLOSEUP:
-            target = self.state.consume_facility_closeup()
-            if target is not None:
-                self._process_facility_closeup(image_id, image_path, image, target)
-        else:
-            self._process_low_alt(image_id, image_path, image)
-        stages["route_processing_sec"] = time.perf_counter() - stage_started
-        stages["total_sec"] = time.perf_counter() - image_started
-        self.image_timings.append(stages)
+        self._active_image_stages = stages
+        try:
+            if route is ImageRoute.OVERVIEW:
+                self._process_overview(image_id, image_path, image, markers)
+            elif route is ImageRoute.FACILITY_CLOSEUP:
+                target = self.state.consume_facility_closeup()
+                if target is not None:
+                    self._process_facility_closeup(image_id, image_path, image, target)
+            else:
+                self._process_low_alt(image_id, image_path, image)
+        finally:
+            stages["route_processing_sec"] = time.perf_counter() - stage_started
+            stages["total_sec"] = time.perf_counter() - image_started
+            self.image_timings.append(stages)
+            self._active_image_stages = None
 
     def _process_overview(self, image_id: str, image_path: Path, image, markers) -> None:
         started = time.perf_counter()
@@ -351,55 +356,91 @@ class EventMissionPipeline:
         update_policy = str(overview_cfg.get("update_policy", "first_valid"))
         reference_updated = self.state.map_state is None or update_policy == "latest"
         reference_created = self.state.map_state is None
-        if reference_updated:
-            overview, bev = self.overview_builder.build(
-                image_id=image_id,
-                image=image,
-                markers=markers,
-                out_dir=self.archive.warped_dir,
-                map_version=self.state.map_version + 1,
-            )
-            if overview is None or bev is None:
-                self.logger.warning("initial overview failed image_id=%s", image_id)
-                return
-            self.map_feature_cache = self.map_feature_builder.build(bev, overview.map_version)
-            if self.map_feature_cache is None:
-                self.logger.warning("initial overview rejected: global SIFT cache failed image_id=%s", image_id)
-                return
-            self.state.update_map(overview)
-            image_homography = homography_result_from_overview(overview, tuple(image.shape[:2]))
-            detection_image = bev
-            self._save_overview_debug(image_id, overview)
-        else:
-            image_homography = self.overview_builder.estimate_observation_homography(
-                markers,
-                tuple(image.shape[:2]),
-            )
-            if image_homography is None:
-                self.logger.warning("overview observation homography failed image_id=%s", image_id)
-                return
-            detection_image = self.overview_builder.warp_observation_to_bev(image, image_homography)
-            if detection_image is None:
-                self.logger.warning("overview observation BEV warp failed image_id=%s", image_id)
-                return
-            self._save_overview_observation_debug(image_id, image_homography)
+        feature_executor: ThreadPoolExecutor | None = None
+        feature_future = None
+        candidate_overview = None
+        try:
+            if reference_updated:
+                bev_started = time.perf_counter()
+                candidate_overview, bev = self.overview_builder.build(
+                    image_id=image_id,
+                    image=image,
+                    markers=markers,
+                    out_dir=self.archive.warped_dir,
+                    map_version=self.state.map_version + 1,
+                )
+                self._record_active_stage("bev_build_sec", time.perf_counter() - bev_started)
+                if candidate_overview is None or bev is None:
+                    self.logger.warning("initial overview failed image_id=%s", image_id)
+                    return
+                # Global SIFT is CPU-heavy while YOLO inference is GPU-heavy.
+                # Build both from the same immutable BEV and wait before the map
+                # becomes authoritative.
+                feature_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-sift")
+                feature_future = feature_executor.submit(
+                    self._build_map_features_timed,
+                    bev,
+                    candidate_overview.map_version,
+                )
+                image_homography = homography_result_from_overview(
+                    candidate_overview,
+                    tuple(image.shape[:2]),
+                )
+                detection_image = bev
+                detection_map = candidate_overview
+            else:
+                image_homography = self.overview_builder.estimate_observation_homography(
+                    markers,
+                    tuple(image.shape[:2]),
+                )
+                if image_homography is None:
+                    self.logger.warning("overview observation homography failed image_id=%s", image_id)
+                    return
+                detection_image = self.overview_builder.warp_observation_to_bev(image, image_homography)
+                if detection_image is None:
+                    self.logger.warning("overview observation BEV warp failed image_id=%s", image_id)
+                    return
+                self._save_overview_observation_debug(image_id, image_homography)
+                assert self.state.map_state is not None
+                detection_map = self.state.map_state
 
-        self._queue_debug_artifact(
-            f"{image_id}:overview_homography",
-            draw_homography_debug,
-            image,
-            image_homography,
-            self.archive.debug_dir / f"{image_id}_overview_homography.jpg",
-        )
+            self._queue_debug_artifact(
+                f"{image_id}:overview_homography",
+                draw_homography_debug,
+                image,
+                image_homography,
+                self.archive.debug_dir / f"{image_id}_overview_homography.jpg",
+            )
 
-        assert self.state.map_state is not None
-        bev_homography = homography_result_from_bev(self.state.map_state)
-        overview_results = self.overview_damage_detector.predict(
-            detection_image,
-            image_path.name,
-            bev_homography,
-            self.zone_mapper,
-        )
+            inference_started = time.perf_counter()
+            bev_homography = homography_result_from_bev(detection_map)
+            overview_results = self.overview_damage_detector.predict(
+                detection_image,
+                image_path.name,
+                bev_homography,
+                self.zone_mapper,
+            )
+            self._record_active_stage(
+                "overview_inference_sec",
+                time.perf_counter() - inference_started,
+            )
+            if feature_future is not None:
+                candidate_cache, feature_elapsed = feature_future.result()
+                self._record_active_stage("map_sift_sec", feature_elapsed)
+                if candidate_cache is None:
+                    self.logger.warning(
+                        "initial overview rejected: global SIFT cache failed image_id=%s",
+                        image_id,
+                    )
+                    return
+                self.map_feature_cache = candidate_cache
+                assert candidate_overview is not None
+                self.state.update_map(candidate_overview)
+                self._save_overview_debug(image_id, candidate_overview)
+        finally:
+            if feature_executor is not None:
+                feature_executor.shutdown(wait=True)
+
         crater_results = [result for result in overview_results if result.task == "crater"]
         facility_results = [result for result in overview_results if result.task == "facility"]
         self._queue_debug_artifact(
@@ -433,6 +474,11 @@ class EventMissionPipeline:
                 self.logger.info("reprocess pending low-alt image=%s", pending)
                 self.process_image(pending)
 
+    def _build_map_features_timed(self, bev, map_version: int):
+        started = time.perf_counter()
+        cache = self.map_feature_builder.build(bev, map_version)
+        return cache, time.perf_counter() - started
+
     def _refresh_report(self) -> None:
         result = self.state.to_mission_result()
         self.state.report_text = self.report_generator.generate(result, self.json_builder)
@@ -454,7 +500,9 @@ class EventMissionPipeline:
             self.logger.warning("low-alt pending image_id=%s reason=no_valid_overview_map", image_id)
             return
 
+        registration_started = time.perf_counter()
         geo = self.registrar.estimate(image_id, image, self.map_feature_cache, self.state.map_state)
+        self._record_active_stage("registration_sec", time.perf_counter() - registration_started)
         if not geo.ok:
             self._save_low_alt_debug(image_id, geo, [], [], 0)
             self.logger.warning("low-alt geo failed image_id=%s reason=%s", image_id, geo.reason)
@@ -482,7 +530,9 @@ class EventMissionPipeline:
             self.logger.info("low-alt ignored image_id=%s center_zone=%s", image_id, zone)
             return
 
+        inference_started = time.perf_counter()
         raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
+        self._record_active_stage("uxo_inference_sec", time.perf_counter() - inference_started)
         accepted, rejected = self._map_and_filter_uxos(image_id, raw_uxos, geo)
         changed = self.state.update_uxos(accepted)
         # The first valid zero-result RW/TW observation must still publish
@@ -518,7 +568,12 @@ class EventMissionPipeline:
         image,
         target: FacilityCloseupTarget,
     ) -> None:
+        inference_started = time.perf_counter()
         results = self.facility_closeup_detector.predict(image, image_path.name, target)
+        self._record_active_stage(
+            "facility_inference_sec",
+            time.perf_counter() - inference_started,
+        )
         self._queue_debug_artifact(
             f"{image_id}:facility_detections",
             draw_detections,
@@ -770,6 +825,11 @@ class EventMissionPipeline:
             callback(*args)
         else:
             writer.submit(name, callback, *args)
+
+    def _record_active_stage(self, key: str, value: float) -> None:
+        stages = getattr(self, "_active_image_stages", None)
+        if isinstance(stages, dict):
+            stages[key] = float(value)
 
     def _make_image_id(self, path: Path) -> str:
         safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)

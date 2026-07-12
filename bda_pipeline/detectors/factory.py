@@ -29,6 +29,7 @@ def make_overview_damage_detector(config: dict[str, Any], logger: logging.Logger
         config.get("class_map", {}),
         device=str(model_cfg.get("device", "cuda")),
         precision=str(model_cfg.get("precision", "fp32")),
+        class_thresholds=model_cfg.get("class_thresholds"),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )
@@ -57,6 +58,7 @@ def make_facility_closeup_detector(config: dict[str, Any], logger: logging.Logge
         float(model_cfg.get("conf", 0.25)),
         config.get("class_map", {}),
         sahi_config=_merged_inference_config(model_cfg, closeup_cfg.get("sahi", {})),
+        inference_mode=str(closeup_cfg.get("inference_mode", "full_frame")),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )

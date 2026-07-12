@@ -81,3 +81,22 @@ def test_plain_fallback_reuses_sahi_ultralytics_model(monkeypatch, tmp_path):
     assert shared_model.predict.call_count == 1
     assert shared_model.predict.call_args.kwargs["quantize"] == 16
     assert shared_model.predict.call_args.kwargs["device"] == "cuda"
+
+
+def test_full_frame_inference_reuses_loaded_sahi_model(monkeypatch, tmp_path):
+    engine = SahiInferenceEngine(
+        task_name="facility_closeup",
+        model_path=tmp_path / "best.pt",
+        class_names={0: "damage"},
+        config={"imgsz": 640, "conf": 0.25, "device": "cuda", "precision": "fp16"},
+    )
+    shared_model = Mock()
+    shared_model.predict.return_value = []
+    engine._plain_model = shared_model
+    monkeypatch.setattr(engine, "_load_model", lambda: object())
+
+    result = engine.predict_full_frame_raw(np.zeros((64, 64, 3), dtype=np.uint8), "closeup.jpg")
+
+    assert result == []
+    assert shared_model.predict.call_count == 1
+    assert shared_model.predict.call_args.kwargs["imgsz"] == 640

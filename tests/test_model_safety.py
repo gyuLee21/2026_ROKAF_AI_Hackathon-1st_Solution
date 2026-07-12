@@ -8,6 +8,7 @@ import pytest
 from bda_pipeline.app.run_mission import main
 from bda_pipeline.detectors.base_detector import (
     BaseDetector,
+    passes_class_threshold,
     precision_predict_kwargs,
     validate_model_class_names,
 )
@@ -52,6 +53,14 @@ def test_model_warmup_uses_explicit_cuda_device(monkeypatch, tmp_path: Path):
 def test_invalid_inference_precision_is_rejected():
     with pytest.raises(ValueError, match="unsupported inference precision"):
         precision_predict_kwargs("int4")
+
+
+def test_class_threshold_overrides_global_threshold_per_label():
+    thresholds = {"fire": 0.90, "crater_small": 0.60}
+
+    assert passes_class_threshold("fire", 0.89, thresholds, 0.25) is False
+    assert passes_class_threshold("fire", 0.90, thresholds, 0.25) is True
+    assert passes_class_threshold("crater_big", 0.30, thresholds, 0.25) is True
 
 
 def test_model_class_metadata_mismatch_fails_fast():

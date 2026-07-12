@@ -10,6 +10,7 @@ import numpy as np
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, RawDetection
 from bda_pipeline.core.models import Detection
+from bda_pipeline.detectors.base_detector import normalize_class_thresholds, passes_class_threshold
 from bda_pipeline.detectors.sahi_inference import SahiInferenceEngine
 
 
@@ -21,12 +22,19 @@ class FacilityCloseupDetector:
         conf: float,
         class_map: dict,
         sahi_config: dict[str, Any] | None = None,
+        inference_mode: str = "full_frame",
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
         config = dict(sahi_config or {})
         config.setdefault("imgsz", imgsz)
         config.setdefault("conf", conf)
+        normalized_mode = str(inference_mode).strip().lower()
+        if normalized_mode not in {"full_frame", "sahi"}:
+            raise ValueError("facility inference_mode must be 'full_frame' or 'sahi'")
+        self.inference_mode = normalized_mode
+        self.conf = float(conf)
+        self.class_thresholds = normalize_class_thresholds(config.get("class_thresholds"))
         classes = class_map.get("facility_closeup", {}).get("classes", {0: "normal", 1: "damage"})
         self.engine = SahiInferenceEngine(
             task_name="facility_closeup",
@@ -45,11 +53,24 @@ class FacilityCloseupDetector:
         image_name: str,
         target: FacilityCloseupTarget,
     ) -> list[Detection]:
-        raw_detections = self.engine.predict_raw(image, image_name)
-        accepted = [raw for raw in raw_detections if raw.label in {"normal", "damage"}]
+        if self.inference_mode == "sahi":
+            raw_detections = self.engine.predict_raw(image, image_name)
+        else:
+            raw_detections = self.engine.predict_full_frame_raw(image, image_name)
+        accepted = [
+            raw
+            for raw in raw_detections
+            if raw.label in {"normal", "damage"}
+            and passes_class_threshold(
+                raw.label,
+                raw.confidence,
+                self.class_thresholds,
+                self.conf,
+            )
+        ]
         if len(accepted) != len(raw_detections):
             self.engine.logger.warning(
-                "discarded %s facility detections with unsupported class labels",
+                "discarded %s facility detections with unsupported labels or low confidence",
                 len(raw_detections) - len(accepted),
             )
         return [self._to_detection(raw, image_name, target) for raw in accepted]
@@ -60,7 +81,10 @@ class FacilityCloseupDetector:
             raise RuntimeError("facility close-up model did not preload")
 
     def warmup(self) -> None:
-        self.engine.warmup()
+        if self.inference_mode == "sahi":
+            self.engine.warmup()
+        else:
+            self.engine.warmup_full_frame()
 
     @staticmethod
     def _to_detection(

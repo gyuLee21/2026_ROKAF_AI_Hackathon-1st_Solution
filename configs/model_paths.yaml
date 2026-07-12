@@ -5,15 +5,27 @@ models:
     conf: 0.25
     device: "cuda"
     precision: "fp16"
+    class_thresholds:
+      crater_small: 0.25
+      crater_medium: 0.25
+      crater_big: 0.25
+      fire: 0.25
   facility_closeup:
     path: "models/building_exterior/best.pt"
     imgsz: 1024
     conf: 0.25
     device: "cuda"
     precision: "fp16"
+    class_thresholds:
+      normal: 0.25
+      damage: 0.25
   uxo:
     path: "models/uxo/best.pt"
     imgsz: 1024
     conf: 0.20
     device: "cuda"
     precision: "fp16"
+    class_thresholds:
+      cluster: 0.20
+      dumb: 0.20
+      missile: 0.20

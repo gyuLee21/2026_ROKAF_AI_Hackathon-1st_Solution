@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 from bda_pipeline.calibration.camera_profile import load_camera_profile
 from bda_pipeline.core.models import MissionResult
-from bda_pipeline.detectors.base_detector import precision_predict_kwargs
+from bda_pipeline.detectors.base_detector import normalize_class_thresholds, precision_predict_kwargs
 from bda_pipeline.reporting.json_builder import (
     CANONICAL_WIRE_VALUES,
     JSON_FILENAMES,
@@ -144,8 +144,34 @@ def _check_configuration(
     if not any("class" in error for error in report.errors):
         report.checks.append("model_class_order")
 
+    models = config.get("model_paths", {}).get("models", {})
+    threshold_errors_before = len(report.errors)
+    for name, expected in EXPECTED_CLASSES.items():
+        raw_thresholds = models.get(name, {}).get("class_thresholds", {})
+        try:
+            thresholds = normalize_class_thresholds(raw_thresholds)
+        except ValueError as exc:
+            report.errors.append(f"invalid class_thresholds for {name}: {exc}")
+            continue
+        unexpected = set(thresholds) - set(expected)
+        if unexpected:
+            report.errors.append(
+                f"class_thresholds for {name} has unsupported labels: {sorted(unexpected)}"
+            )
+    if len(report.errors) == threshold_errors_before:
+        report.checks.append("model_class_thresholds")
+
+    facility_mode = str(
+        config.get("event_pipeline", {})
+        .get("facility_closeup", {})
+        .get("inference_mode", "full_frame")
+    ).strip().lower()
+    if facility_mode not in {"full_frame", "sahi"}:
+        report.errors.append("event_pipeline.facility_closeup.inference_mode must be full_frame or sahi")
+    else:
+        report.checks.append("facility_inference_mode")
+
     if check_models:
-        models = config.get("model_paths", {}).get("models", {})
         for name in MODEL_NAMES:
             model_cfg = models.get(name, {})
             raw_path = model_cfg.get("path")

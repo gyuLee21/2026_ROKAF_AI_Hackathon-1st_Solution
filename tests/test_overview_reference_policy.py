@@ -1,4 +1,5 @@
 import logging
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,6 +42,7 @@ def _homography() -> HomographyResult:
 
 def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     calls = {"build": 0, "observe": 0, "features": 0}
+    worker_threads: dict[str, str] = {}
     sent: list[set[str]] = []
 
     class _OverviewBuilder:
@@ -60,12 +62,18 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
     pipeline.zone_mapper = mapper
     pipeline.overview_builder = _OverviewBuilder()
-    pipeline.map_feature_builder = SimpleNamespace(
-        build=lambda bev, map_version: calls.__setitem__("features", calls["features"] + 1)
-        or SimpleNamespace(feature_count=100, map_version=map_version)
-    )
+    def _build_features(bev, map_version):
+        calls["features"] += 1
+        worker_threads["features"] = threading.current_thread().name
+        return SimpleNamespace(feature_count=100, map_version=map_version)
+
+    def _detect(*args):
+        worker_threads["detector"] = threading.current_thread().name
+        return []
+
+    pipeline.map_feature_builder = SimpleNamespace(build=_build_features)
     pipeline.map_feature_cache = None
-    pipeline.overview_damage_detector = SimpleNamespace(predict=lambda *args: [])
+    pipeline.overview_damage_detector = SimpleNamespace(predict=_detect)
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.json_builder = SimpleNamespace()
     pipeline.report_generator = SimpleNamespace(
@@ -91,6 +99,8 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline._process_overview("overview_002", Path("two.jpg"), image, [])
 
     assert calls == {"build": 1, "observe": 1, "features": 1}
+    assert worker_threads["features"].startswith("map-sift")
+    assert worker_threads["features"] != worker_threads["detector"]
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"

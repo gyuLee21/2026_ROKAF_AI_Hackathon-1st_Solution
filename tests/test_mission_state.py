@@ -81,6 +81,21 @@ def test_mission_state_keeps_one_uxo_per_zone_even_when_positions_and_types_diff
         ]
     )
 
+
+def _crater_det(zone: str, size: str, confidence: float) -> Detection:
+    return Detection(
+        task="crater",
+        label="crater",
+        confidence=confidence,
+        bbox_xyxy=(0.0, 0.0, 10.0, 10.0),
+        center_px=(5.0, 5.0),
+        center_world=(75.0, 200.0),
+        zone=zone,
+        size=size,
+        status=None,
+        image_name="overview.jpg",
+    )
+
     result = state.to_mission_result()
     assert len(result.uxos) == 1
     assert result.uxos[0].label == "missile"
@@ -177,3 +192,27 @@ def test_overview_refresh_can_upgrade_status_when_it_detects_worse():
 
     assert next(f for f in state.facilities if f.zone == "FA-03").status == "fire"
     assert changed == {"facility_status.json"}
+
+
+def test_overview_miss_does_not_delete_confirmed_crater():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+    state.update_overview_detections([_crater_det("RW-02", "small", 0.80)], [])
+
+    changed = state.update_overview_detections([], [])
+
+    assert changed == set()
+    assert [(det.zone, det.size) for det in state.craters] == [("RW-02", "small")]
+
+
+def test_stronger_crater_observation_replaces_same_zone_size():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+    state.update_overview_detections([_crater_det("RW-02", "small", 0.70)], [])
+
+    changed = state.update_overview_detections([_crater_det("RW-02", "big", 0.90)], [])
+
+    assert changed == {"crater_detect.json", "crater_count.json", "runway_status.json"}
+    assert [(det.zone, det.size, det.confidence) for det in state.craters] == [
+        ("RW-02", "big", 0.90)
+    ]

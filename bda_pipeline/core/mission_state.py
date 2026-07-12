@@ -168,10 +168,10 @@ class MissionState:
         old_craters = {_det_key(det) for det in self.craters}
         old_facilities = {_det_key(det) for det in self.facilities}
 
-        # The competition contains at most five craters; keep the strongest
-        # per-zone observations so one false-positive burst cannot invalidate
-        # every later JSON payload against maxItems=5.
-        self.craters = CraterAnalyzer().dedupe(craters)
+        # Confirmed positives are monotonic during a mission: a later empty or
+        # weaker overview must not erase an earlier high-confidence crater.
+        # Dedupe still enforces one strongest observation per zone and max five.
+        self.craters = CraterAnalyzer().dedupe([*self.craters, *craters])
         self.facilities = self._merge_facility_detections(facilities)
         self.runway_available_length_m = RunwayAnalyzer(self.zone_mapper).available_length_m(self.craters)
 

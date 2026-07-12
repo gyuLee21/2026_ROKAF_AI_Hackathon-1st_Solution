@@ -62,3 +62,23 @@ def test_preflight_rejects_invalid_model_precision(tmp_path: Path):
 
     assert not report.ok
     assert any("invalid inference precision for uxo" in error for error in report.errors)
+
+
+def test_preflight_rejects_invalid_class_threshold(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["model_paths"]["models"]["uxo"]["class_thresholds"]["missile"] = 1.1
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("invalid class_thresholds for uxo" in error for error in report.errors)
+
+
+def test_preflight_rejects_unknown_class_threshold_label(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["model_paths"]["models"]["overview_damage"]["class_thresholds"]["smoke"] = 0.9
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("unsupported labels" in error and "smoke" in error for error in report.errors)

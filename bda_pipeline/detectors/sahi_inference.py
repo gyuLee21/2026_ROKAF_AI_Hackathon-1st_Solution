@@ -14,7 +14,12 @@ from typing import Any
 import numpy as np
 
 from bda_pipeline.core.event_models import RawDetection
-from bda_pipeline.detectors.base_detector import precision_predict_kwargs, validate_model_class_names
+from bda_pipeline.detectors.base_detector import (
+    inference_confidence_floor,
+    normalize_class_thresholds,
+    precision_predict_kwargs,
+    validate_model_class_names,
+)
 
 
 class SahiInferenceEngine:
@@ -43,6 +48,18 @@ class SahiInferenceEngine:
         self._model = None
         self._model_failed = False
         self._plain_model = None
+
+    def predict_full_frame_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
+        """Run the resident Ultralytics model once over the complete image."""
+        started = time.perf_counter()
+        model = self._load_model()
+        if model is None:
+            detections = self._dummy(image, image_name)
+            self._log_result(detections, started, "dummy_full_frame")
+            return detections
+        detections = self._predict_plain_yolo(image, metadata_mode="plain_yolo")
+        self._log_result(detections, started, "full_frame")
+        return detections
 
     def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
         started = time.perf_counter()
@@ -89,6 +106,16 @@ class SahiInferenceEngine:
             f"__{self.task_name}_warmup__.jpg",
         )
 
+    def warmup_full_frame(self) -> None:
+        """Warm the resident model using the configured full-frame input size."""
+        if self._load_model() is None:
+            raise RuntimeError(f"{self.task_name} model did not preload")
+        image_size = max(int(self.config.get("imgsz", self.config.get("slice_width", 640))), 64)
+        self.predict_full_frame_raw(
+            np.zeros((image_size, image_size, 3), dtype=np.uint8),
+            f"__{self.task_name}_full_frame_warmup__.jpg",
+        )
+
     def _load_model(self):
         if self._model is not None:
             return self._model
@@ -104,10 +131,15 @@ class SahiInferenceEngine:
             os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
             from sahi import AutoDetectionModel
 
+            class_thresholds = normalize_class_thresholds(self.config.get("class_thresholds"))
+            model_conf = inference_confidence_floor(
+                float(self.config.get("conf", 0.20)),
+                class_thresholds,
+            )
             self._model = AutoDetectionModel.from_pretrained(
                 model_type="ultralytics",
                 model_path=str(self.model_path),
-                confidence_threshold=float(self.config.get("conf", 0.20)),
+                confidence_threshold=model_conf,
                 device=str(self.config.get("device", "cuda")),
                 image_size=int(self.config.get("imgsz", self.config.get("slice_width", 640))),
             )
@@ -140,15 +172,24 @@ class SahiInferenceEngine:
             metadata={"mode": "sahi", "task": self.task_name},
         )
 
-    def _predict_plain_yolo(self, image: np.ndarray) -> list[RawDetection]:
+    def _predict_plain_yolo(
+        self,
+        image: np.ndarray,
+        *,
+        metadata_mode: str = "plain_yolo_fallback",
+    ) -> list[RawDetection]:
         try:
             if self._plain_model is None:
                 self._load_model()
             if self._plain_model is None:
                 raise RuntimeError("loaded SAHI wrapper does not expose its Ultralytics model")
+            class_thresholds = normalize_class_thresholds(self.config.get("class_thresholds"))
             predict_kwargs = {
                 "imgsz": int(self.config.get("imgsz", self.config.get("slice_width", 1024))),
-                "conf": float(self.config.get("conf", 0.20)),
+                "conf": inference_confidence_floor(
+                    float(self.config.get("conf", 0.20)),
+                    class_thresholds,
+                ),
                 "verbose": False,
                 "device": str(self.config.get("device", "cuda")),
             }
@@ -169,7 +210,7 @@ class SahiInferenceEngine:
                             label=self.normalize_label(self.class_names.get(class_id, str(class_id))),
                             confidence=float(box.conf[0]),
                             bbox_xyxy=tuple(float(value) for value in box.xyxy[0].tolist()),  # type: ignore[arg-type]
-                            metadata={"mode": "plain_yolo_fallback", "task": self.task_name},
+                            metadata={"mode": metadata_mode, "task": self.task_name},
                         )
                     )
             return detections

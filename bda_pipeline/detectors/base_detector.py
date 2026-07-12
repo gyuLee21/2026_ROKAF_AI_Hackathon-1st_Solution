@@ -25,6 +25,41 @@ def precision_predict_kwargs(precision: str | None) -> dict[str, Any]:
     raise ValueError(f"unsupported inference precision: {precision!r}; expected fp16 or fp32")
 
 
+def normalize_class_thresholds(value: Any) -> dict[str, float]:
+    """Normalize optional per-class confidence thresholds."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("class_thresholds must be a label-to-number mapping")
+    normalized: dict[str, float] = {}
+    for raw_label, raw_threshold in value.items():
+        label = str(raw_label).strip().lower()
+        if not label:
+            raise ValueError("class_thresholds contains an empty label")
+        try:
+            threshold = float(raw_threshold)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"class threshold for {label!r} must be numeric") from exc
+        if not 0.0 <= threshold <= 1.0:
+            raise ValueError(f"class threshold for {label!r} must be between 0 and 1")
+        normalized[label] = threshold
+    return normalized
+
+
+def inference_confidence_floor(default: float, class_thresholds: dict[str, float]) -> float:
+    """Return a model-level floor that cannot hide a lower class threshold."""
+    return min([float(default), *class_thresholds.values()])
+
+
+def passes_class_threshold(
+    label: str,
+    confidence: float,
+    class_thresholds: dict[str, float],
+    default: float,
+) -> bool:
+    return float(confidence) >= class_thresholds.get(str(label).lower(), float(default))
+
+
 def extract_model_class_names(model: Any) -> list[str] | None:
     """Read ordered class metadata from YOLO or a SAHI YOLO wrapper."""
     candidates = [model]
@@ -74,6 +109,7 @@ class BaseDetector:
         class_names: dict[int, str] | None = None,
         device: str | None = None,
         precision: str = "fp32",
+        class_thresholds: dict[str, float] | None = None,
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
@@ -84,6 +120,8 @@ class BaseDetector:
         self.device = device
         self.precision = precision
         precision_predict_kwargs(precision)
+        self.class_thresholds = normalize_class_thresholds(class_thresholds)
+        self.inference_conf = inference_confidence_floor(conf, self.class_thresholds)
         self.dummy_if_missing = dummy_if_missing
         self.logger = logger or logging.getLogger("bda_pipeline")
         self._model = None
@@ -121,7 +159,7 @@ class BaseDetector:
             raise RuntimeError(f"{self.task_name} model did not preload")
         kwargs: dict[str, Any] = {
             "imgsz": self.imgsz,
-            "conf": self.conf,
+            "conf": self.inference_conf,
             "verbose": False,
         }
         if self.device:
@@ -219,7 +257,7 @@ class BaseDetector:
         else:
             predict_kwargs: dict[str, Any] = {
                 "imgsz": self.imgsz,
-                "conf": self.conf,
+                "conf": self.inference_conf,
                 "verbose": False,
             }
             if self.device:
@@ -235,8 +273,16 @@ class BaseDetector:
                     xyxy = tuple(float(v) for v in box.xyxy[0].tolist())
                     confidence = float(box.conf[0])
                     class_id = int(box.cls[0])
+                    source_label = self._label_from_class(class_id)
+                    if not passes_class_threshold(
+                        source_label,
+                        confidence,
+                        self.class_thresholds,
+                        self.conf,
+                    ):
+                        continue
                     det = self._map_yolo_detection(
-                        self._label_from_class(class_id),
+                        source_label,
                         confidence,
                         xyxy,  # type: ignore[arg-type]
                         image_name,

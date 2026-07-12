@@ -91,6 +91,9 @@ event_pipeline:
     pending_reprocess_on_map_update: true
   facility_closeup:
     # An FA-position confirmation shot arms the next non-overview image.
+    # Full-frame is faster for building-scale damage; switch to "sahi" only
+    # when venue validation shows small damage details need tiling.
+    inference_mode: "full_frame"
     sahi:
       slice_height: 1024
       slice_width: 1024
