@@ -23,7 +23,7 @@ dependencies = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["bda_pipeline*"]
+include = ["bda_pipeline*", "field_workbench*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

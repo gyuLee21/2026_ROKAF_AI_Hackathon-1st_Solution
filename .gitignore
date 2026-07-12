@@ -6,6 +6,7 @@ configs/venue.yaml
 venv/
 tmp/
 runs/
+field_workbench/*.local.yaml
 Ultralytics/
 outputs/*.tmp
 data/raw/*

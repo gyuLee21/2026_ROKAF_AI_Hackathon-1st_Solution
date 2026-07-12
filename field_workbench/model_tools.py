@@ -1,0 +1,191 @@
+"""모델 직접 추론 및 dataset 정량 검증 명령.
+
+입력 경로:
+- ``model-check --config configs/venue.yaml --task ... --images <사진/폴더>``
+- ``model-val --config configs/venue.yaml --task ... --data <YOLO data.yaml>``
+
+출력 경로:
+- ``model-check``: annotated 사진과 ``benchmark.json``을 ``--out`` 아래 저장한다.
+- ``model-val``: Ultralytics validation plot과 ``result.json``을 ``--out`` 아래 저장한다.
+
+확인 목적:
+- model-check는 실전 추론 방식 그대로 실행한다. overview=full-frame BEV,
+  UXO=SAHI, facility=설정된 full_frame/SAHI를 결과 JSON에 명시한다.
+- model-val은 base YOLO 자체의 precision/recall/mAP를 확인하며 SAHI를 사용하지 않는다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+from pathlib import Path
+from typing import Any
+
+from bda_pipeline.core.config_loader import load_all_configs, load_yaml
+from bda_pipeline.core.time_utils import timestamp_for_path
+from bda_pipeline.diagnostics.model_benchmark import ModelBenchmark, collect_images
+from bda_pipeline.detectors.base_detector import validate_model_class_names
+from bda_pipeline.io.json_store import atomic_write_json
+from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
+from field_workbench.common import json_safe
+from field_workbench.tile_uxo import tile_origins
+
+
+TASKS = ("overview_damage", "uxo", "facility_closeup")
+
+
+def register(subparsers) -> None:
+    check = subparsers.add_parser("model-check", help="run mission-equivalent visual inference")
+    check.add_argument("--task", required=True, choices=TASKS)
+    check.add_argument("--images", required=True, type=Path)
+    check.add_argument("--config", default="configs/mission.yaml")
+    check.add_argument("--out", type=Path)
+    check.set_defaults(handler=run_model_check)
+
+    validate = subparsers.add_parser("model-val", help="run Ultralytics dataset metrics")
+    validate.add_argument("--task", required=True, choices=TASKS)
+    validate.add_argument("--data", required=True, type=Path)
+    validate.add_argument("--config", default="configs/mission.yaml")
+    validate.add_argument("--out", type=Path)
+    validate.set_defaults(handler=run_model_val)
+
+
+def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
+    event = config.get("event_pipeline", {})
+    if task == "uxo":
+        sahi = event.get("sahi_uxo", {})
+        return {"mode": "sahi", "tile": [sahi.get("slice_width", 1024), sahi.get("slice_height", 1024)], "overlap": [sahi.get("overlap_width_ratio", 0.2), sahi.get("overlap_height_ratio", 0.2)], "batch_size": sahi.get("batch_size", 1)}
+    if task == "facility_closeup":
+        facility = event.get("facility_closeup", {})
+        mode = str(facility.get("inference_mode", "full_frame"))
+        if mode == "sahi":
+            sahi = facility.get("sahi", {})
+            return {"mode": "sahi", "tile": [sahi.get("slice_width", 1024), sahi.get("slice_height", 1024)], "overlap": [sahi.get("overlap_width_ratio", 0.2), sahi.get("overlap_height_ratio", 0.2)], "batch_size": sahi.get("batch_size", 1)}
+        return {"mode": "full_frame", "sahi": None}
+    return {"mode": "full_frame_bev", "sahi": None}
+
+
+def _default_out(command: str, task: str) -> Path:
+    return Path("runs/field_workbench") / timestamp_for_path() / f"{command}_{task}"
+
+
+def _save_sahi_tile_grids(
+    config: dict[str, Any],
+    images: list[Path],
+    out_dir: Path,
+    strategy: dict[str, Any],
+    logger: logging.Logger,
+) -> Path | None:
+    if strategy.get("mode") != "sahi":
+        return None
+    import cv2
+
+    tile_width, tile_height = (int(value) for value in strategy["tile"])
+    overlap_width, overlap_height = (float(value) for value in strategy["overlap"])
+    preprocessor = ImagePreprocessor(
+        config.get("event_pipeline", {}).get("preprocessing", {}),
+        logger=logger,
+    )
+    grid_dir = out_dir / "tile_grid"
+    for path in images:
+        image = preprocessor.process(load_image(path))
+        canvas = image.copy()
+        height, width = canvas.shape[:2]
+        index = 0
+        for tile_y in tile_origins(height, tile_height, overlap_height):
+            for tile_x in tile_origins(width, tile_width, overlap_width):
+                index += 1
+                end_x, end_y = min(tile_x + tile_width, width), min(tile_y + tile_height, height)
+                cv2.rectangle(canvas, (tile_x, tile_y), (end_x - 1, end_y - 1), (255, 0, 255), 3)
+                cv2.putText(canvas, f"tile {index}", (tile_x + 8, tile_y + 28), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 0, 255), 2)
+        if not save_image(grid_dir / f"{path.stem}_tile_grid.jpg", canvas):
+            raise RuntimeError(f"failed to save SAHI tile grid for {path}")
+    return grid_dir
+
+
+def run_model_check(args: argparse.Namespace) -> int:
+    images = collect_images(args.images)
+    if not images:
+        raise FileNotFoundError(f"no supported images found: {args.images}")
+    config = load_all_configs(args.config)
+    config.setdefault("pipeline", {})["dummy_if_model_missing"] = False
+    out_dir = args.out or _default_out("model_check", args.task)
+    logger = logging.getLogger("field_workbench.model_check")
+    report = ModelBenchmark(config, args.task, out_dir, logger).run(images)
+    strategy = inference_strategy(config, args.task)
+    tile_grid_dir = _save_sahi_tile_grids(config, images, out_dir, strategy, logger)
+    report["inference_strategy"] = strategy
+    report["model_config"] = config.get("model_paths", {}).get("models", {}).get(args.task, {})
+    report["where_to_check"] = {
+        "annotated_images": str((out_dir / "annotated").resolve()),
+        "bev_images": str((out_dir / "bev").resolve()) if args.task == "overview_damage" else None,
+        "sahi_tile_grids": str(tile_grid_dir.resolve()) if tile_grid_dir else None,
+        "report": str((out_dir / "benchmark.json").resolve()),
+    }
+    atomic_write_json(out_dir / "benchmark.json", json_safe(report))
+    print(f"strategy: {report['inference_strategy']['mode']}")
+    print(f"report: {out_dir / 'benchmark.json'}")
+    return 0 if report["success_count"] == report["image_count"] else 1
+
+
+def _expected_names(config: dict[str, Any], task: str) -> list[str]:
+    values = config.get("class_map", {}).get(task, {}).get("classes", {})
+    if isinstance(values, dict):
+        return [str(values[index]) for index in sorted(values)]
+    return [str(value) for value in values]
+
+
+def run_model_val(args: argparse.Namespace) -> int:
+    if not args.data.is_file():
+        raise FileNotFoundError(f"YOLO data.yaml not found: {args.data}")
+    config = load_all_configs(args.config)
+    dataset = load_yaml(args.data)
+    actual_names = dataset.get("names", {})
+    if isinstance(actual_names, dict):
+        actual = [str(actual_names[index]) for index in sorted(actual_names)]
+    else:
+        actual = [str(value) for value in actual_names]
+    expected = _expected_names(config, args.task)
+    if actual != expected:
+        raise ValueError(f"dataset class order mismatch: expected={expected}, actual={actual}")
+    model_cfg = config.get("model_paths", {}).get("models", {}).get(args.task, {})
+    model_path = Path(model_cfg.get("path", ""))
+    if not model_path.is_file():
+        raise FileNotFoundError(f"model weight not found: {model_path}")
+    try:
+        from ultralytics import YOLO
+    except Exception as exc:
+        raise RuntimeError(f"ultralytics is required: {exc}") from exc
+    out_dir = args.out or _default_out("model_val", args.task)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    model = YOLO(str(model_path))
+    expected_mapping = {
+        int(key): str(value)
+        for key, value in config.get("class_map", {}).get(args.task, {}).get("classes", {}).items()
+    }
+    validate_model_class_names(model, expected_mapping, args.task)
+    result = model.val(
+        data=str(args.data),
+        imgsz=int(model_cfg.get("imgsz", 640)),
+        device=str(model_cfg.get("device", "cuda")),
+        half=str(model_cfg.get("precision", "fp32")).lower() == "fp16",
+        project=str(out_dir),
+        name="ultralytics_val",
+        exist_ok=True,
+        plots=True,
+    )
+    metrics = json_safe(getattr(result, "results_dict", {}))
+    payload = {
+        "tool": "field_workbench.model_val",
+        "task": args.task,
+        "model": str(model_path),
+        "data": str(args.data),
+        "validation_strategy": "ultralytics_full_frame_dataset_validation_no_sahi",
+        "mission_inference_strategy": inference_strategy(config, args.task),
+        "metrics": metrics,
+        "save_dir": str(getattr(result, "save_dir", out_dir / "ultralytics_val")),
+        "note": "SAHI/full-frame mission behavior is visually checked with model-check; model-val measures the base YOLO model.",
+    }
+    report_path = atomic_write_json(out_dir / "result.json", payload)
+    print(f"report: {report_path}")
+    return 0

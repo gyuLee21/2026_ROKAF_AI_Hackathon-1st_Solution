@@ -42,6 +42,7 @@ teamaf/
 │  └─ archive/
 │
 ├─ models/
+├─ field_workbench/        # 서버와 무관한 현장 단계별 학습/영상/좌표 점검 CLI
 ├─ docs/
 ├─ runs/
 ├─ scripts/

@@ -1,0 +1,145 @@
+# Field Workbench
+
+이 폴더는 전체 대회 파이프라인을 실행하기 전에 실제 사진과 모델을 단계별로 확인하는 독립 도구입니다.
+
+```text
+입력: 사용자가 CLI에 지정한 사진, dataset, model/config 경로
+출력: runs/field_workbench/<시각>/<명령>/ 아래 annotated 이미지와 JSON
+사용하지 않음: 서버 전송, start.json, MissionState, Gemini, inbox 감시
+```
+
+모든 Python 실행 파일 첫 docstring에 필요한 입력 경로, 결과 저장 경로, 확인 목적이 적혀 있습니다. 실제 대회 설정과 같은 함수를 사용하려면 `--config configs/venue.yaml`을 지정합니다.
+
+## 권장 실행 순서
+
+```text
+1. tile-uxo          저고도 UXO dataset을 SAHI 크기로 분할
+2. train             각 모델을 개별 학습
+3. model-val         base YOLO precision/recall/mAP 확인
+4. model-check       실제 full-frame/SAHI 추론과 annotated 결과 확인
+5. overview-check    ArUco ID와 고고도 BEV 전후 비교
+6. registration-check 저고도 SIFT 위치와 전체 map footprint 확인
+7. uxo-map-check     UXO bbox 중심의 world 좌표와 RW/TW zone 확인
+8. routing-check     촬영 순서별 route 확인
+9. 기존 preflight 후 run_mission 실행
+```
+
+## 1. UXO dataset tiling
+
+원본 dataset은 수정하지 않습니다. 출력 폴더는 새 경로여야 합니다.
+
+```powershell
+python -m field_workbench tile-uxo `
+  --config configs/venue.yaml `
+  --data data/datasets/uxo/data.yaml `
+  --out data/datasets/uxo_tiled
+```
+
+확인할 결과:
+
+```text
+data/datasets/uxo_tiled/data.yaml
+data/datasets/uxo_tiled/tiling_report.json
+data/datasets/uxo_tiled/preview/*.jpg
+```
+
+기본 tile/overlap은 `event_pipeline.sahi_uxo`와 같고, bbox visibility 50% 이상을 유지합니다. 빈 tile은 `--keep-empty`를 명시한 경우만 저장합니다.
+
+## 2. 모델별 학습
+
+```powershell
+python -m field_workbench train --task overview_damage --data data/datasets/overview_damage/data.yaml
+python -m field_workbench train --task uxo --data data/datasets/uxo_tiled/data.yaml
+python -m field_workbench train --task facility_closeup --data data/datasets/building_exterior/data.yaml
+```
+
+학습을 시작하지 않고 경로와 class 순서만 확인:
+
+```powershell
+python -m field_workbench train --task uxo --data data/datasets/uxo_tiled/data.yaml --dry-run
+```
+
+각 학습은 timestamp가 포함된 별도 Ultralytics run 폴더를 사용합니다. train plot/weights와 별도로 워크벤치 `result.json`에 job, 모든 생성 artifact, best weight, 배포 weight 경로가 저장됩니다. 배포용 `models/*/best.pt`만 해당 task의 최신 학습 결과로 갱신됩니다.
+
+## 3. 모델 정량 및 직접 추론 확인
+
+Base YOLO dataset 정량 평가(SAHI 사용 안 함):
+
+```powershell
+python -m field_workbench model-val --config configs/venue.yaml --task uxo --data data/datasets/uxo_tiled/data.yaml
+```
+
+실전 추론 방식으로 실제 사진 확인:
+
+```powershell
+python -m field_workbench model-check --config configs/venue.yaml --task overview_damage --images data/venue_validation/overview
+python -m field_workbench model-check --config configs/venue.yaml --task uxo --images data/venue_validation/low_alt_uxo
+python -m field_workbench model-check --config configs/venue.yaml --task facility_closeup --images data/venue_validation/facility_closeup
+```
+
+`benchmark.json`의 `inference_strategy.mode`을 확인합니다.
+
+```text
+overview_damage: full_frame_bev
+uxo: sahi
+facility_closeup: full_frame 또는 sahi(config 값)
+```
+
+`annotated/`에는 모든 직접 추론 결과가, JSON에는 탐지와 이미지별 처리시간·추론시간·VRAM이 저장됩니다. SAHI mode이면 `tile_grid/`에 실제 입력 사진 위 tile 경계가 추가로 저장되며, full-frame mode에서는 이 폴더를 만들지 않습니다.
+
+## 4. 고고도 ArUco와 BEV 확인
+
+```powershell
+python -m field_workbench overview-check `
+  --config configs/venue.yaml `
+  --image data/venue_validation/overview/overview_01.jpg
+```
+
+`03_aruco_markers.jpg`에서 ID/모서리/누락 marker를, `05_before_after.jpg`에서 원본과 zone이 표시된 BEV를 비교합니다.
+
+## 5. 저고도 SIFT 위치 확인
+
+```powershell
+python -m field_workbench registration-check `
+  --config configs/venue.yaml `
+  --overview data/venue_validation/overview/overview_01.jpg `
+  --low-alt data/venue_validation/low_alt_uxo/low_01.jpg
+```
+
+`03_sift_inlier_matches.jpg`와 `04_low_alt_on_full_map.jpg`를 확인합니다. `result.json`에는 inlier, reprojection error, 저고도 중심 world 좌표와 zone이 저장됩니다.
+
+## 6. UXO 좌표와 구역 확인
+
+```powershell
+python -m field_workbench uxo-map-check `
+  --config configs/venue.yaml `
+  --overview data/venue_validation/overview/overview_01.jpg `
+  --low-alt data/venue_validation/low_alt_uxo/low_01.jpg
+```
+
+UXO SAHI bbox가 저고도 사진에 표시되고, 각 중심점이 전체 BEV의 어느 zone으로 이동했는지 별도 이미지와 JSON으로 저장됩니다. RW/TW가 아니면 빨간색과 `accepted: false`로 남습니다.
+
+## 7. 라우팅 순서 확인
+
+`examples/routing_manifest.yaml`을 복사하고 실제 사진과 예상 route를 적습니다.
+
+```powershell
+Copy-Item field_workbench/examples/routing_manifest.yaml field_workbench/routing_manifest.local.yaml
+python -m field_workbench routing-check `
+  --config configs/venue.yaml `
+  --overview data/venue_validation/overview/overview_01.jpg `
+  --manifest field_workbench/routing_manifest.local.yaml
+```
+
+가능한 예상 route:
+
+```text
+overview
+facility_position
+facility_closeup
+uxo
+ignored_geo_failure
+ignored_outside
+```
+
+이 명령은 모델을 실행하지 않으며 `result.json`과 `annotated/`에서 촬영 순서 및 pending facility 상태 전환만 확인합니다.

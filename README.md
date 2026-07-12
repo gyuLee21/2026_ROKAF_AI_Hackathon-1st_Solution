@@ -392,6 +392,8 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
 
+학습, 모델별 추론, ArUco/BEV, 저고도 SIFT 위치, UXO 전체-map 좌표, 촬영 라우팅, UXO dataset tiling을 전체 파이프라인과 분리해 단계별로 확인하려면 [field_workbench/README.md](field_workbench/README.md)를 사용합니다. 이 도구들은 서버나 MissionState를 실행하지 않고 annotated 이미지와 JSON 결과만 저장합니다.
+
 ### 현장 overview 화재 recall 검증
 
 화재는 현재 구조대로 overview 모델에서만 판정합니다. 대회장 연습 사진을 촬영한 뒤 예시 manifest를 복사해 각 사진의 실제 화재 시설 구역을 기록합니다. 경로는 manifest 파일 위치를 기준으로 해석됩니다.

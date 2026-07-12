@@ -1,0 +1,99 @@
+"""고고도 사진의 ArUco 인식과 BEV 평면화 독립 점검.
+
+입력 경로:
+- ``--image data/.../overview.jpg``에 실제 고고도 사진 한 장을 넣는다.
+- ``--config configs/venue.yaml``에 camera profile, ArUco ID, field map을 지정한다.
+
+출력 경로:
+- ``01_original.jpg``, ``02_undistorted.jpg``, ``03_aruco_markers.jpg``
+- ``04_bev_zones.jpg``, ``05_before_after.jpg``, ``result.json``
+
+확인 목적:
+- 예상 ArUco 4개가 올바른 ID와 위치로 잡히는지, 누락 ID가 무엇인지,
+  고고도 사진이 전체 RW/TW/FA map으로 올바르게 평면화되는지 눈으로 확인한다.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from field_workbench.common import create_context, load_processed_image, make_aruco_estimator, make_overview_builder, save_result
+from field_workbench.visualization import annotate_aruco, overlay_zones, save, side_by_side
+
+
+def register(subparsers) -> None:
+    parser = subparsers.add_parser("overview-check", help="annotate ArUco markers and compare overview with BEV")
+    parser.add_argument("--image", required=True, type=Path)
+    parser.add_argument("--config", default="configs/mission.yaml")
+    parser.add_argument("--out", type=Path)
+    parser.set_defaults(handler=run)
+
+
+def run(args: argparse.Namespace) -> int:
+    context = create_context("overview_check", args.config, args.out)
+    raw, image = load_processed_image(context, args.image)
+    estimator = make_aruco_estimator(context)
+    builder = make_overview_builder(context)
+    markers = estimator.detect_markers(image)
+    expected = builder.expected_aruco_ids
+    detected = sorted(marker.marker_id for marker in markers)
+    missing = sorted(set(expected) - set(detected))
+
+    original_path = save(context.out_dir / "01_original.jpg", raw)
+    undistorted_path = save(context.out_dir / "02_undistorted.jpg", image)
+    marker_path = save(context.out_dir / "03_aruco_markers.jpg", annotate_aruco(image, markers, expected))
+    valid = builder.is_overview(markers)
+    payload = {
+        "ok": False,
+        "input": str(Path(args.image).resolve()),
+        "expected_marker_ids": expected,
+        "detected_marker_ids": detected,
+        "missing_marker_ids": missing,
+        "marker_count": len(markers),
+        "artifacts": {
+            "original": str(original_path),
+            "undistorted": str(undistorted_path),
+            "aruco_markers": str(marker_path),
+        },
+    }
+    if not valid:
+        payload["failure_reason"] = "expected ArUco markers were not all detected"
+        report = save_result(context, payload)
+        print(f"FAILED missing markers={missing}; inspect {marker_path}")
+        print(f"report: {report}")
+        return 1
+
+    overview, bev = builder.build(
+        image_id=Path(args.image).stem,
+        image=image,
+        markers=markers,
+        out_dir=context.out_dir / "bev",
+        map_version=1,
+    )
+    if overview is None or bev is None:
+        raise RuntimeError("ArUco was detected but BEV creation failed")
+    zone_image = overlay_zones(bev, context.config["field_map"], overview.scale_px_per_cm)
+    bev_path = save(context.out_dir / "04_bev_zones.jpg", zone_image)
+    compare_path = save(
+        context.out_dir / "05_before_after.jpg",
+        side_by_side(annotate_aruco(image, markers, expected), zone_image, "OVERVIEW + ArUco", "BEV + ZONES"),
+    )
+    payload.update(
+        {
+            "ok": True,
+            "overview": overview.to_dict(),
+            "reprojection_error_cm": overview.reprojection_error,
+            "sharpness": overview.sharpness,
+            "artifacts": {
+                **payload["artifacts"],
+                "bev_zones": str(bev_path),
+                "before_after": str(compare_path),
+            },
+        }
+    )
+    report = save_result(context, payload)
+    print(f"PASS markers={detected} reprojection_error={overview.reprojection_error}")
+    print(f"compare: {compare_path}")
+    print(f"report: {report}")
+    return 0
