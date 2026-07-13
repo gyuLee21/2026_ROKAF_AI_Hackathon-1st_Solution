@@ -80,6 +80,49 @@ class RawDetection:
     bbox_xyxy: tuple[float, float, float, float]
     metadata: dict[str, Any] = field(default_factory=dict)
 
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class FacilityConditionPrediction:
+    label: str
+    confidence: float
+    probabilities: dict[str, float]
+    accepted: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass
+class FacilityCloseupResult:
+    image_name: str
+    target: FacilityCloseupTarget
+    building_candidates: list[RawDetection]
+    selected_bbox: tuple[float, float, float, float] | None
+    crop_bbox: tuple[float, float, float, float]
+    fallback_used: bool
+    fallback_reason: str | None
+    classification: FacilityConditionPrediction | None
+    final_detection: Any | None
+    timings: dict[str, float] = field(default_factory=dict)
+    classification_crop: Any | None = field(default=None, repr=False, compare=False)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "image_name": self.image_name,
+            "target": self.target.to_dict(),
+            "building_candidates": [candidate.to_dict() for candidate in self.building_candidates],
+            "selected_bbox": self.selected_bbox,
+            "crop_bbox": self.crop_bbox,
+            "fallback_used": self.fallback_used,
+            "fallback_reason": self.fallback_reason,
+            "classification": self.classification.to_dict() if self.classification else None,
+            "final_detection": self.final_detection.to_dict() if self.final_detection else None,
+            "timings": dict(self.timings),
+        }
+
 
 @dataclass
 class UxoObservation:

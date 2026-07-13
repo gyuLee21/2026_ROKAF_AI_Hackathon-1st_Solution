@@ -1,125 +1,301 @@
-"""SAHI facility damage inference for the image after an FA position shot."""
+"""Two-stage building detection and condition classification for close-ups."""
 
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from bda_pipeline.core.event_models import FacilityCloseupTarget, RawDetection
+from bda_pipeline.core.event_models import (
+    FacilityCloseupResult,
+    FacilityCloseupTarget,
+    FacilityConditionPrediction,
+    RawDetection,
+)
 from bda_pipeline.core.models import Detection
 from bda_pipeline.detectors.base_detector import normalize_class_thresholds, passes_class_threshold
-from bda_pipeline.detectors.sahi_inference import SahiInferenceEngine
+from bda_pipeline.detectors.facility_crop import (
+    crop_image_by_bbox,
+    expand_bbox_with_margin,
+    make_center_crop_bbox,
+    select_largest_building_bbox,
+)
+from bda_pipeline.detectors.ultralytics_runtime import ResidentUltralyticsModel
+
+
+def _ordered_classes(class_map: dict[str, Any], task: str) -> dict[int, str]:
+    values = class_map.get(task, {}).get("classes", {})
+    return {int(key): str(value).lower() for key, value in values.items()}
+
+
+class FacilityBuildingDetector:
+    def __init__(
+        self,
+        *,
+        model_path: Path,
+        imgsz: int,
+        conf: float,
+        class_map: dict[str, Any],
+        device: str = "cuda",
+        precision: str = "fp32",
+        class_thresholds: dict[str, float] | None = None,
+        dummy_if_missing: bool = False,
+        logger: logging.Logger | None = None,
+    ):
+        self.task_name = "facility_building"
+        self.conf = float(conf)
+        self.class_names = _ordered_classes(class_map, self.task_name)
+        self.class_thresholds = normalize_class_thresholds(class_thresholds)
+        self.logger = logger or logging.getLogger("bda_pipeline")
+        self.runtime = ResidentUltralyticsModel(
+            task_name=self.task_name,
+            model_path=model_path,
+            class_names=self.class_names,
+            imgsz=imgsz,
+            device=device,
+            precision=precision,
+            dummy_if_missing=dummy_if_missing,
+            logger=self.logger,
+        )
+
+    def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
+        started = time.perf_counter()
+        detections: list[RawDetection] = []
+        for result in self.runtime.predict(image, conf=self.conf):
+            boxes = getattr(result, "boxes", None)
+            if boxes is None:
+                continue
+            for box in boxes:
+                class_id = int(box.cls[0])
+                label = self.class_names.get(class_id, str(class_id)).lower()
+                confidence = float(box.conf[0])
+                if label != "building" or not passes_class_threshold(
+                    label,
+                    confidence,
+                    self.class_thresholds,
+                    self.conf,
+                ):
+                    continue
+                detections.append(
+                    RawDetection(
+                        label=label,
+                        confidence=confidence,
+                        bbox_xyxy=tuple(float(value) for value in box.xyxy[0].tolist()),
+                        metadata={"mode": "full_frame", "task": self.task_name, "image_name": image_name},
+                    )
+                )
+        self.logger.info(
+            "facility building detections=%s time=%.3fs image=%s",
+            len(detections),
+            time.perf_counter() - started,
+            image_name,
+        )
+        return detections
+
+    def preload(self) -> None:
+        self.runtime.preload()
+
+    def warmup(self) -> None:
+        self.runtime.warmup(conf=self.conf)
+
+
+class FacilityConditionClassifier:
+    def __init__(
+        self,
+        *,
+        model_path: Path,
+        imgsz: int,
+        min_confidence: float,
+        class_map: dict[str, Any],
+        device: str = "cuda",
+        precision: str = "fp32",
+        dummy_if_missing: bool = False,
+        logger: logging.Logger | None = None,
+    ):
+        self.task_name = "facility_condition"
+        self.class_names = _ordered_classes(class_map, self.task_name)
+        self.min_confidence = float(min_confidence)
+        if not 0.0 <= self.min_confidence <= 1.0:
+            raise ValueError("facility condition min_confidence must be between 0 and 1")
+        self.logger = logger or logging.getLogger("bda_pipeline")
+        self.runtime = ResidentUltralyticsModel(
+            task_name=self.task_name,
+            model_path=model_path,
+            class_names=self.class_names,
+            imgsz=imgsz,
+            device=device,
+            precision=precision,
+            dummy_if_missing=dummy_if_missing,
+            logger=self.logger,
+        )
+
+    def predict(self, image: np.ndarray, image_name: str) -> FacilityConditionPrediction | None:
+        started = time.perf_counter()
+        results = self.runtime.predict(image)
+        if not results:
+            self.logger.warning("facility condition produced no result image=%s", image_name)
+            return None
+        probs = getattr(results[0], "probs", None)
+        if probs is None:
+            raise RuntimeError("facility condition model did not return classification probabilities")
+        class_id = int(probs.top1)
+        confidence = float(probs.top1conf)
+        label = self.class_names.get(class_id, str(class_id)).lower()
+        raw_data = getattr(probs, "data", None)
+        probability_values = raw_data.tolist() if raw_data is not None else []
+        probabilities = {
+            self.class_names.get(index, str(index)).lower(): float(value)
+            for index, value in enumerate(probability_values)
+        }
+        prediction = FacilityConditionPrediction(
+            label=label,
+            confidence=confidence,
+            probabilities=probabilities,
+            accepted=label in {"normal", "damage"} and confidence >= self.min_confidence,
+        )
+        self.logger.info(
+            "facility condition label=%s confidence=%.3f accepted=%s time=%.3fs image=%s",
+            prediction.label,
+            prediction.confidence,
+            prediction.accepted,
+            time.perf_counter() - started,
+            image_name,
+        )
+        return prediction
+
+    def preload(self) -> None:
+        self.runtime.preload()
+
+    def warmup(self) -> None:
+        self.runtime.warmup()
 
 
 class FacilityCloseupDetector:
     def __init__(
         self,
-        model_path: Path,
-        imgsz: int,
-        conf: float,
-        class_map: dict,
-        sahi_config: dict[str, Any] | None = None,
-        inference_mode: str = "full_frame",
-        dummy_if_missing: bool = False,
+        *,
+        building_detector: FacilityBuildingDetector,
+        condition_classifier: FacilityConditionClassifier,
+        bbox_margin_ratio: float = 0.10,
+        fallback_mode: str = "center_crop",
+        fallback_center_crop_ratio: float = 0.60,
         logger: logging.Logger | None = None,
     ):
-        config = dict(sahi_config or {})
-        config.setdefault("imgsz", imgsz)
-        config.setdefault("conf", conf)
-        normalized_mode = str(inference_mode).strip().lower()
-        if normalized_mode not in {"full_frame", "sahi"}:
-            raise ValueError("facility inference_mode must be 'full_frame' or 'sahi'")
-        self.inference_mode = normalized_mode
-        self.conf = float(conf)
-        self.class_thresholds = normalize_class_thresholds(config.get("class_thresholds"))
-        classes = class_map.get("facility_closeup", {}).get("classes", {0: "normal", 1: "damage"})
-        self.engine = SahiInferenceEngine(
-            task_name="facility_closeup",
-            model_path=model_path,
-            class_names={int(k): value for k, value in classes.items()},
-            config=config,
-            normalize_label=self._normalize_label,
-            dummy_factory=self._dummy_predictions,
-            dummy_if_missing=dummy_if_missing,
-            logger=logger,
-        )
+        self.building_detector = building_detector
+        self.condition_classifier = condition_classifier
+        self.bbox_margin_ratio = float(bbox_margin_ratio)
+        self.fallback_mode = str(fallback_mode).strip().lower()
+        self.fallback_center_crop_ratio = float(fallback_center_crop_ratio)
+        self.logger = logger or logging.getLogger("bda_pipeline")
+        if self.bbox_margin_ratio < 0:
+            raise ValueError("facility bbox_margin_ratio must be non-negative")
+        if self.fallback_mode not in {"center_crop", "full_frame"}:
+            raise ValueError("facility fallback_mode must be center_crop or full_frame")
+        if not 0.0 < self.fallback_center_crop_ratio <= 1.0:
+            raise ValueError("facility fallback_center_crop_ratio must be in (0, 1]")
 
     def predict(
         self,
         image: np.ndarray,
         image_name: str,
         target: FacilityCloseupTarget,
-    ) -> list[Detection]:
-        if self.inference_mode == "sahi":
-            raw_detections = self.engine.predict_raw(image, image_name)
-        else:
-            raw_detections = self.engine.predict_full_frame_raw(image, image_name)
-        accepted = [
-            raw
-            for raw in raw_detections
-            if raw.label in {"normal", "damage"}
-            and passes_class_threshold(
-                raw.label,
-                raw.confidence,
-                self.class_thresholds,
-                self.conf,
+    ) -> FacilityCloseupResult:
+        total_started = time.perf_counter()
+        height, width = image.shape[:2]
+        detection_started = time.perf_counter()
+        candidates = self.building_detector.predict_raw(image, image_name)
+        detection_time = time.perf_counter() - detection_started
+        selection = select_largest_building_bbox(candidates, width, height)
+        fallback_used = selection is None
+        fallback_reason = "no_building_detection" if fallback_used else None
+        if selection is None:
+            selected_bbox = None
+            crop_bbox = (
+                (0.0, 0.0, float(width), float(height))
+                if self.fallback_mode == "full_frame"
+                else make_center_crop_bbox(width, height, self.fallback_center_crop_ratio)
             )
-        ]
-        if len(accepted) != len(raw_detections):
-            self.engine.logger.warning(
-                "discarded %s facility detections with unsupported labels or low confidence",
-                len(raw_detections) - len(accepted),
-            )
-        return [self._to_detection(raw, image_name, target) for raw in accepted]
-
-    def preload(self) -> None:
-        """Load the operational model before start.json begins the mission."""
-        if self.engine._load_model() is None:
-            raise RuntimeError("facility close-up model did not preload")
-
-    def warmup(self) -> None:
-        if self.inference_mode == "sahi":
-            self.engine.warmup()
         else:
-            self.engine.warmup_full_frame()
+            _, selected_bbox = selection
+            crop_bbox = expand_bbox_with_margin(
+                selected_bbox,
+                self.bbox_margin_ratio,
+                width,
+                height,
+            )
+        crop = crop_image_by_bbox(image, crop_bbox)
+        classification_started = time.perf_counter()
+        classification = self.condition_classifier.predict(crop, image_name)
+        classification_time = time.perf_counter() - classification_started
+        final_detection = self._to_detection(
+            image_name=image_name,
+            target=target,
+            selected_bbox=selected_bbox or crop_bbox,
+            crop_bbox=crop_bbox,
+            fallback_used=fallback_used,
+            classification=classification,
+        )
+        return FacilityCloseupResult(
+            image_name=image_name,
+            target=target,
+            building_candidates=candidates,
+            selected_bbox=selected_bbox,
+            crop_bbox=crop_bbox,
+            fallback_used=fallback_used,
+            fallback_reason=fallback_reason,
+            classification=classification,
+            final_detection=final_detection,
+            timings={
+                "building_detection_sec": detection_time,
+                "condition_classification_sec": classification_time,
+                "total_sec": time.perf_counter() - total_started,
+            },
+            classification_crop=crop,
+        )
 
     @staticmethod
     def _to_detection(
-        raw: RawDetection,
+        *,
         image_name: str,
         target: FacilityCloseupTarget,
-    ) -> Detection:
-        x1, y1, x2, y2 = raw.bbox_xyxy
-        status = "destroy" if raw.label == "damage" else "normal"
+        selected_bbox: tuple[float, float, float, float],
+        crop_bbox: tuple[float, float, float, float],
+        fallback_used: bool,
+        classification: FacilityConditionPrediction | None,
+    ) -> Detection | None:
+        if classification is None or not classification.accepted:
+            return None
+        x1, y1, x2, y2 = selected_bbox
+        status = "destroy" if classification.label == "damage" else "normal"
         return Detection(
             task="facility",
             label="facility",
-            confidence=raw.confidence,
-            bbox_xyxy=raw.bbox_xyxy,
+            confidence=classification.confidence,
+            bbox_xyxy=selected_bbox,
             center_px=((x1 + x2) / 2.0, (y1 + y2) / 2.0),
             center_world=target.world_cm,
             zone=target.zone,
             size=None,
             status=status,
             image_name=image_name,
-            metadata={**raw.metadata, "facility_id": target.zone, "source_image_id": target.source_image_id},
+            metadata={
+                "facility_id": target.zone,
+                "source_image_id": target.source_image_id,
+                "building_bbox": selected_bbox,
+                "classification_crop_bbox": crop_bbox,
+                "fallback_used": fallback_used,
+                "classification_label": classification.label,
+                "classification_probabilities": classification.probabilities,
+            },
         )
 
-    @staticmethod
-    def _dummy_predictions(image: np.ndarray, image_name: str) -> list[RawDetection]:
-        h, w = image.shape[:2]
-        return [
-            RawDetection(
-                label="normal",
-                confidence=0.50,
-                bbox_xyxy=(0.0, 0.0, float(w), float(h)),
-                metadata={"mode": "dummy", "image_name": image_name},
-            )
-        ]
+    def preload(self) -> None:
+        self.building_detector.preload()
+        self.condition_classifier.preload()
 
-    @staticmethod
-    def _normalize_label(label: str) -> str:
-        return label.lower()
+    def warmup(self) -> None:
+        self.building_detector.warmup()
+        self.condition_classifier.warmup()
