@@ -4,7 +4,7 @@
 
 폴더별 역할, 사전 준비 데이터 경로, calibration/labeling/dataset 경계는 `docs/project-structure.md`를 기준으로 관리합니다.
 
-## 2026-07-11 현행 전체 구조 설계
+## 2026-07-13 현행 전체 구조 설계
 
 이 절이 실제 대회 event mode의 권위 있는 기준입니다. 아래쪽 날짜별 섹션은 설계가 바뀐 과정을 보존한 기록이며, 내용이 충돌하면 이 절을 우선합니다. 특히 과거의 `SIFT 정합 실패 -> facility_closeup` 방식은 폐기되었습니다.
 
@@ -29,7 +29,7 @@
 - `pipeline/image_router.py`: 현재 이미지가 들어갈 1차 flow만 결정
 - `pipeline/event_pipeline.py`: flow 간 실행 순서와 state transition 조정
 - `vision/`: ArUco, Homography, BEV, SIFT/MAGSAC, 좌표 변환, polygon 판정
-- `detectors/`: 고고도 crater 3종/fire 통합 모델, UXO, facility close-up 모델 추론
+- `detectors/`: 고고도 통합 모델, UXO, 건물 검출, 시설 상태 분류와 crop 정책
 - `core/mission_state.py`: 지금까지 확정된 임무 결과와 다음 촬영 예약 상태 관리
 - `reporting/`: state를 8개 대회 JSON 형식으로 변환하고 schema 검증
 - `pipeline/changed_sender.py`: payload hash 비교, 변경 전송, 실패 재시도
@@ -38,7 +38,7 @@
 
 ### 2. 프로그램 시작과 첫 이미지 규칙
 
-준비 시간에 프로그램을 시작하면 strict preflight와 모델 3개 선로딩을 끝내고, 기존 inbox/ADB 사진을 이전 회차 기준으로 먼저 표시합니다. 그 다음 `start.json`을 생성·검증·동기 전송한 뒤 새 이미지 처리를 시작합니다.
+준비 시간에 프로그램을 시작하면 strict preflight와 모델 weight 4개 선로딩을 끝내고, 기존 inbox/ADB 사진을 이전 회차 기준으로 먼저 표시합니다. 그 다음 `start.json`을 생성·검증·동기 전송한 뒤 새 이미지 처리를 시작합니다.
 
 대회 촬영 절차상 **첫 번째 입력 이미지는 반드시 고고도 overview 사진**이어야 합니다.
 
@@ -223,47 +223,48 @@ CPU SIFT/MAGSAC 완료
 두 번째 사진은 외벽 파손샷입니다.
 
 ```text
-짐벌을 기울여 같은 건물 외벽과 파손 부위를 촬영
+DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 두고 사각 촬영
 -> 다음 비-overview 이미지가 inbox에 들어옴
 -> pending target이 있으므로 SIFT 없이 FACILITY_CLOSEUP route
--> 설정된 facility damage full-frame/SAHI 실행
--> target에 저장된 FA-xx zone을 결과에 적용
--> normal 또는 destroy 상태를 MissionState에 병합
+-> full-frame 단일 클래스 building YOLO 실행
+-> 검출 bbox가 여러 개면 면적(width x height)이 가장 큰 건물 하나 선택
+-> 선택 bbox 각 방향에 10% margin을 더하고 이미지 경계로 clip
+-> 검출 0개면 이미지 중앙 60% crop을 fallback으로 사용
+-> crop을 YOLO26n-cls normal/damage 분류기에 입력
+-> confidence 0.70 미만이면 uncertain으로 기록하고 state 변경 없음
+-> normal이면 기존 state를 그대로 유지
+-> damage이면 target의 FA-xx zone을 destroy로 승격
+-> 기존 state가 fire이면 fire > destroy 우선순위로 fire 유지
 -> pending target은 한 번 소비하고 제거
 ```
 
 overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
 
-### 7. resident YOLO/SAHI 공통 실행기의 의미
+가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, classifier 학습 데이터도 동일한 undistort, bbox 선택, margin 정책으로 생성합니다.
 
-`detectors/sahi_inference.py`는 UXO 모델과 시설 파손 모델을 합친 모델이 아닙니다.
+facility close-up에는 SAHI를 사용하지 않습니다. building은 작은 객체가 아니며, 파손 판정은 선택된 건물 crop 전체를 분류하는 문제입니다. 파손 스티커를 합성 paste하는 증강도 사용하지 않고 실제 정상/파손 건물 crop으로 학습합니다.
+
+### 7. resident 모델과 역할 분리
+
+네 weight는 서로 독립적이며 `start.json` 전에 각각 한 번 로드하고 warm-up합니다.
 
 ```text
-SahiUXODetector
-  - models/uxo/best.pt
-  - cluster / dumb / missile class 해석
-
-FacilityCloseupDetector
-  - models/building_exterior/best.pt
-  - normal / damage class 해석
+overview_damage     models/overview_damage/best.pt
+uxo                 models/uxo/best.pt
+facility_building   models/facility_building/best.pt
+facility_condition  models/facility_condition/best.pt
 ```
 
-두 detector가 모델을 한 번만 로드해 재사용하는 공통 실행 절차를 `SahiInferenceEngine`으로 분리했습니다. UXO는 기본 SAHI이고, 시설 파손은 건물 크기를 고려해 full-frame이 기본입니다. `event_pipeline.facility_closeup.inference_mode`를 `sahi`로 바꾸면 같은 resident model로 tile inference를 사용할 수 있습니다.
+UXO의 tile 생성과 병합만 `SahiInferenceEngine`이 담당합니다. 시설 두 모델은 `ResidentUltralyticsModel`을 통해 full-frame detection과 crop classification을 수행합니다. `FacilityCloseupDetector`는 두 모델의 결과를 조합하지만 모델 자체, 학습 데이터, weight, class map은 공유하지 않습니다.
 
-- SAHI mode에서는 원본 이미지에서 겹치는 tile 생성, batch 추론, bbox 병합
-- full-frame mode에서는 동일한 SAHI wrapper 내부 Ultralytics model을 새로 로드하지 않고 1회 추론
-- `start.json` 전에 모델을 load하고 blank inference 1회로 CUDA warm-up한 뒤 계속 재사용
-- SAHI 실패 시 plain YOLO fallback
-- 전용 dry-run에서만 활성화되는 dummy 처리
-
-task별 모델 경로, class 이름, 최종 `Detection` 변환은 각 wrapper detector에 남아 있습니다. dummy factory도 테스트용으로 분리되지만 운영 기본값은 `false`이고 모델 누락/로드 실패는 즉시 예외로 올라옵니다. 따라서 UXO SAHI 설정이나 파손 SAHI 설정을 독립적으로 바꿀 수 있습니다.
+실전 운영 기본값에서 dummy 결과는 만들지 않습니다. 어느 weight든 누락되거나 모델 class metadata가 config와 다르면 preflight 또는 model load 단계에서 실패합니다. 특히 classification 데이터 폴더는 Ultralytics `ImageFolder`의 알파벳순 규칙에 맞춰 `damage=0`, `normal=1`로 검증합니다.
 
 여기서 batch는 여러 원본 사진을 한 번에 추론한다는 뜻이 아닙니다.
 
 ```text
 여러 원본 사진: FIFO로 한 장씩 route
 UXO 한 원본 사진 내부: SAHI tile 여러 개를 GPU batch로 추론
-시설 한 원본 사진 내부: 기본 full-frame 1회, 설정 시 SAHI
+시설 한 원본 사진 내부: building full-frame 1회 + 선택 crop classification 1회
 ```
 
 ### 8. 여러 사진, overlap, CPU/GPU 정책
@@ -274,7 +275,7 @@ CPU/GPU 실행 원칙:
 
 - undistort와 SIFT/MAGSAC은 CPU 단계입니다.
 - 최초 overview의 전역 SIFT cache 생성은 overview GPU 추론과 겹쳐 실행합니다.
-- 위치 판정 후 UXO 또는 시설 파손 GPU 모델 하나만 실행합니다.
+- 위치 판정 후 UXO 모델 또는 시설 building+condition 모델 묶음만 실행합니다.
 - crater/fire 통합 overview 모델은 overview flow에서만 실행합니다.
 - detector 모델은 실전 시작 전에 warm-up하고 메모리에 유지해 매 사진마다 다시 로드하지 않습니다.
 - 정합 실패, FA 위치 확인샷, map 밖 사진에는 불필요한 GPU 추론을 실행하지 않습니다.
@@ -795,7 +796,7 @@ image
 
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
-**facility_closeup 탐지기**: 건물 종류는 구분하지 않고 "파손 있음/없음"만 판정하는 이진 탐지기(`detectors/facility_closeup_detector.py`)로 만든다. 실전에서 weight가 없거나 로드에 실패하면 가짜 파손 결과를 만들지 않고 즉시 실패한다. 파손 있음 + zone 판정됨 -> 해당 FA-xx zone status를 "destroy"로 갱신(기존 status_priority: fire > destroy > normal 규칙 재사용, 이미 fire면 유지).
+**2026-07-13 폐기**: 근접 원본에서 파손 bbox를 직접 검출하던 이진 detection 방식은 사용하지 않는다. 현재 방식은 문서 상단 6절의 `building detection -> 최대 면적 bbox crop -> normal/damage classification`이다.
 
 이로써 이전 논의의 "gimbal pitch 메타데이터"와 "건물 외형 식별" 두 갈래 모두 대체됐다. 단, DJI Neo2 실기체 샘플로 gimbal pitch 메타데이터가 실제 기록되는지는 여전히 확인 전이며, 확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환할 수 있는 여지는 남겨둔다.
 
@@ -985,7 +986,7 @@ new image
   - geo 실패 이미지 재처리 정책 고도화
 ```
 
-### 3. Building Exterior Damage Flow
+### 3. Building Exterior Damage Flow (현행 2단계 판별로 갱신)
 
 운영:
 
@@ -994,9 +995,10 @@ new image
 2. 드론이 해당 건물 근처로 이동
 3. 수직 확인샷을 먼저 촬영해 last_known_position과 FA zone 확보
 4. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
-5. 다음 비-overview 이미지가 들어오면 facility_closeup SAHI 이진 모델로 파손 여부 탐지
-6. 파손이면 직전 FA zone 상태를 destroy로 병합
-7. MissionState 갱신 후 변경 JSON 전송
+5. 다음 비-overview 이미지에서 단일 클래스 building detector 실행
+6. 최대 면적 bbox에 margin을 적용해 crop하고 normal/damage classifier 실행
+7. damage이면 직전 FA zone 상태를 destroy로 병합하며 기존 fire는 유지
+8. MissionState 갱신 후 변경 JSON 전송
 ```
 
 초기 제안은 건물 ID와 damage를 한 모델에서 함께 식별하는 방식이었습니다.

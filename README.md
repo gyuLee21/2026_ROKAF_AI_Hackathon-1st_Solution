@@ -9,11 +9,11 @@ AI 기반 공군 비행기지 정찰 및 전투피해평가(BDA) 대회 준비�
 ```text
 teamaf/
 ├─ bda_pipeline/          # 실제 실행 코드
-│  ├─ app/                # CLI 진입점: run_mission, dry_run, train_models
+│  ├─ app/                # mission, calibration, 학습, crop 준비, benchmark CLI
 │  ├─ core/               # 공통 모델, 설정 로더, 로깅, 예외
 │  ├─ io/                 # 이미지 수신, JSON 저장/전송, run archive
 │  ├─ vision/             # ArUco, Homography, 좌표 변환, zone mapping
-│  ├─ detectors/          # overview_damage/uxo/facility_closeup detector
+│  ├─ detectors/          # overview, UXO, 건물 검출, 시설 상태 분류
 │  ├─ analysis/           # 탐지 결과를 대회 JSON 값으로 분석
 │  ├─ reporting/          # JSON 생성, schema validation, Gemini 보고서
 │  ├─ training/           # YOLO 모델 학습 파이프라인
@@ -40,7 +40,8 @@ teamaf/
 ├─ models/                # 학습 완료 모델 best.pt
 │  ├─ overview_damage/
 │  ├─ uxo/
-│  └─ building_exterior/
+│  ├─ facility_building/
+│  └─ facility_condition/
 ├─ docs/
 │  └─ materials/          # 대회 참고 자료
 ├─ runs/                  # 실행별 로그/백업
@@ -115,7 +116,7 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 7. 실전 입력 이미지가 없으면 오류 종료; 전용 `dry_run`만 synthetic image 사용
 8. ArUco marker 탐지 및 Homography 계산
 9. 실패 시 cache 또는 image-size fallback 사용
-10. route에 맞는 overview_damage/uxo/facility_closeup detector 실행
+10. route에 맞는 overview_damage/UXO 또는 시설 2단계 추론 실행
 11. 모델 파일 누락/로드 실패 시 오류 종료; 가짜 탐지 결과 생성 금지
 12. bbox 중심 pixel 좌표를 world coordinate로 변환
 13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
@@ -231,8 +232,12 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> state 변경 시 관련 JSON만 전송
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
-      -> 해당 FA 구역의 facility damage full-frame 실행(설정 시 SAHI)
-      -> facility state 변경 시 facility_status.json 전송
+      -> 단일 클래스 building YOLO로 화면의 건물들을 검출
+      -> bbox 면적이 가장 큰 건물 하나를 선택하고 10% margin crop 생성
+      -> 검출 0개면 이미지 중앙 60% crop 사용
+      -> crop을 YOLO26n-cls normal/damage 2분류에 입력
+      -> damage일 때만 해당 FA state를 destroy로 올리고 JSON 전송
+      -> 기존 overview fire 상태는 destroy/normal로 낮추지 않음
    -> 예약이 없으면 geolocation pipeline
       -> 첫 기준 BEV map이 없으면 이미지를 거부하고 overview 재촬영 요구
       -> SIFT + USAC_MAGSAC으로 H_low_to_map 계산
@@ -251,7 +256,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
-- UXO는 `event_pipeline.sahi_uxo`의 SAHI를 사용합니다. 시설 근접샷은 기본 `event_pipeline.facility_closeup.inference_mode: full_frame`이며, 현장 검증에서 작은 파손 때문에 필요할 때만 `sahi`로 바꿉니다.
+- UXO만 `event_pipeline.sahi_uxo`의 SAHI를 사용합니다. 시설 근접샷은 건물이 큰 객체이므로 full-frame building detection 후 선택 crop을 classification하며 SAHI를 사용하지 않습니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
 
@@ -311,10 +316,11 @@ python -m bda_pipeline.app.undistort_images \
 ```text
 data/datasets/overview_damage/data.yaml
 data/datasets/uxo/data.yaml
-data/datasets/building_exterior/data.yaml
+data/datasets/facility_building/data.yaml
+data/datasets/facility_condition/
 ```
 
-YOLO 데이터셋은 일반적인 Ultralytics 형식을 사용합니다.
+`overview_damage`, `uxo`, `facility_building`은 일반적인 Ultralytics detection 형식을 사용합니다.
 
 ```text
 dataset/
@@ -329,12 +335,36 @@ dataset/
 
 학습 시작 전 `data.yaml`의 `names` 순서를 `configs/class_map.yaml`과 비교합니다. 순서가 다르면 class ID가 잘못 해석될 수 있으므로 학습을 중단합니다.
 
+`facility_condition`은 아래 classification 폴더 구조를 사용합니다. Ultralytics `ImageFolder`가 폴더명을 알파벳순으로 ID에 매핑하므로 런타임도 `damage=0`, `normal=1` 순서를 검사합니다.
+
+```text
+data/datasets/facility_condition/
+├─ train/
+│  ├─ damage/
+│  └─ normal/
+└─ val/
+   ├─ damage/
+   └─ normal/
+```
+
+분류용 원본 근접 사진을 `train/val`과 `damage/normal`로 나눈 뒤, 실전과 같은 undistort 및 crop 정책으로 최종 분류 데이터셋을 생성합니다.
+
+```bash
+python -m bda_pipeline.app.prepare_facility_crops \
+  --source data/labeling/dataset3_damage_only/facility_condition_raw \
+  --out data/datasets/facility_condition \
+  --config configs/mission.yaml
+```
+
+이 도구는 단일 클래스 building weight를 사용하며 `crop_manifest.json`에 후보 bbox, 선택 bbox, fallback 여부를 남깁니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
+
 학습 계획만 확인:
 
 ```bash
 python -m bda_pipeline.app.train_models --task overview_damage --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task uxo --dry-run --skip-data-check
-python -m bda_pipeline.app.train_models --task facility_closeup --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task facility_building --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task facility_condition --dry-run --skip-data-check
 ```
 
 특정 모델만 학습:
@@ -342,10 +372,11 @@ python -m bda_pipeline.app.train_models --task facility_closeup --dry-run --skip
 ```bash
 python -m bda_pipeline.app.train_models --task overview_damage --data-path data/datasets/overview_damage/data.yaml
 python -m bda_pipeline.app.train_models --task uxo --data-path data/datasets/uxo/data.yaml
-python -m bda_pipeline.app.train_models --task facility_closeup --data-path data/datasets/building_exterior/data.yaml
+python -m bda_pipeline.app.train_models --task facility_building --data-path data/datasets/facility_building/data.yaml
+python -m bda_pipeline.app.train_models --task facility_condition --data-path data/datasets/facility_condition
 ```
 
-전체 모델을 순서대로 학습할 수도 있지만, 현장에서는 보통 데이터셋 검수 후 3개 task를 각각 실행하는 방식을 권장합니다.
+전체 모델을 순서대로 학습할 수도 있지만, 현장에서는 데이터셋 검수 후 네 task를 각각 실행하는 방식을 권장합니다. `facility_building`과 `facility_condition`은 서로 다른 데이터 계약을 갖고 독립적으로 학습됩니다.
 
 ```bash
 python -m bda_pipeline.app.train_models --task all
@@ -356,7 +387,8 @@ python -m bda_pipeline.app.train_models --task all
 ```text
 models/overview_damage/best.pt
 models/uxo/best.pt
-models/building_exterior/best.pt
+models/facility_building/best.pt
+models/facility_condition/best.pt
 ```
 
 `overview_damage` 데이터셋은 아래 네 YOLO 클래스를 사용합니다.
@@ -372,7 +404,7 @@ models/building_exterior/best.pt
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 학습과 추론 모두 overview `1280`, UXO `1024`, facility close-up `1024`로 맞춰져 있습니다. 기본 pretrained 크기는 overview `yolo26s`, 작은 UXO용 `yolo26m`, 시설용 `yolo26n`입니다. UXO는 1024 tile SAHI, 시설은 1024 full-frame이 기본이며 세 모델은 FP16으로 시작 전에 warm-up한 뒤 GPU에 계속 상주시킵니다.
+현재 입력 크기는 overview `1280`, UXO `1024`, building detector `640`, condition classifier `512`입니다. 기본 pretrained weight는 `yolo26s`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 네 weight는 FP16으로 `start.json` 전에 warm-up한 뒤 GPU에 계속 상주시킵니다.
 
 ## 모델별 실전 추론 점검
 
@@ -381,14 +413,18 @@ models/building_exterior/best.pt
 ```bash
 python -m bda_pipeline.app.benchmark_model --task overview_damage --images data/datasets/overview_damage/images/val
 python -m bda_pipeline.app.benchmark_model --task uxo --images data/datasets/uxo/images/val
-python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/datasets/building_exterior/images/val
+python -m bda_pipeline.app.benchmark_model --task facility_building --images data/datasets/facility_building/images/val
+python -m bda_pipeline.app.benchmark_model --task facility_condition --images data/datasets/facility_condition/val
+python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/labeling/facility_closeup_test
 ```
 
 - `overview_damage`: undistort → ArUco 4개 검출 → 4000x3200 BEV → overview YOLO
 - `uxo`: undistort → 실전 SAHI 설정 → UXO YOLO
-- `facility_closeup`: undistort → 설정된 full-frame/SAHI 방식 → 시설 파손 YOLO
+- `facility_building`: undistort → full-frame building detection
+- `facility_condition`: 입력 crop → normal/damage classification과 클래스별 확률
+- `facility_closeup`: undistort → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → classification
 
-라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 세 모델을 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
+라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
 
@@ -407,7 +443,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 
 ## Server Send
 
-`--send`가 있을 때만 실제 서버에 전송합니다. 실전 모드에서는 event/watch, JSON schema 검증, 회차 격리가 강제됩니다. 모델 3개, 카메라 profile, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema가 하나라도 준비되지 않으면 `start.json`을 보내기 전에 종료합니다.
+`--send`가 있을 때만 실제 서버에 전송합니다. 실전 모드에서는 event/watch, JSON schema 검증, 회차 격리가 강제됩니다. 모델 weight 4개, 카메라 profile, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema가 하나라도 준비되지 않으면 `start.json`을 보내기 전에 종료합니다.
 
 대회장에서는 먼저 예시 설정을 복사하고 배정값만 바꿉니다.
 
@@ -415,7 +451,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 Copy-Item configs/venue.example.yaml configs/venue.yaml
 ```
 
-수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 3개 경로, 카메라 profile 경로입니다. enum은 `big`, `destroy`, `missile`을 포함한 정식 철자만 사용하며 별칭이나 오타는 허용하지 않습니다.
+수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. enum은 `big`, `destroy`, `missile`을 포함한 정식 철자만 사용하며 별칭이나 오타는 허용하지 않습니다.
 
 실제 전송 전에 서버 TCP를 포함한 사전 점검을 실행합니다. TCP 점검은 서버까지 연결 가능한지만 확인하고 JSON을 전송하지 않습니다.
 

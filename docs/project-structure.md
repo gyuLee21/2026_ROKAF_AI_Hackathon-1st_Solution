@@ -67,6 +67,7 @@ calibrate_homography.py
 calibrate_camera.py
 undistort_images.py
 prepare.py
+prepare_facility_crops.py
 benchmark_model.py
 validate_overview_fire.py
 ```
@@ -77,6 +78,7 @@ validate_overview_fire.py
 - `prepare.py`: 대회 전 사전 준비 통합 진입점
 - `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
 - `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
+- `prepare_facility_crops.py`: 정상/파손 원본을 실전과 같은 건물 bbox+margin crop 분류 데이터로 변환
 - `benchmark_model.py`: task별 실전 전처리·추론 시간/VRAM 진단
 - `validate_overview_fire.py`: 현장 overview 사진의 FA 구역 단위 화재 recall 검증
 
@@ -267,6 +269,8 @@ data/labeling/
 ├─ dataset1_overview/
 ├─ dataset2_low_alt_uxo/
 └─ dataset3_damage_only/
+   ├─ facility_building/       # building bbox 라벨링 작업물
+   └─ facility_condition_raw/  # train/val 및 damage/normal 원본 분류
 ```
 
 역할:
@@ -275,7 +279,7 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
-라벨 검수와 train/val 분할이 끝나면 각각 `data/datasets/overview_damage`, `data/datasets/uxo`, `data/datasets/building_exterior`로 변환합니다. 숫자 이름은 촬영·라벨링 순서를 보존하고, 최종 학습 경로는 코드에서 역할이 바로 드러나도록 의미 기반 이름을 사용합니다.
+라벨 검수와 train/val 분할이 끝나면 `overview_damage`, `uxo`, `facility_building`, `facility_condition`으로 변환합니다. 시설 근접 사진 한 묶음에서 building detector용 bbox 데이터와 normal/damage classifier용 crop 데이터를 별도로 만듭니다. 파손 합성 paste는 사용하지 않습니다.
 
 ### `data/datasets/`
 
@@ -285,10 +289,11 @@ YOLO 학습에 바로 넣는 최종 데이터셋입니다.
 data/datasets/
 ├─ overview_damage/
 ├─ uxo/
-└─ building_exterior/
+├─ facility_building/
+└─ facility_condition/
 ```
 
-각 task는 일반적인 Ultralytics 구조를 따릅니다.
+세 detection task는 일반적인 Ultralytics 구조를 따릅니다.
 
 ```text
 task_dataset/
@@ -301,20 +306,36 @@ task_dataset/
    └─ val/
 ```
 
+`facility_condition`은 classification 폴더 구조를 사용합니다.
+
+```text
+facility_condition/
+├─ train/
+│  ├─ damage/
+│  └─ normal/
+└─ val/
+   ├─ damage/
+   └─ normal/
+```
+
+이 폴더는 `prepare_facility_crops.py`가 undistort, 최대 면적 building bbox, 10% margin 또는 중앙 60% fallback을 적용해 생성합니다.
+
 ## 모델 경로
 
 ```text
 models/
 ├─ overview_damage/
 ├─ uxo/
-└─ building_exterior/
+├─ facility_building/
+└─ facility_condition/
 ```
 
 역할:
 
 - `models/overview_damage/best.pt`: 고고도 전체 BEV의 crater_small/crater_medium/crater_big/fire 4-class 모델
 - `models/uxo/best.pt`: 불발탄 탐지 모델
-- `models/building_exterior/best.pt`: 건물 외벽 파손 모델
+- `models/facility_building/best.pt`: 단일 클래스 building detection 모델
+- `models/facility_condition/best.pt`: normal/damage YOLO classification 모델
 
 ## 권장 작업 흐름
 
@@ -333,6 +354,7 @@ data/raw/drone_images/*
 -> python -m bda_pipeline.app.undistort_images
 -> data/processed/undistorted/dji_neo2/
 -> data/labeling/*
+-> python -m bda_pipeline.app.prepare_facility_crops (시설 classification만)
 -> data/datasets/*
 ```
 

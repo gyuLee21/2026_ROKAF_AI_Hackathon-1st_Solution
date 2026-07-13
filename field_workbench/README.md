@@ -16,7 +16,7 @@
 1. tile-uxo          저고도 UXO dataset을 SAHI 크기로 분할
 2. train             각 모델을 개별 학습
 3. model-val         base YOLO precision/recall/mAP 확인
-4. model-check       실제 full-frame/SAHI 추론과 annotated 결과 확인
+4. model-check       실제 full-frame/SAHI/분류/통합 추론 결과 확인
 5. overview-check    ArUco ID와 고고도 BEV 전후 비교
 6. registration-check 저고도 SIFT 위치와 전체 map footprint 확인
 7. uxo-map-check     UXO bbox 중심의 world 좌표와 RW/TW zone 확인
@@ -50,7 +50,8 @@ data/datasets/uxo_tiled/preview/*.jpg
 ```powershell
 python -m field_workbench train --task overview_damage --data data/datasets/overview_damage/data.yaml
 python -m field_workbench train --task uxo --data data/datasets/uxo_tiled/data.yaml
-python -m field_workbench train --task facility_closeup --data data/datasets/building_exterior/data.yaml
+python -m field_workbench train --task facility_building --data data/datasets/facility_building/data.yaml
+python -m field_workbench train --task facility_condition --data data/datasets/facility_condition
 ```
 
 학습을 시작하지 않고 경로와 class 순서만 확인:
@@ -67,6 +68,8 @@ Base YOLO dataset 정량 평가(SAHI 사용 안 함):
 
 ```powershell
 python -m field_workbench model-val --config configs/venue.yaml --task uxo --data data/datasets/uxo_tiled/data.yaml
+python -m field_workbench model-val --config configs/venue.yaml --task facility_building --data data/datasets/facility_building/data.yaml
+python -m field_workbench model-val --config configs/venue.yaml --task facility_condition --data data/datasets/facility_condition
 ```
 
 실전 추론 방식으로 실제 사진 확인:
@@ -74,6 +77,8 @@ python -m field_workbench model-val --config configs/venue.yaml --task uxo --dat
 ```powershell
 python -m field_workbench model-check --config configs/venue.yaml --task overview_damage --images data/venue_validation/overview
 python -m field_workbench model-check --config configs/venue.yaml --task uxo --images data/venue_validation/low_alt_uxo
+python -m field_workbench model-check --config configs/venue.yaml --task facility_building --images data/venue_validation/facility_closeup
+python -m field_workbench model-check --config configs/venue.yaml --task facility_condition --images data/datasets/facility_condition/val
 python -m field_workbench model-check --config configs/venue.yaml --task facility_closeup --images data/venue_validation/facility_closeup
 ```
 
@@ -82,10 +87,12 @@ python -m field_workbench model-check --config configs/venue.yaml --task facilit
 ```text
 overview_damage: full_frame_bev
 uxo: sahi
-facility_closeup: full_frame 또는 sahi(config 값)
+facility_building: full_frame_building_detection
+facility_condition: classification_crop
+facility_closeup: building_detect_largest_crop_classify
 ```
 
-`annotated/`에는 모든 직접 추론 결과가, JSON에는 탐지와 이미지별 처리시간·추론시간·VRAM이 저장됩니다. SAHI mode이면 `tile_grid/`에 실제 입력 사진 위 tile 경계가 추가로 저장되며, full-frame mode에서는 이 폴더를 만들지 않습니다.
+`annotated/`에는 직접 추론 결과가 저장됩니다. 통합 close-up 점검은 모든 building 후보, 최대 면적 선택 bbox, margin bbox, 분류 결과를 한 화면에 표시하고 실제 분류 입력은 `crops/`에 별도로 저장합니다. JSON에는 fallback 여부, 클래스별 확률, 단계별 처리시간과 VRAM이 포함됩니다. SAHI tile grid는 UXO에서만 생성합니다.
 
 ## 4. 고고도 ArUco와 BEV 확인
 
