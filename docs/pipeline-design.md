@@ -241,7 +241,7 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 
 overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
 
-가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 가변 크기/비율 crop을 강제로 찌그러뜨리지 않도록 `pad_value: 114`로 정사각형 padding한 뒤 classifier에 전달합니다. classifier 학습 데이터도 동일한 undistort, bbox 선택, margin, padding 정책으로 생성합니다.
+가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 짧은 축 양쪽에 `pad_value: 114`를 대칭으로 넣어 `max(width, height)` 정사각형으로 만듭니다. 그 뒤 classifier가 512x512로 맞추므로 건물의 원래 비율과 전체 문맥이 먼저 보존됩니다. 512는 작은 파손 디테일을 위한 보수적 기본값이며, 현장 validation에서 384와 비교해도 pipeline 코드는 바뀌지 않습니다. classifier 학습 데이터도 동일한 undistort, bbox 선택, margin, padding, `imgsz` 정책으로 생성합니다.
 
 시설 학습 데이터도 명시적인 2단계로 준비합니다.
 
@@ -273,6 +273,10 @@ facility_condition  models/facility_condition/best.pt
 ```
 
 UXO의 tile 생성과 병합만 `SahiInferenceEngine`이 담당합니다. 시설 두 모델은 `ResidentUltralyticsModel`을 통해 full-frame detection과 crop classification을 수행합니다. `FacilityCloseupDetector`는 두 모델의 결과를 조합하지만 모델 자체, 학습 데이터, weight, class map은 공유하지 않습니다.
+
+기본 lifecycle은 네 모델을 모두 resident로 유지합니다. overview s + UXO m + building n + condition n-cls의 raw parameter는 약 3,510만 개이며, FP16 parameter만 계산하면 약 70MB입니다. 실제 사용량에는 module buffer, CUDA context와 allocator cache가 더해지지만, UXO SAHI activation이 idle model weight보다 큰 변동 요인입니다. 따라서 overview를 첫 저고도 사진에서 내리는 phase swap은 기본값으로 사용하지 않습니다. 실제 GPU benchmark에서 resident model 때문에 batch 1도 OOM인 경우에만 unload hook을 추가합니다.
+
+4000x3000 이미지는 1024 tile, overlap 20%에서 대략 20개 tile이 되고, batch 4면 약 5번의 tile forward로 처리됩니다. SAHI는 batch 4에서 CUDA OOM이 나면 2와 1로 자동 재시도하고, 추가 standard full-frame prediction은 기본적으로 끕니다. batch 1까지 실패하면 full-frame fallback으로 탐지 정확도를 조용히 낮추지 않고 해당 image를 실패 처리합니다.
 
 실전 운영 기본값에서 dummy 결과는 만들지 않습니다. 어느 weight든 누락되거나 모델 class metadata가 config와 다르면 preflight 또는 model load 단계에서 실패합니다. 특히 classification 데이터 폴더는 Ultralytics `ImageFolder`의 알파벳순 규칙에 맞춰 `damage=0`, `normal=1`로 검증합니다.
 
@@ -390,7 +394,7 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 - marker ID와 실제 좌표는 config에서 변경
 - RW/TW/FA polygon은 field map config에서 변경
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 config에서 변경
-- UXO SAHI와 시설 full-frame/SAHI 선택, tile/batch/confidence는 config에서 변경
+- UXO SAHI tile/batch/confidence와 시설 full-frame/classification 설정은 config에서 변경
 - detector는 공통 interface 뒤에 두어 모델 교체가 router에 영향을 주지 않게 함
 - router는 flow 선택만 하고 vision/model/JSON 세부 로직을 갖지 않음
 - training과 calibration은 main event pipeline에서 import하거나 실행하지 않음

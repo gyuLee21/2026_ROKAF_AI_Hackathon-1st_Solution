@@ -1,3 +1,6 @@
+# Competition baseline model scales are fixed in configs/training.yaml:
+# overview_damage=yolo26s, uxo=yolo26m, facility_building=yolo26n,
+# facility_condition=yolo26n-cls. These paths point to their trained best.pt.
 models:
   overview_damage:
     path: "models/overview_damage/best.pt"

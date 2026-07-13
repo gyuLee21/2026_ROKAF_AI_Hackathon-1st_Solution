@@ -370,7 +370,7 @@ python -m bda_pipeline.app.prepare_facility_crops \
 
 결과는 `facility_condition_crops/unlabeled/`과 `crop_manifest.json`에 저장됩니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다. 이미 원본 전체 프레임에 정상/파손 폴더 라벨이 있다면 `--mode labeled`로 같은 라벨을 crop에 전달할 수 있지만, 새 현장 데이터는 crop을 보고 직접 라벨링하는 `unlabeled` 흐름을 권장합니다.
 
-이 도구는 실전과 같은 camera profile, 단일 클래스 building weight, 최대 면적 선택, margin, fallback, 정사각형 padding을 사용합니다. 원본 bbox 비율은 유지하고 짧은 축에 `pad_value: 114` 여백을 더하므로 건물을 강제로 찌그러뜨리지 않습니다. 이후 Ultralytics classifier가 설정된 `imgsz`로 입력을 맞춥니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
+이 도구는 실전과 같은 camera profile, 단일 클래스 building weight, 최대 면적 선택, margin, fallback, 정사각형 padding을 사용합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 512는 파손의 국소 디테일을 224보다 보존하기 위한 보수적 선택이며, 분류는 한 사진당 batch 1회라 UXO SAHI보다 메모리 영향이 작습니다. 이 값이 절대 최적이라는 뜻은 아니므로 현장 crop으로 384와 512를 비교할 수 있습니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
 
 학습 계획만 확인:
 
@@ -418,7 +418,11 @@ models/facility_condition/best.pt
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 overview `1280`, UXO `1024`, building detector `640`, condition classifier `512`입니다. 기본 pretrained weight는 `yolo26s`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 네 weight는 FP16으로 `start.json` 전에 warm-up한 뒤 GPU에 계속 상주시킵니다.
+현재 입력 크기는 overview `1280`, UXO `1024`, building detector `640`, condition classifier `512`입니다. 대회 기본 weight는 overview `yolo26s`, UXO `yolo26m`, building `yolo26n`, condition `yolo26n-cls`로 명시돼 있습니다. 네 weight는 FP16으로 `start.json` 전에 warm-up한 뒤 GPU에 계속 상주시킵니다.
+
+네 모델을 임무 중 교체하지 않는 이유는 이 조합의 raw parameter가 약 3,510만 개라 FP16 weight 자체는 약 70MB 수준이고, 실제 VRAM 위험은 idle weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
+
+4000x3000 저고도 사진은 20% overlap 기준 약 20개 tile로 나뉘며 원본 전체가 4000x3000 tensor로 GPU에 들어가지는 않습니다. batch 4는 한 번에 최대 네 tile을 처리하고, CUDA OOM이면 같은 사진을 batch 2, 1로 자동 재시도합니다. 작은 UXO에 도움이 적은 추가 full-frame pass는 끕니다. batch 1에서도 OOM이면 저정밀 full-frame 결과로 조용히 대체하지 않고 해당 사진을 실패 처리해 state 오염을 막습니다.
 
 ## 모델별 실전 추론 점검
 
