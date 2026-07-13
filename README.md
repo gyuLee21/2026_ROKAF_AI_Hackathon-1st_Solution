@@ -44,6 +44,8 @@ teamaf/
 │  └─ facility_condition/
 ├─ docs/
 │  └─ materials/          # 대회 참고 자료
+├─ field_workbench/       # 서버 없이 기능별 학습/추론/정합 검증
+├─ synthetic_yolo_generator/ # 런타임과 분리된 crater/fire/UXO 합성 도구
 ├─ runs/                  # 실행별 로그/백업
 ├─ scripts/
 ├─ tests/
@@ -66,13 +68,15 @@ teamaf/
 powershell -ExecutionPolicy Bypass -File scripts/install_competition_windows.ps1 -TorchCuda cu130
 ```
 
-스크립트는 CUDA PyTorch를 먼저 설치한 뒤 나머지 패키지를 설치하고, 마지막에 CUDA tensor와 NumPy/OpenCV native 연산까지 검사합니다. `nvidia-smi`의 드라이버가 CUDA 13.0 wheel을 지원하지 않는 대회장 노트북이라면 `-TorchCuda cu126`으로 실행합니다. 설치 작업은 이 저장소 검증 과정에서 자동 실행하지 않으며 대회장 노트북에서만 직접 실행합니다.
+스크립트는 CUDA PyTorch를 먼저 설치한 뒤 루트 `requirements.txt`와 독립 합성 도구의 `synthetic_yolo_generator/requirements.txt`를 설치합니다. 마지막에는 CUDA tensor, NumPy/OpenCV native 연산, Pillow 이미지 입출력까지 검사합니다. `nvidia-smi`의 드라이버가 CUDA 13.0 wheel을 지원하지 않는 대회장 노트북이라면 `-TorchCuda cu126`으로 실행합니다. 설치 작업은 이 저장소 검증 과정에서 자동 실행하지 않으며 대회장 노트북에서만 직접 실행합니다.
 
 환경 점검만 다시 실행하려면:
 
 ```powershell
 python scripts/check_environment.py --require-cuda
 ```
+
+루트 의존성은 실전 경로에서 직접 사용하는 패키지만 명시합니다. `torchvision`은 별도 ResNet 구현 때문이 아니라 Ultralytics classification의 `ImageFolder`, 학습 transform, 검증/추론 crop 처리가 요구하는 PyTorch 영상 구성요소이므로 유지합니다. 프로젝트 코드가 직접 사용하지 않는 `pydantic` pin은 제거했으며, Gemini SDK가 필요로 하면 전이 의존성으로 설치됩니다. 합성 도구의 Pillow 등은 독립 requirements에만 둡니다.
 
 ### 로컬 개발/검증 방식: 현재는 conda 사용 가능
 
@@ -89,6 +93,7 @@ python scripts/check_environment.py
 ```bash
 conda activate airbase-bda
 python -m pip install -r requirements.txt
+python -m pip install -r synthetic_yolo_generator/requirements.txt
 python scripts/check_environment.py
 ```
 
@@ -233,9 +238,10 @@ event mode의 판단 기준은 단순하게 유지합니다.
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
-      -> bbox 면적이 가장 큰 건물 하나를 선택하고 10% margin crop 생성
-      -> 검출 0개면 이미지 중앙 60% crop 사용
-      -> crop을 YOLO26n-cls normal/damage 2분류에 입력
+       -> bbox 면적이 가장 큰 건물 하나를 선택하고 10% margin crop 생성
+       -> 검출 0개면 이미지 중앙 60% crop 사용
+       -> crop을 종횡비 보존 정사각형 padding 처리
+       -> padded crop을 YOLO26n-cls normal/damage 2분류에 입력
       -> damage일 때만 해당 FA state를 destroy로 올리고 JSON 전송
       -> 기존 overview fire 상태는 destroy/normal로 낮추지 않음
    -> 예약이 없으면 geolocation pipeline
@@ -347,16 +353,24 @@ data/datasets/facility_condition/
    └─ normal/
 ```
 
-분류용 원본 근접 사진을 `train/val`과 `damage/normal`로 나눈 뒤, 실전과 같은 undistort 및 crop 정책으로 최종 분류 데이터셋을 생성합니다.
+시설 데이터는 다음 두 단계를 섞지 않습니다.
+
+1. Roboflow 등에서 근접 원본에 보이는 모든 건물을 단일 클래스 `building` bbox로 라벨링하고 `facility_building` detector를 먼저 학습합니다.
+2. 학습된 detector로 원본을 추론해 최대 면적 bbox + margin + 정사각형 padding crop을 저장한 뒤, 사람이 그 **crop 자체**를 `damage/normal`로 분류하여 `facility_condition` 데이터셋을 만듭니다.
+
+아직 정상/파손 라벨을 붙이지 않은 원본에서 2단계 검수용 crop을 만들려면:
 
 ```bash
 python -m bda_pipeline.app.prepare_facility_crops \
   --source data/labeling/dataset3_damage_only/facility_condition_raw \
-  --out data/datasets/facility_condition \
+  --mode unlabeled \
+  --out data/labeling/dataset3_damage_only/facility_condition_crops \
   --config configs/mission.yaml
 ```
 
-이 도구는 단일 클래스 building weight를 사용하며 `crop_manifest.json`에 후보 bbox, 선택 bbox, fallback 여부를 남깁니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
+결과는 `facility_condition_crops/unlabeled/`과 `crop_manifest.json`에 저장됩니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다. 이미 원본 전체 프레임에 정상/파손 폴더 라벨이 있다면 `--mode labeled`로 같은 라벨을 crop에 전달할 수 있지만, 새 현장 데이터는 crop을 보고 직접 라벨링하는 `unlabeled` 흐름을 권장합니다.
+
+이 도구는 실전과 같은 camera profile, 단일 클래스 building weight, 최대 면적 선택, margin, fallback, 정사각형 padding을 사용합니다. 원본 bbox 비율은 유지하고 짧은 축에 `pad_value: 114` 여백을 더하므로 건물을 강제로 찌그러뜨리지 않습니다. 이후 Ultralytics classifier가 설정된 `imgsz`로 입력을 맞춥니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
 
 학습 계획만 확인:
 
@@ -421,14 +435,16 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 - `overview_damage`: undistort → ArUco 4개 검출 → 4000x3200 BEV → overview YOLO
 - `uxo`: undistort → 실전 SAHI 설정 → UXO YOLO
 - `facility_building`: undistort → full-frame building detection
-- `facility_condition`: 입력 crop → normal/damage classification과 클래스별 확률
-- `facility_closeup`: undistort → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → classification
+- `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
+- `facility_closeup`: undistort → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
 
 학습, 모델별 추론, ArUco/BEV, 저고도 SIFT 위치, UXO 전체-map 좌표, 촬영 라우팅, UXO dataset tiling을 전체 파이프라인과 분리해 단계별로 확인하려면 [field_workbench/README.md](field_workbench/README.md)를 사용합니다. 이 도구들은 서버나 MissionState를 실행하지 않고 annotated 이미지와 JSON 결과만 저장합니다.
+
+합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 이 도구는 overview의 `crater_small/crater_medium/crater_big/fire`와 저고도 UXO 3종만 생성하며, 시설 정상/파손 합성이나 paste 증강은 제공하지 않습니다.
 
 ### 현장 overview 화재 recall 검증
 

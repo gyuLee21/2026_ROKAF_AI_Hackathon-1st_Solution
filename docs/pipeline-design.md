@@ -190,7 +190,7 @@ LoFTR는 keypoint detector 없이 두 이미지의 dense correspondence를 coars
 -> 동일한 MAGSAC/품질 검사를 다시 통과한 경우에만 사용
 ```
 
-현재 기본 코드에는 LoFTR를 넣지 않습니다. 추가 weight와 `kornia`, CUDA PyTorch가 필요하고, 현재 프로젝트 환경의 PyTorch가 CPU build인 문제도 먼저 해결해야 하기 때문입니다.
+현재 기본 코드에는 LoFTR를 넣지 않습니다. 별도 weight와 `kornia`, 추가 GPU 메모리/지연이 필요하고, 아직 실제 경기장 사진에서 SIFT 경로가 부족하다는 benchmark 근거가 없기 때문입니다. 현재 검증 환경은 CUDA PyTorch를 사용하며, LoFTR는 실제 SIFT 실패율을 측정한 뒤에만 선택적 fallback으로 추가합니다.
 
 현재 한 이미지 안의 실행 순서는 다음과 같습니다.
 
@@ -230,7 +230,8 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 -> 검출 bbox가 여러 개면 면적(width x height)이 가장 큰 건물 하나 선택
 -> 선택 bbox 각 방향에 10% margin을 더하고 이미지 경계로 clip
 -> 검출 0개면 이미지 중앙 60% crop을 fallback으로 사용
--> crop을 YOLO26n-cls normal/damage 분류기에 입력
+-> crop의 종횡비를 유지한 채 짧은 축에 회색 여백을 더해 정사각형화
+-> padded crop을 YOLO26n-cls normal/damage 분류기에 입력
 -> confidence 0.70 미만이면 uncertain으로 기록하고 state 변경 없음
 -> normal이면 기존 state를 그대로 유지
 -> damage이면 target의 FA-xx zone을 destroy로 승격
@@ -240,7 +241,23 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 
 overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
 
-가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, classifier 학습 데이터도 동일한 undistort, bbox 선택, margin 정책으로 생성합니다.
+가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 가변 크기/비율 crop을 강제로 찌그러뜨리지 않도록 `pad_value: 114`로 정사각형 padding한 뒤 classifier에 전달합니다. classifier 학습 데이터도 동일한 undistort, bbox 선택, margin, padding 정책으로 생성합니다.
+
+시설 학습 데이터도 명시적인 2단계로 준비합니다.
+
+```text
+1단계 building detection
+근접 원본의 모든 건물을 Roboflow 등에서 building 1-class bbox 라벨링
+-> facility_building detector 학습
+
+2단계 condition classification
+학습된 detector로 원본 추론
+-> 최대 면적 bbox + margin + square padding crop 저장
+-> crop을 사람이 damage/normal로 직접 라벨링
+-> facility_condition classifier 학습
+```
+
+원본 전체 프레임의 정상/파손 라벨을 crop에 자동 승계하는 것은 기존 데이터 호환용일 뿐입니다. 새 현장 데이터는 `prepare_facility_crops --mode unlabeled`로 crop과 manifest를 먼저 만들고, 실제 classifier 입력을 보고 사람이 라벨링합니다.
 
 facility close-up에는 SAHI를 사용하지 않습니다. building은 작은 객체가 아니며, 파손 판정은 선택된 건물 crop 전체를 분류하는 문제입니다. 파손 스티커를 합성 paste하는 증강도 사용하지 않고 실제 정상/파손 건물 crop으로 학습합니다.
 
@@ -379,8 +396,8 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 - training과 calibration은 main event pipeline에서 import하거나 실행하지 않음
 - 모든 실패는 route, image_id, geo quality, target, state change와 함께 로그로 남김
 - 학습 시작 전 각 `data.yaml names`의 ID 순서를 런타임 `class_map.yaml`과 비교하고 불일치하면 중단
-- overview는 1280, UXO와 facility close-up은 학습/추론 모두 1024로 유지
-- 기본 weight 크기는 overview s, UXO m, facility n이며 세 모델은 FP16 resident 방식으로 유지
+- 입력 크기는 overview 1280, UXO 1024, building detector 640, condition classifier 512를 기본으로 두고 학습/추론 계약을 동일하게 유지
+- 기본 weight 크기는 overview s, UXO m, building n, condition n-cls이며 네 모델은 FP16 resident 방식으로 유지
 
 현장 우선 보강 순서는 다음입니다.
 
@@ -1105,8 +1122,7 @@ Facility:
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
 | 전체 BEV SIFT cache | 구현 | map 갱신 시 descriptor/FLANN index 1회 생성 |
 | 단일 global map 정합 | 구현 | 저고도 사진마다 FLANN/MAGSAC 각 1회 |
-| 건물 화재 YOLO | 부분 구현 | detector는 있으나 건물 crop별 실행 아님 |
-| 폭파구 YOLO | 부분 구현 | detector는 있으나 RW/TW crop 전용 실행 아님 |
+| overview 화재/폭파구 YOLO | 구현 | 전체 BEV 4-class 추론 후 fire는 FA, crater는 RW/TW로 필터 |
 | overview UXO 선택 탐지 | 미구현 | 추후 optional detector dispatch |
 | low-alt UXO YOLO + SAHI | 구현 | `SahiUXODetector` |
 | low-alt SIFT + USAC_MAGSAC | 구현 | `LowAltRegistrar` |
@@ -1118,8 +1134,8 @@ Facility:
 | 전송 중 이미지 처리 지속 | 구현 | start 외 JSON은 immutable snapshot priority queue에서 비동기 전송 |
 | 실전 fail-fast preflight | 구현 | 모델/카메라/schema/native/CUDA/mission code 검사 후 start 허용 |
 | 180초 종료 여유 | 구현 | 172초 사진 소비 종료 후 pending upload flush, 설정 가능 |
-| 모델 선로딩/warm-up | 구현 | 세 모델을 start 전에 실제 blank inference로 초기화 |
-| 건물 외벽 파손 flow | 부분 구현 | FA 위치 확인샷 -> 다음 사진 SAHI, 실제 weight 필요 |
+| 모델 선로딩/warm-up | 구현 | 네 모델을 start 전에 실제 blank inference로 초기화 |
+| 건물 외벽 파손 flow | 구현 | FA 위치 확인샷 -> building bbox -> margin/padding crop -> classification, 실제 weight 필요 |
 | tilted camera 판별 | 불필요 | 촬영 순서 기반 pending target을 사용 |
 
 ## 남은 현장 검증 우선순위

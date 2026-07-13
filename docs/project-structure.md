@@ -78,7 +78,7 @@ validate_overview_fire.py
 - `prepare.py`: 대회 전 사전 준비 통합 진입점
 - `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
 - `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
-- `prepare_facility_crops.py`: 정상/파손 원본을 실전과 같은 건물 bbox+margin crop 분류 데이터로 변환
+- `prepare_facility_crops.py`: 학습된 building detector로 실전과 같은 최대 bbox+margin+square-padding crop을 만들고 수동 분류 라벨링용 manifest 저장
 - `benchmark_model.py`: task별 실전 전처리·추론 시간/VRAM 진단
 - `validate_overview_fire.py`: 현장 overview 사진의 FA 구역 단위 화재 recall 검증
 
@@ -135,12 +135,12 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 
 ### `bda_pipeline/detectors/sahi_inference.py`
 
-UXO와 시설 파손 detector가 공유하는 resident YOLO/SAHI 실행 계층입니다.
+저고도 UXO의 resident YOLO/SAHI 실행 계층입니다.
 
 - 한 원본 이미지를 overlap tile로 분할
 - 지원되는 SAHI 버전에서는 tile batch 추론
-- 시설 기본 full-frame은 같은 wrapper 안의 Ultralytics model을 재사용
-- 세 모델을 mission 시작 전에 warm-up하고 이후 이미지에서 재사용
+- 시설 building detector와 condition classifier는 별도 resident wrapper를 사용
+- 네 모델을 mission 시작 전에 warm-up하고 이후 이미지에서 재사용
 - task별 class mapping은 wrapper detector에서 주입; dummy factory는 전용 dry-run에서만 활성화
 
 ### `bda_pipeline/reporting/async_report.py`
@@ -270,7 +270,10 @@ data/labeling/
 ├─ dataset2_low_alt_uxo/
 └─ dataset3_damage_only/
    ├─ facility_building/       # building bbox 라벨링 작업물
-   └─ facility_condition_raw/  # train/val 및 damage/normal 원본 분류
+   ├─ facility_condition_raw/  # detector crop 생성 전 근접 원본
+   └─ facility_condition_crops/
+      ├─ unlabeled/            # 실전 전처리로 생성한 수동 분류 대기 crop
+      └─ crop_manifest.json
 ```
 
 역할:
@@ -279,7 +282,7 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
-라벨 검수와 train/val 분할이 끝나면 `overview_damage`, `uxo`, `facility_building`, `facility_condition`으로 변환합니다. 시설 근접 사진 한 묶음에서 building detector용 bbox 데이터와 normal/damage classifier용 crop 데이터를 별도로 만듭니다. 파손 합성 paste는 사용하지 않습니다.
+라벨 검수와 train/val 분할이 끝나면 `overview_damage`, `uxo`, `facility_building`, `facility_condition`으로 변환합니다. 시설은 먼저 Roboflow 등에서 원본의 모든 건물을 `building` bbox로 라벨링하고 detector를 학습합니다. 그 weight로 별도의 근접 원본을 crop한 뒤, 사람이 실제 crop을 `normal/damage`로 분류하여 classifier 데이터셋을 만듭니다. 파손 합성 paste는 사용하지 않습니다.
 
 ### `data/datasets/`
 
@@ -318,7 +321,7 @@ facility_condition/
    └─ normal/
 ```
 
-이 폴더는 `prepare_facility_crops.py`가 undistort, 최대 면적 building bbox, 10% margin 또는 중앙 60% fallback을 적용해 생성합니다.
+이 폴더는 `prepare_facility_crops.py --mode unlabeled`가 undistort, 최대 면적 building bbox, 10% margin 또는 중앙 60% fallback, 종횡비 보존 정사각형 padding을 적용해 만든 crop을 사람이 분류한 결과입니다. 가변 bbox를 직접 늘이지 않으며 padding 값은 `configs/model_paths.yaml`에서 조절합니다.
 
 ## 모델 경로
 
@@ -354,7 +357,9 @@ data/raw/drone_images/*
 -> python -m bda_pipeline.app.undistort_images
 -> data/processed/undistorted/dji_neo2/
 -> data/labeling/*
--> python -m bda_pipeline.app.prepare_facility_crops (시설 classification만)
+-> facility_building bbox 라벨링/학습
+-> python -m bda_pipeline.app.prepare_facility_crops --mode unlabeled
+-> 생성 crop의 damage/normal 수동 분류
 -> data/datasets/*
 ```
 
