@@ -79,7 +79,11 @@ def run(args: argparse.Namespace) -> int:
         "tool": "field_workbench.train",
         "task": args.task,
         "dry_run": bool(args.dry_run),
-        "training_strategy": "ultralytics_yolo_full_image_training",
+        "training_strategy": (
+            "ultralytics_yolo_classification_folder_training"
+            if job.task_type == "classify"
+            else "ultralytics_yolo_detection_training"
+        ),
         "job": json_safe(job),
         "result": json_safe(result),
         "training_artifacts": training_artifacts,

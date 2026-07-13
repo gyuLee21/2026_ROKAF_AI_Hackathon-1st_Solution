@@ -10,12 +10,19 @@ from typing import Any
 from bda_pipeline.core.config_loader import load_yaml
 
 
-SUPPORTED_TASKS = ("overview_damage", "uxo", "facility_closeup")
+SUPPORTED_TASKS = (
+    "overview_damage",
+    "uxo",
+    "facility_building",
+    "facility_condition",
+)
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 
 
 @dataclass(frozen=True)
 class TrainingJob:
     task: str
+    task_type: str
     data_path: Path
     output_model: Path
     pretrained: str
@@ -29,6 +36,7 @@ class TrainingJob:
     run_name: str
     exist_ok: bool
     seed: int
+    augmentations: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -76,10 +84,13 @@ class YoloTrainingPipeline:
             raise ValueError(f"Task '{task}' is not configured in {self.config_path}")
 
         if data_path is None and dataset_root is not None:
-            data_path = Path(dataset_root) / task / "data.yaml"
+            task_type = str(task_cfg.get("task_type", "detect")).strip().lower()
+            task_root = Path(dataset_root) / task
+            data_path = task_root if task_type == "classify" else task_root / "data.yaml"
 
         return TrainingJob(
             task=task,
+            task_type=str(task_cfg.get("task_type", "detect")).strip().lower(),
             data_path=Path(data_path or task_cfg["data"]),
             output_model=Path(output_model or task_cfg["output_model"]),
             pretrained=str(pretrained or task_cfg.get("pretrained") or defaults.get("default_pretrained", "yolov8n.pt")),
@@ -93,25 +104,61 @@ class YoloTrainingPipeline:
             run_name=f"{task}_train",
             exist_ok=bool(defaults.get("exist_ok", True)),
             seed=int(defaults.get("seed", 42)),
+            augmentations=dict(task_cfg.get("augmentations", {})),
         )
 
     def validate_job(self, job: TrainingJob, require_dataset: bool = True) -> None:
+        if job.task_type not in {"detect", "classify"}:
+            raise ValueError(f"Unsupported task_type '{job.task_type}' for {job.task}")
         if require_dataset and not job.data_path.exists():
-            raise FileNotFoundError(
-                f"{job.task} dataset YAML not found: {job.data_path}. "
-                "Expected a YOLO data.yaml with train/val paths and class names."
-            )
+            expected = "classification dataset root" if job.task_type == "classify" else "YOLO data.yaml"
+            raise FileNotFoundError(f"{job.task} {expected} not found: {job.data_path}")
         if require_dataset:
-            dataset_config = load_yaml(job.data_path)
-            missing = [key for key in ("train", "val", "names") if key not in dataset_config]
-            if missing:
-                raise ValueError(
-                    f"{job.task} dataset YAML is missing required YOLO keys: {', '.join(missing)}. "
-                    f"File: {job.data_path}"
-                )
-            self._validate_class_names(job.task, dataset_config["names"], job.data_path)
+            if job.task_type == "classify":
+                self._validate_classification_dataset(job)
+            else:
+                self._validate_detection_dataset(job)
         job.output_model.parent.mkdir(parents=True, exist_ok=True)
         job.project_dir.mkdir(parents=True, exist_ok=True)
+
+    def _validate_detection_dataset(self, job: TrainingJob) -> None:
+        if not job.data_path.is_file():
+            raise FileNotFoundError(f"{job.task} YOLO data.yaml not found: {job.data_path}")
+        dataset_config = load_yaml(job.data_path)
+        missing = [key for key in ("train", "val", "names") if key not in dataset_config]
+        if missing:
+            raise ValueError(
+                f"{job.task} dataset YAML is missing required YOLO keys: {', '.join(missing)}. "
+                f"File: {job.data_path}"
+            )
+        self._validate_class_names(job.task, dataset_config["names"], job.data_path)
+
+    def _validate_classification_dataset(self, job: TrainingJob) -> None:
+        if not job.data_path.is_dir():
+            raise FileNotFoundError(f"{job.task} classification dataset root not found: {job.data_path}")
+        expected = self._ordered_class_names(
+            self.class_map.get(job.task, {}).get("classes", {}),
+            f"{self.class_map_path}:{job.task}",
+        )
+        for split in ("train", "val"):
+            split_dir = job.data_path / split
+            if not split_dir.is_dir():
+                raise FileNotFoundError(f"{job.task} classification split not found: {split_dir}")
+            actual = sorted(path.name for path in split_dir.iterdir() if path.is_dir())
+            if actual != expected:
+                raise ValueError(
+                    f"{job.task} classification class order does not match runtime mapping. "
+                    f"expected={expected}, actual={actual}, split={split_dir}"
+                )
+            for class_name in expected:
+                class_dir = split_dir / class_name
+                if not any(
+                    path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+                    for path in class_dir.rglob("*")
+                ):
+                    raise ValueError(
+                        f"{job.task} has no supported images for {split}/{class_name}: {class_dir}"
+                    )
 
     def _validate_class_names(self, task: str, dataset_names: Any, data_path: Path) -> None:
         expected_classes = self.class_map.get(task, {}).get("classes")
@@ -174,6 +221,7 @@ class YoloTrainingPipeline:
             "exist_ok": job.exist_ok,
             "seed": job.seed,
         }
+        train_kwargs.update(job.augmentations)
         if job.device.lower() != "auto":
             train_kwargs["device"] = job.device
 

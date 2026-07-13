@@ -10,6 +10,7 @@ training:
 
 tasks:
   overview_damage:
+    task_type: "detect"
     data: "data/datasets/overview_damage/data.yaml"
     output_model: "models/overview_damage/best.pt"
     pretrained: "yolo26s.pt"
@@ -19,6 +20,7 @@ tasks:
     patience: 20
 
   uxo:
+    task_type: "detect"
     data: "data/datasets/uxo/data.yaml"
     output_model: "models/uxo/best.pt"
     pretrained: "yolo26m.pt"
@@ -27,11 +29,30 @@ tasks:
     batch: 4
     patience: 25
 
-  facility_closeup:
-    data: "data/datasets/building_exterior/data.yaml"
-    output_model: "models/building_exterior/best.pt"
+  facility_building:
+    task_type: "detect"
+    data: "data/datasets/facility_building/data.yaml"
+    output_model: "models/facility_building/best.pt"
     pretrained: "yolo26n.pt"
     epochs: 50
-    imgsz: 1024
-    batch: 4
+    imgsz: 640
+    batch: 8
     patience: 20
+
+  facility_condition:
+    task_type: "classify"
+    data: "data/datasets/facility_condition"
+    output_model: "models/facility_condition/best.pt"
+    pretrained: "yolo26n-cls.pt"
+    epochs: 50
+    imgsz: 512
+    batch: 16
+    patience: 20
+    augmentations:
+      scale: 0.15
+      fliplr: 0.50
+      flipud: 0.00
+      erasing: 0.10
+      hsv_h: 0.01
+      hsv_s: 0.25
+      hsv_v: 0.25

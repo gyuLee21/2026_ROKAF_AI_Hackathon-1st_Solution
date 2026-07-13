@@ -8,6 +8,7 @@ from bda_pipeline.training.yolo_trainer import SUPPORTED_TASKS, TrainingJob, Yol
 
 def _print_job(job: TrainingJob) -> None:
     print(f"[{job.task}]")
+    print(f"  task_type: {job.task_type}")
     print(f"  data: {job.data_path}")
     print(f"  output_model: {job.output_model}")
     print(f"  pretrained: {job.pretrained}")
@@ -18,12 +19,12 @@ def _print_job(job: TrainingJob) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Pre-competition training for overview damage, UXO, and facility close-up YOLO models."
+        description="Independent training for overview, UXO, facility building, and facility condition models."
     )
     parser.add_argument("--config", default="configs/training.yaml")
     parser.add_argument("--task", choices=[*SUPPORTED_TASKS, "all"], required=True)
-    parser.add_argument("--data-path", help="YOLO data.yaml path. Use only with a single task.")
-    parser.add_argument("--dataset-root", help="Root containing each configured task's data.yaml.")
+    parser.add_argument("--data-path", help="YOLO data.yaml or classification dataset root for one task.")
+    parser.add_argument("--dataset-root", help="Root containing each configured task dataset.")
     parser.add_argument("--output-model", help="Destination best.pt path. Use only with a single task.")
     parser.add_argument("--pretrained")
     parser.add_argument("--epochs", type=int)
