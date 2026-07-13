@@ -7,11 +7,12 @@ from bda_pipeline.core.models import Detection
 
 class UXOAnalyzer:
     max_detections = 6
+    valid_zone_prefixes = ("RW-", "TW-")
 
     def dedupe(self, detections: list[Detection]) -> list[Detection]:
         best: dict[str, Detection] = {}
         for det in detections:
-            if det.zone is None:
+            if det.zone is None or not det.zone.startswith(self.valid_zone_prefixes):
                 continue
             if det.zone not in best or det.confidence > best[det.zone].confidence:
                 best[det.zone] = det

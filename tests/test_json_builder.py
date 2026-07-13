@@ -177,3 +177,37 @@ def test_uxo_json_caps_false_positive_burst_at_competition_maximum():
         "RW-07",
     }
     SchemaValidator(Path("configs/schemas")).validate_payload("uxo_detect.json", payload)
+
+
+def test_facility_uxos_never_consume_the_six_valid_submission_slots():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    builder = MissionJsonBuilder(mapper, load_yaml("configs/class_map.yaml"))
+
+    def uxo(zone: str, confidence: float) -> Detection:
+        return Detection(
+            task="uxo",
+            label="cluster",
+            confidence=confidence,
+            bbox_xyxy=(0, 0, 10, 10),
+            center_px=(5, 5),
+            center_world=(5, 5),
+            zone=zone,
+            size=None,
+            status=None,
+            image_name=f"{zone}.jpg",
+        )
+
+    result = MissionResult(
+        "TEST1234",
+        uxos=[
+            *[uxo(f"FA-{index:02d}", 0.99) for index in range(1, 7)],
+            *[uxo(f"RW-{index:02d}", 0.80) for index in range(1, 4)],
+            *[uxo(f"TW-A{index}", 0.70) for index in range(1, 4)],
+        ],
+    )
+
+    payload = builder.build_uxo_detect(result)
+
+    assert len(payload["uxo_detect"]) == 6
+    assert all(item["zone"].startswith(("RW-", "TW-")) for item in payload["uxo_detect"])
+    assert builder.build_uxo_count(result)["uxo_count"] == 3

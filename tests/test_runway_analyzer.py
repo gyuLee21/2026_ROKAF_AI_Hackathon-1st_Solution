@@ -51,3 +51,22 @@ def test_crater_dedupe_caps_output_at_competition_maximum():
 
     assert len(deduped) == 5
     assert {det.zone for det in deduped} == {"RW-03", "RW-04", "RW-05", "RW-06", "RW-07"}
+
+
+def test_crater_count_excludes_taxiway_and_facility_without_consuming_cap():
+    detections = [
+        _crater("FA-01", confidence=1.0),
+        _crater("TW-A1", confidence=0.99),
+        *[_crater(f"RW-{index:02d}", confidence=0.8) for index in range(1, 5)],
+    ]
+
+    deduped = CraterAnalyzer().dedupe(detections)
+
+    assert {det.zone for det in deduped} == {
+        "TW-A1",
+        "RW-01",
+        "RW-02",
+        "RW-03",
+        "RW-04",
+    }
+    assert CraterAnalyzer().runway_count(detections) == 4
