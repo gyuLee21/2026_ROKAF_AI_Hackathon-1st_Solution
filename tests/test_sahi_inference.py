@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
+import pytest
 
 from bda_pipeline.detectors.sahi_inference import SahiInferenceEngine
 
@@ -100,3 +101,74 @@ def test_full_frame_inference_reuses_loaded_sahi_model(monkeypatch, tmp_path):
     assert result == []
     assert shared_model.predict.call_count == 1
     assert shared_model.predict.call_args.kwargs["imgsz"] == 640
+
+
+def test_sahi_retries_cuda_oom_with_smaller_batches(monkeypatch, tmp_path):
+    calls = []
+
+    def get_sliced_prediction(
+        *,
+        image,
+        detection_model,
+        slice_height,
+        slice_width,
+        overlap_height_ratio,
+        overlap_width_ratio,
+        postprocess_match_threshold,
+        verbose,
+        batch_size=1,
+        perform_standard_pred=True,
+    ):
+        calls.append((batch_size, perform_standard_pred))
+        if batch_size > 1:
+            raise RuntimeError("CUDA out of memory")
+        return SimpleNamespace(object_prediction_list=[])
+
+    monkeypatch.setitem(
+        sys.modules,
+        "sahi.predict",
+        SimpleNamespace(get_sliced_prediction=get_sliced_prediction),
+    )
+    engine = SahiInferenceEngine(
+        task_name="uxo",
+        model_path=tmp_path / "best.pt",
+        class_names={0: "missile"},
+        config={
+            "slice_height": 1024,
+            "slice_width": 1024,
+            "batch_size": 4,
+            "min_batch_size": 1,
+            "retry_on_cuda_oom": True,
+            "perform_standard_pred": False,
+        },
+    )
+    monkeypatch.setattr(engine, "_load_model", lambda: object())
+    monkeypatch.setattr(engine, "_release_unused_cuda_cache", lambda: None)
+
+    assert engine.predict_raw(np.zeros((64, 64, 3), dtype=np.uint8), "uxo.jpg") == []
+    assert calls == [(4, False), (2, False), (1, False)]
+    assert engine._last_effective_batch_size == 1
+
+
+def test_sahi_does_not_hide_exhausted_cuda_oom_with_full_frame(monkeypatch, tmp_path):
+    def get_sliced_prediction(*, batch_size=1, **kwargs):
+        raise RuntimeError("CUDA out of memory")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "sahi.predict",
+        SimpleNamespace(get_sliced_prediction=get_sliced_prediction),
+    )
+    engine = SahiInferenceEngine(
+        task_name="uxo",
+        model_path=tmp_path / "best.pt",
+        class_names={0: "missile"},
+        config={"batch_size": 1, "fallback_to_full_frame": True},
+    )
+    monkeypatch.setattr(engine, "_load_model", lambda: object())
+    plain_fallback = Mock()
+    monkeypatch.setattr(engine, "_predict_plain_yolo", plain_fallback)
+
+    with pytest.raises(RuntimeError, match="CUDA OOM after batch-size retries"):
+        engine.predict_raw(np.zeros((64, 64, 3), dtype=np.uint8), "uxo.jpg")
+    plain_fallback.assert_not_called()

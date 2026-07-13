@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
 import logging
 import os
@@ -48,6 +49,7 @@ class SahiInferenceEngine:
         self._model = None
         self._model_failed = False
         self._plain_model = None
+        self._last_effective_batch_size: int | None = None
 
     def predict_full_frame_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
         """Run the resident Ultralytics model once over the complete image."""
@@ -72,7 +74,7 @@ class SahiInferenceEngine:
         try:
             from sahi.predict import get_sliced_prediction
 
-            kwargs = {
+            kwargs: dict[str, Any] = {
                 "image": image,
                 "detection_model": model,
                 "slice_height": int(self.config.get("slice_height", 1024)),
@@ -82,17 +84,77 @@ class SahiInferenceEngine:
                 "postprocess_match_threshold": float(self.config.get("postprocess_match_threshold", 0.45)),
                 "verbose": 0,
             }
-            if "batch_size" in inspect.signature(get_sliced_prediction).parameters:
-                kwargs["batch_size"] = int(self.config.get("batch_size", 4))
-            result = get_sliced_prediction(**kwargs)
+            parameters = inspect.signature(get_sliced_prediction).parameters
+            if "perform_standard_pred" in parameters:
+                kwargs["perform_standard_pred"] = bool(self.config.get("perform_standard_pred", False))
+            result = self._predict_sliced_with_oom_retry(
+                get_sliced_prediction,
+                kwargs,
+                supports_batch="batch_size" in parameters,
+            )
             detections = [self._to_raw(obj) for obj in result.object_prediction_list]
             self._log_result(detections, started, "sahi")
             return detections
         except Exception as exc:
+            if self._is_cuda_oom(exc):
+                raise RuntimeError(
+                    f"{self.task_name} SAHI CUDA OOM after batch-size retries"
+                ) from exc
+            if not bool(self.config.get("fallback_to_full_frame", True)):
+                raise RuntimeError(f"{self.task_name} SAHI inference failed: {exc}") from exc
             self.logger.warning("%s SAHI failed; trying plain YOLO: %s", self.task_name, exc)
             detections = self._predict_plain_yolo(image)
             self._log_result(detections, started, "fallback")
             return detections
+
+    def _predict_sliced_with_oom_retry(
+        self,
+        predict_fn: Callable[..., Any],
+        kwargs: dict[str, Any],
+        *,
+        supports_batch: bool,
+    ) -> Any:
+        if not supports_batch:
+            self._last_effective_batch_size = 1
+            return predict_fn(**kwargs)
+
+        requested = max(int(self.config.get("batch_size", 4)), 1)
+        minimum = max(min(int(self.config.get("min_batch_size", 1)), requested), 1)
+        retry_enabled = bool(self.config.get("retry_on_cuda_oom", True))
+        batch_size = requested
+        while True:
+            try:
+                self._last_effective_batch_size = batch_size
+                return predict_fn(**kwargs, batch_size=batch_size)
+            except Exception as exc:
+                if not retry_enabled or not self._is_cuda_oom(exc) or batch_size <= minimum:
+                    raise
+                next_batch = max(minimum, batch_size // 2)
+                if next_batch >= batch_size:
+                    raise
+                self.logger.warning(
+                    "%s SAHI CUDA OOM at batch_size=%s; retrying batch_size=%s",
+                    self.task_name,
+                    batch_size,
+                    next_batch,
+                )
+                self._release_unused_cuda_cache()
+                batch_size = next_batch
+
+    @staticmethod
+    def _is_cuda_oom(exc: BaseException) -> bool:
+        return exc.__class__.__name__ == "OutOfMemoryError" or "out of memory" in str(exc).lower()
+
+    @staticmethod
+    def _release_unused_cuda_cache() -> None:
+        gc.collect()
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            return
 
     def warmup(self) -> None:
         """Warm the configured tile size and GPU batch before mission start."""
@@ -169,7 +231,11 @@ class SahiInferenceEngine:
             label=self.normalize_label(label),
             confidence=float(obj.score.value),
             bbox_xyxy=tuple(float(value) for value in obj.bbox.to_xyxy()),  # type: ignore[arg-type]
-            metadata={"mode": "sahi", "task": self.task_name},
+            metadata={
+                "mode": "sahi",
+                "task": self.task_name,
+                "batch_size": self._last_effective_batch_size,
+            },
         )
 
     def _predict_plain_yolo(

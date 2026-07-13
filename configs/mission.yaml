@@ -106,7 +106,13 @@ event_pipeline:
     overlap_height_ratio: 0.20
     overlap_width_ratio: 0.20
     postprocess_match_threshold: 0.45
+    # Start fast, then retry 4 -> 2 -> 1 automatically if CUDA runs out of memory.
     batch_size: 4
+    min_batch_size: 1
+    retry_on_cuda_oom: true
+    # UXO is intentionally detected from high-resolution tiles. Skip the extra
+    # downscaled full-frame pass to reduce duplicate compute and VRAM pressure.
+    perform_standard_pred: false
     fallback_to_full_frame: true
   state:
     # Competition rule: at most one UXO may be reported in each RW/TW zone.
