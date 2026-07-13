@@ -17,6 +17,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "CUDA PyTorch install failed with exit code $LASTEXITCODE" }
     python -m pip install -r requirements.txt
     if ($LASTEXITCODE -ne 0) { throw "requirements install failed with exit code $LASTEXITCODE" }
+    python -m pip install -r synthetic_yolo_generator\requirements.txt
+    if ($LASTEXITCODE -ne 0) { throw "synthetic generator requirements install failed with exit code $LASTEXITCODE" }
     python scripts/check_environment.py --require-cuda
     $exitCode = $LASTEXITCODE
 }

@@ -13,7 +13,6 @@ dependencies = [
   "PyYAML",
   "requests",
   "jsonschema",
-  "pydantic",
   "python-dotenv",
   "ultralytics",
   "torch",

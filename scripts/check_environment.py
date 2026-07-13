@@ -22,7 +22,6 @@ REQUIRED_MODULES = [
     ("yaml", "PyYAML"),
     ("requests", "requests"),
     ("jsonschema", "jsonschema"),
-    ("pydantic", "pydantic"),
     ("dotenv", "python-dotenv"),
     ("cv2", "opencv-contrib-python"),
     ("ultralytics", "ultralytics"),
@@ -30,6 +29,7 @@ REQUIRED_MODULES = [
     ("torch", "torch"),
     ("google.genai", "google-genai"),
     ("sahi", "sahi"),
+    ("PIL", "Pillow"),
     ("pytest", "pytest"),
 ]
 
