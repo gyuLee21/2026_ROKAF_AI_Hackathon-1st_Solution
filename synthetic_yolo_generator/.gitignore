@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# User-provided source imagery and cutouts can be large or sensitive.
+datasets/source/overview_damage/backgrounds/*
+!datasets/source/overview_damage/backgrounds/.gitkeep
+datasets/source/overview_damage/masks/*
+!datasets/source/overview_damage/masks/.gitkeep
+datasets/source/overview_damage/cutouts/fire/*
+!datasets/source/overview_damage/cutouts/fire/.gitkeep
+datasets/source/overview_damage/cutouts/crater_small/*
+!datasets/source/overview_damage/cutouts/crater_small/.gitkeep
+datasets/source/overview_damage/cutouts/crater_medium/*
+!datasets/source/overview_damage/cutouts/crater_medium/.gitkeep
+datasets/source/overview_damage/cutouts/crater_big/*
+!datasets/source/overview_damage/cutouts/crater_big/.gitkeep
+datasets/source/low_alt_uxo/backgrounds/*
+!datasets/source/low_alt_uxo/backgrounds/.gitkeep
+datasets/source/low_alt_uxo/masks/*
+!datasets/source/low_alt_uxo/masks/.gitkeep
+datasets/source/low_alt_uxo/cutouts/cluster/*
+!datasets/source/low_alt_uxo/cutouts/cluster/.gitkeep
+datasets/source/low_alt_uxo/cutouts/dumb/*
+!datasets/source/low_alt_uxo/cutouts/dumb/.gitkeep
+datasets/source/low_alt_uxo/cutouts/missile/*
+!datasets/source/low_alt_uxo/cutouts/missile/.gitkeep
+
+# Generated datasets are reproducible and should not be committed by default.
+datasets/yolo26/

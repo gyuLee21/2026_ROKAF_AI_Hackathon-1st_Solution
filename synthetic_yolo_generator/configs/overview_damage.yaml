@@ -1,0 +1,85 @@
+task: overview_damage
+seed: 42
+
+generation:
+  # Initial verification run. Change this to 1000 after inspecting the five previews.
+  image_count: 5
+  random_objects_per_image: 5
+  require_all_random_classes: true
+  max_attempts_per_object: 100
+  max_attempts_per_image: 50
+
+split:
+  # Five images become four train images and one validation image.
+  val_fraction: 0.20
+
+quality:
+  strict_lossless: true
+  output_format: png
+  png_compress_level: 0
+  alpha_threshold: 8
+  scale_min: 0.90
+  scale_max: 1.10
+  verify_unchanged_background_pixels: true
+
+variants:
+  min_variants_per_class: 3
+  balance_usage: true
+  prefer_unique_within_image: true
+
+paths:
+  backgrounds: datasets/source/overview_damage/backgrounds
+  masks: datasets/source/overview_damage/masks
+  output: datasets/yolo26/overview_damage
+
+backgrounds:
+  extensions: [png, jpg, jpeg]
+  # A same-stem mask in paths.masks overrides this region.
+  # These normalized polygons represent the RW/TW union (world y=80..320 of 400 cm).
+  allowed_region:
+    mode: normalized_polygons
+    polygons:
+      - [[0.0, 0.20], [1.0, 0.20], [1.0, 0.80], [0.0, 0.80]]
+
+classes:
+  crater_small:
+    id: 0
+    role: random
+    cutout_dir: datasets/source/overview_damage/cutouts/crater_small
+    base_fit_box_norm: [0.030, 0.038]
+  crater_medium:
+    id: 1
+    role: random
+    cutout_dir: datasets/source/overview_damage/cutouts/crater_medium
+    base_fit_box_norm: [0.040, 0.050]
+  crater_big:
+    id: 2
+    role: random
+    cutout_dir: datasets/source/overview_damage/cutouts/crater_big
+    base_fit_box_norm: [0.052, 0.065]
+  fire:
+    id: 3
+    role: fixed
+    cutout_dir: datasets/source/overview_damage/cutouts/fire
+    base_fit_box_norm: [0.060, 0.080]
+
+fixed_slots:
+  include_empty_combination: false
+  min_slots: 1
+  max_slots: 6
+  center_tolerance_px: 0.51
+  slots:
+    - {slot_id: FA-01, center_norm: [0.16, 0.10]}
+    - {slot_id: FA-02, center_norm: [0.50, 0.10]}
+    - {slot_id: FA-03, center_norm: [0.84, 0.10]}
+    - {slot_id: FA-04, center_norm: [0.16, 0.90]}
+    - {slot_id: FA-05, center_norm: [0.50, 0.90]}
+    - {slot_id: FA-06, center_norm: [0.84, 0.90]}
+
+output:
+  prefix: synthetic_overview
+  save_preview: true
+  save_metadata: true
+  save_rejected_reason: true
+  overwrite: false
+  yolo_decimal_places: 8
