@@ -286,6 +286,7 @@ require_gemini = sys.argv[2] == "1"
 import cv2
 import numpy as np
 import torch
+import torchvision
 from sahi import AutoDetectionModel
 from ultralytics import YOLO
 
@@ -316,6 +317,7 @@ print(json.dumps({
     "numpy": np.__version__,
     "opencv": cv2.__version__,
     "torch": torch.__version__,
+    "torchvision": torchvision.__version__,
     "cuda": bool(torch.cuda.is_available()),
     "cuda_device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
 }))

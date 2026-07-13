@@ -17,6 +17,7 @@ dependencies = [
   "python-dotenv",
   "ultralytics",
   "torch",
+  "torchvision",
   "google-genai",
   "sahi",
 ]

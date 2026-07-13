@@ -269,6 +269,9 @@ class ModelBenchmark:
         else:
             draw_detections(inference_image, detections, self.out_dir / "annotated" / f"{path.stem}.jpg")
         annotation_sec = time.perf_counter() - annotation_started
+        detection_count = len(serializable)
+        if self.task == "facility_closeup":
+            detection_count = 1 if closeup_result.final_detection is not None else 0
         record = {
             "image": str(path),
             "ok": True,
@@ -276,7 +279,7 @@ class ModelBenchmark:
             "preprocess_sec": preprocess_sec,
             "inference_sec": inference_sec,
             "annotation_sec": annotation_sec,
-            "detection_count": len(serializable),
+            "detection_count": detection_count,
             "detections": serializable,
         }
         if self.task == "facility_closeup":

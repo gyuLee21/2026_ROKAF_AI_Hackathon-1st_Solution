@@ -26,6 +26,7 @@ REQUIRED_MODULES = [
     ("dotenv", "python-dotenv"),
     ("cv2", "opencv-contrib-python"),
     ("ultralytics", "ultralytics"),
+    ("torchvision", "torchvision"),
     ("torch", "torch"),
     ("google.genai", "google-genai"),
     ("sahi", "sahi"),

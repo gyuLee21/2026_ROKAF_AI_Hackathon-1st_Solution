@@ -18,5 +18,6 @@ dependencies:
       - opencv-contrib-python
       - ultralytics
       - torch
+      - torchvision
       - google-genai
       - sahi
