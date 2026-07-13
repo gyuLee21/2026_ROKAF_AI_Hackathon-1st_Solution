@@ -1,0 +1,111 @@
+"""Pure crop-selection helpers for facility close-up inference."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+import numpy as np
+
+from bda_pipeline.core.event_models import RawDetection
+
+
+BBox = tuple[float, float, float, float]
+
+
+def clip_bbox_to_image(bbox: BBox, image_width: int, image_height: int) -> BBox | None:
+    """Clip an xyxy box and reject boxes with no visible area."""
+    if image_width <= 0 or image_height <= 0:
+        raise ValueError("image dimensions must be positive")
+    x1, y1, x2, y2 = (float(value) for value in bbox)
+    clipped = (
+        max(0.0, min(x1, float(image_width))),
+        max(0.0, min(y1, float(image_height))),
+        max(0.0, min(x2, float(image_width))),
+        max(0.0, min(y2, float(image_height))),
+    )
+    if clipped[2] <= clipped[0] or clipped[3] <= clipped[1]:
+        return None
+    return clipped
+
+
+def bbox_area(bbox: BBox) -> float:
+    return max(0.0, bbox[2] - bbox[0]) * max(0.0, bbox[3] - bbox[1])
+
+
+def select_largest_building_bbox(
+    detections: Iterable[RawDetection],
+    image_width: int,
+    image_height: int,
+) -> tuple[RawDetection, BBox] | None:
+    """Select the largest visible building, then confidence, then input order."""
+    candidates: list[tuple[float, float, int, RawDetection, BBox]] = []
+    for index, detection in enumerate(detections):
+        clipped = clip_bbox_to_image(detection.bbox_xyxy, image_width, image_height)
+        if clipped is None:
+            continue
+        candidates.append(
+            (
+                bbox_area(clipped),
+                float(detection.confidence),
+                -index,
+                detection,
+                clipped,
+            )
+        )
+    if not candidates:
+        return None
+    _, _, _, selected, clipped_bbox = max(candidates, key=lambda item: item[:3])
+    return selected, clipped_bbox
+
+
+def expand_bbox_with_margin(
+    bbox: BBox,
+    margin_ratio: float,
+    image_width: int,
+    image_height: int,
+) -> BBox:
+    """Expand each side by a fraction of the selected box width and height."""
+    if margin_ratio < 0:
+        raise ValueError("margin_ratio must be non-negative")
+    clipped = clip_bbox_to_image(bbox, image_width, image_height)
+    if clipped is None:
+        raise ValueError("bbox has no visible area")
+    x1, y1, x2, y2 = clipped
+    margin_x = (x2 - x1) * float(margin_ratio)
+    margin_y = (y2 - y1) * float(margin_ratio)
+    expanded = clip_bbox_to_image(
+        (x1 - margin_x, y1 - margin_y, x2 + margin_x, y2 + margin_y),
+        image_width,
+        image_height,
+    )
+    if expanded is None:  # pragma: no cover - guarded by the valid clipped box above
+        raise ValueError("expanded bbox has no visible area")
+    return expanded
+
+
+def make_center_crop_bbox(image_width: int, image_height: int, crop_ratio: float) -> BBox:
+    if not 0.0 < crop_ratio <= 1.0:
+        raise ValueError("crop_ratio must be in (0, 1]")
+    if image_width <= 0 or image_height <= 0:
+        raise ValueError("image dimensions must be positive")
+    crop_width = float(image_width) * crop_ratio
+    crop_height = float(image_height) * crop_ratio
+    x1 = (float(image_width) - crop_width) / 2.0
+    y1 = (float(image_height) - crop_height) / 2.0
+    return (x1, y1, x1 + crop_width, y1 + crop_height)
+
+
+def crop_image_by_bbox(image: np.ndarray, bbox: BBox) -> np.ndarray:
+    if image.ndim < 2 or image.shape[0] <= 0 or image.shape[1] <= 0:
+        raise ValueError("image must have positive height and width")
+    clipped = clip_bbox_to_image(bbox, image.shape[1], image.shape[0])
+    if clipped is None:
+        raise ValueError("bbox has no visible area")
+    x1, y1, x2, y2 = clipped
+    left = max(0, int(np.floor(x1)))
+    top = max(0, int(np.floor(y1)))
+    right = min(image.shape[1], int(np.ceil(x2)))
+    bottom = min(image.shape[0], int(np.ceil(y2)))
+    if right <= left or bottom <= top:
+        raise ValueError("bbox produced an empty integer crop")
+    return image[top:bottom, left:right].copy()

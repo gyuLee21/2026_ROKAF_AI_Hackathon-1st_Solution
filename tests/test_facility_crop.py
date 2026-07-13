@@ -1,0 +1,65 @@
+import numpy as np
+import pytest
+
+from bda_pipeline.core.event_models import RawDetection
+from bda_pipeline.detectors.facility_crop import (
+    crop_image_by_bbox,
+    expand_bbox_with_margin,
+    make_center_crop_bbox,
+    select_largest_building_bbox,
+)
+
+
+def test_largest_visible_bbox_wins_even_when_it_is_off_center():
+    detections = [
+        RawDetection("building", 0.99, (40.0, 40.0, 60.0, 60.0)),
+        RawDetection("building", 0.70, (0.0, 5.0, 50.0, 80.0)),
+    ]
+
+    selected = select_largest_building_bbox(detections, 100, 100)
+
+    assert selected is not None
+    assert selected[0] is detections[1]
+    assert selected[1] == (0.0, 5.0, 50.0, 80.0)
+
+
+def test_bbox_tie_uses_confidence_then_original_order():
+    detections = [
+        RawDetection("building", 0.80, (0.0, 0.0, 20.0, 20.0)),
+        RawDetection("building", 0.90, (30.0, 30.0, 50.0, 50.0)),
+        RawDetection("building", 0.90, (60.0, 60.0, 80.0, 80.0)),
+    ]
+
+    selected = select_largest_building_bbox(detections, 100, 100)
+
+    assert selected is not None
+    assert selected[0] is detections[1]
+
+
+def test_margin_is_clipped_to_image_edges():
+    assert expand_bbox_with_margin((0.0, 10.0, 50.0, 60.0), 0.10, 100, 80) == (
+        0.0,
+        5.0,
+        55.0,
+        65.0,
+    )
+
+
+def test_center_crop_uses_configured_sixty_percent():
+    bbox = make_center_crop_bbox(100, 80, 0.60)
+    image = np.arange(80 * 100, dtype=np.int32).reshape(80, 100)
+
+    crop = crop_image_by_bbox(image, bbox)
+
+    assert bbox == pytest.approx((20.0, 16.0, 80.0, 64.0))
+    assert crop.shape == (48, 60)
+    assert crop[0, 0] == image[16, 20]
+
+
+def test_invalid_or_invisible_boxes_are_ignored():
+    detections = [
+        RawDetection("building", 0.9, (10.0, 10.0, 10.0, 20.0)),
+        RawDetection("building", 0.8, (120.0, 120.0, 140.0, 140.0)),
+    ]
+
+    assert select_largest_building_bbox(detections, 100, 100) is None
