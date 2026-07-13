@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from bda_pipeline.core.event_models import FacilityCloseupResult
 from bda_pipeline.core.models import Detection, HomographyResult
 from bda_pipeline.vision.preprocess import save_image
 
@@ -27,3 +28,67 @@ def draw_detections(image: np.ndarray, detections: list[Detection], out_path: Pa
 def draw_homography_debug(image: np.ndarray, result: HomographyResult, out_path: Path) -> None:
     save_image(out_path, image)
 
+
+def draw_facility_closeup_selection(
+    image: np.ndarray,
+    result: FacilityCloseupResult,
+    out_path: Path,
+) -> None:
+    """Draw every building candidate plus the selected and expanded boxes."""
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = image.copy()
+    for candidate in result.building_candidates:
+        x1, y1, x2, y2 = (int(round(value)) for value in candidate.bbox_xyxy)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 255, 255), 2)
+        cv2.putText(
+            canvas,
+            f"building {candidate.confidence:.2f}",
+            (x1, max(y1 - 6, 0)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (0, 0, 0),
+            2,
+        )
+    if result.selected_bbox is not None:
+        x1, y1, x2, y2 = (int(round(value)) for value in result.selected_bbox)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 255, 0), 4)
+        cv2.putText(
+            canvas,
+            "selected largest",
+            (x1, min(canvas.shape[0] - 5, y2 + 22)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.65,
+            (0, 0, 0),
+            2,
+        )
+    crop_x1, crop_y1, crop_x2, crop_y2 = (
+        int(round(value)) for value in result.crop_bbox
+    )
+    cv2.rectangle(canvas, (crop_x1, crop_y1), (crop_x2, crop_y2), (255, 255, 0), 3)
+    if result.classification is not None:
+        status_text = (
+            f"{result.classification.label} {result.classification.confidence:.2f} "
+            f"accepted={result.classification.accepted}"
+        )
+        cv2.putText(
+            canvas,
+            status_text,
+            (10, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 0, 0),
+            3,
+        )
+        cv2.putText(
+            canvas,
+            status_text,
+            (10, 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (255, 255, 255),
+            1,
+        )
+    save_image(out_path, canvas)

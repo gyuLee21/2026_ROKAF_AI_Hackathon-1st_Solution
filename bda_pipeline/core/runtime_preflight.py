@@ -27,11 +27,12 @@ from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
-MODEL_NAMES = ("overview_damage", "uxo", "facility_closeup")
+MODEL_NAMES = ("overview_damage", "uxo", "facility_building", "facility_condition")
 EXPECTED_CLASSES = {
     "overview_damage": ["crater_small", "crater_medium", "crater_big", "fire"],
     "uxo": ["cluster", "dumb", "missile"],
-    "facility_closeup": ["normal", "damage"],
+    "facility_building": ["building"],
+    "facility_condition": ["damage", "normal"],
 }
 
 
@@ -181,15 +182,24 @@ def _check_configuration(
     if len(report.errors) == threshold_errors_before:
         report.checks.append("model_class_thresholds")
 
-    facility_mode = str(
-        config.get("event_pipeline", {})
-        .get("facility_closeup", {})
-        .get("inference_mode", "full_frame")
-    ).strip().lower()
-    if facility_mode not in {"full_frame", "sahi"}:
-        report.errors.append("event_pipeline.facility_closeup.inference_mode must be full_frame or sahi")
-    else:
-        report.checks.append("facility_inference_mode")
+    condition_confidence = float(models.get("facility_condition", {}).get("min_confidence", 0.70))
+    if not 0.0 <= condition_confidence <= 1.0:
+        report.errors.append("facility_condition.min_confidence must be between zero and one")
+    closeup_cfg = config.get("event_pipeline", {}).get("facility_closeup", {})
+    margin_ratio = float(closeup_cfg.get("bbox_margin_ratio", 0.10))
+    fallback_mode = str(closeup_cfg.get("fallback_mode", "center_crop")).strip().lower()
+    center_ratio = float(closeup_cfg.get("fallback_center_crop_ratio", 0.60))
+    uncertain_policy = str(closeup_cfg.get("uncertain_policy", "no_update")).strip().lower()
+    if margin_ratio < 0:
+        report.errors.append("facility_closeup.bbox_margin_ratio must be non-negative")
+    if fallback_mode not in {"center_crop", "full_frame"}:
+        report.errors.append("facility_closeup.fallback_mode must be center_crop or full_frame")
+    if not 0.0 < center_ratio <= 1.0:
+        report.errors.append("facility_closeup.fallback_center_crop_ratio must be in (0, 1]")
+    if uncertain_policy != "no_update":
+        report.errors.append("facility_closeup.uncertain_policy must be no_update")
+    if not any("facility_closeup" in error or "facility_condition" in error for error in report.errors):
+        report.checks.append("facility_two_stage_policy")
 
     if check_models:
         for name in MODEL_NAMES:
@@ -209,10 +219,7 @@ def _check_configuration(
             report.checks.append("model_files")
 
         event_cfg = config.get("event_pipeline", {})
-        legacy_configs = {
-            "uxo": event_cfg.get("sahi_uxo", {}),
-            "facility_closeup": event_cfg.get("facility_closeup", {}).get("sahi", {}),
-        }
+        legacy_configs = {"uxo": event_cfg.get("sahi_uxo", {})}
         for name, legacy in legacy_configs.items():
             for key in ("imgsz", "conf", "device", "precision"):
                 if key in legacy and key in models.get(name, {}) and legacy[key] != models[name][key]:

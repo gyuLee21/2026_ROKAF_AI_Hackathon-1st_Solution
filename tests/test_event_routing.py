@@ -7,7 +7,12 @@ import pytest
 
 import bda_pipeline.pipeline.event_pipeline as event_module
 from bda_pipeline.core.config_loader import load_yaml
-from bda_pipeline.core.event_models import GeoMatchResult
+from bda_pipeline.core.event_models import (
+    FacilityCloseupResult,
+    FacilityConditionPrediction,
+    GeoMatchResult,
+)
+from bda_pipeline.core.models import Detection
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
 from bda_pipeline.core.mission_state import MissionState
 from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
@@ -136,3 +141,71 @@ def test_monitor_only_policy_does_not_stop_image_processing_at_172_seconds():
     pipeline.logger = logging.getLogger("test_monitor_only")
 
     assert pipeline._processing_deadline(1000.0) is None
+
+
+def _closeup_pipeline(status: str) -> EventMissionPipeline:
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    target = pipeline.state.arm_facility_closeup("FA-01", (80.0, 40.0), "nadir_001")
+    label = "damage" if status == "destroy" else "normal"
+    detection = Detection(
+        task="facility",
+        label="facility",
+        confidence=0.9,
+        bbox_xyxy=(10.0, 10.0, 90.0, 90.0),
+        center_px=(50.0, 50.0),
+        center_world=target.world_cm,
+        zone=target.zone,
+        size=None,
+        status=status,
+        image_name="closeup.jpg",
+        metadata={},
+    )
+    result = FacilityCloseupResult(
+        image_name="closeup.jpg",
+        target=target,
+        building_candidates=[],
+        selected_bbox=(10.0, 10.0, 90.0, 90.0),
+        crop_bbox=(2.0, 2.0, 98.0, 98.0),
+        fallback_used=False,
+        fallback_reason=None,
+        classification=FacilityConditionPrediction(label, 0.9, {label: 0.9}, True),
+        final_detection=detection,
+        classification_crop=np.zeros((96, 96, 3), dtype=np.uint8),
+    )
+    pipeline.facility_closeup_detector = SimpleNamespace(predict=lambda *args: result)
+    pipeline.changed_sender = _Sender()
+    pipeline.save_debug_images = False
+    pipeline.archive = SimpleNamespace(debug_dir=Path("unused"))
+    pipeline.logger = logging.getLogger("test_facility_closeup_event")
+    pipeline._active_image_stages = None
+    return pipeline
+
+
+def test_damage_closeup_updates_only_facility_payload():
+    pipeline = _closeup_pipeline("destroy")
+
+    pipeline._process_facility_closeup(
+        "closeup_001",
+        Path("closeup.jpg"),
+        np.zeros((100, 100, 3), dtype=np.uint8),
+        pipeline.state.pending_facility_closeup,
+    )
+
+    assert pipeline.state.facilities[0].status == "destroy"
+    assert pipeline.changed_sender.calls == [{"facility_status.json"}]
+
+
+def test_normal_closeup_is_recorded_but_does_not_change_state():
+    pipeline = _closeup_pipeline("normal")
+
+    pipeline._process_facility_closeup(
+        "closeup_001",
+        Path("closeup.jpg"),
+        np.zeros((100, 100, 3), dtype=np.uint8),
+        pipeline.state.pending_facility_closeup,
+    )
+
+    assert pipeline.state.facilities == []
+    assert pipeline.changed_sender.calls == []

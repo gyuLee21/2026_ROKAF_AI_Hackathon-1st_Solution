@@ -41,7 +41,11 @@ from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.reporting.report_builder import report_facts_for_result
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
-from bda_pipeline.vision.debug_draw import draw_detections, draw_homography_debug
+from bda_pipeline.vision.debug_draw import (
+    draw_detections,
+    draw_facility_closeup_selection,
+    draw_homography_debug,
+)
 from bda_pipeline.vision.global_map_features import GlobalMapFeatureBuilder
 from bda_pipeline.vision.low_alt_registration import LowAltRegistrar
 from bda_pipeline.vision.map_geometry import transform_point
@@ -266,7 +270,8 @@ class EventMissionPipeline:
         detectors = (
             ("overview_damage", self.overview_damage_detector),
             ("uxo", self.uxo_detector),
-            ("facility_closeup", self.facility_closeup_detector),
+            ("facility_building", self.facility_closeup_detector.building_detector),
+            ("facility_condition", self.facility_closeup_detector.condition_classifier),
         )
         for name, detector in detectors:
             model_started = time.perf_counter()
@@ -276,7 +281,7 @@ class EventMissionPipeline:
             for metric, value in snapshot.items():
                 self.timings[f"model_preload_{name}_{metric}"] = value
         self.timings["model_preload_time"] = time.perf_counter() - started
-        self.logger.info("all three models preloaded in %.3fs", self.timings["model_preload_time"])
+        self.logger.info("all four model weights preloaded in %.3fs", self.timings["model_preload_time"])
 
     @staticmethod
     def _gpu_memory_snapshot() -> dict[str, float]:
@@ -658,32 +663,45 @@ class EventMissionPipeline:
         target: FacilityCloseupTarget,
     ) -> None:
         inference_started = time.perf_counter()
-        results = self.facility_closeup_detector.predict(image, image_path.name, target)
+        result = self.facility_closeup_detector.predict(image, image_path.name, target)
         self._record_active_stage(
             "facility_inference_sec",
             time.perf_counter() - inference_started,
         )
+        for key, value in result.timings.items():
+            self._record_active_stage(f"facility_{key}", value)
         self._queue_debug_artifact(
-            f"{image_id}:facility_detections",
-            draw_detections,
+            f"{image_id}:facility_selection",
+            draw_facility_closeup_selection,
             image,
-            results,
-            self.archive.debug_dir / f"{image_id}_facility_closeup_detections.jpg",
+            result,
+            self.archive.debug_dir / f"{image_id}_facility_closeup_selection.jpg",
         )
+        if result.classification_crop is not None:
+            self._queue_debug_artifact(
+                f"{image_id}:facility_crop",
+                save_image,
+                self.archive.debug_dir / f"{image_id}_facility_closeup_crop.jpg",
+                result.classification_crop,
+            )
         changed: set[str] = set()
-        for det in results:
+        det = result.final_detection
+        if det is not None and det.status == "destroy":
             if det.zone is None:
                 self.logger.info("facility_closeup no zone resolved image_id=%s", image_id)
-                continue
-            changed |= self.state.apply_facility_closeup(det.zone, det.status or "normal")
+            else:
+                changed |= self.state.apply_facility_closeup(det.zone, "destroy")
         if changed:
             self.changed_sender.send_changed(changed)
-        self._save_facility_closeup_debug(image_id, target, results)
+        self._save_facility_closeup_debug(image_id, result)
         self.logger.info(
-            "facility_closeup processed image_id=%s target_zone=%s detections=%s changed=%s",
+            "facility_closeup processed image_id=%s target_zone=%s buildings=%s "
+            "fallback=%s classification=%s changed=%s",
             image_id,
             target.zone,
-            len(results),
+            len(result.building_candidates),
+            result.fallback_used,
+            result.classification.label if result.classification else None,
             sorted(changed),
         )
 
@@ -891,8 +909,7 @@ class EventMissionPipeline:
     def _save_facility_closeup_debug(
         self,
         image_id: str,
-        target: FacilityCloseupTarget,
-        results,
+        result,
     ) -> None:
         if not getattr(self, "save_debug_images", False):
             return
@@ -900,8 +917,7 @@ class EventMissionPipeline:
             self.archive.debug_dir / f"{image_id}_facility_closeup.json",
             {
                 "image_id": image_id,
-                "target": target.to_dict(),
-                "detections": [det.to_dict() for det in results],
+                **result.to_dict(),
             },
         )
 

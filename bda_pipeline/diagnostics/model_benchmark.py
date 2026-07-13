@@ -12,22 +12,34 @@ from typing import Any, Literal
 
 import numpy as np
 
-from bda_pipeline.core.event_models import FacilityCloseupTarget, RawDetection
+from bda_pipeline.core.event_models import (
+    FacilityCloseupTarget,
+    FacilityConditionPrediction,
+    RawDetection,
+)
 from bda_pipeline.core.models import Detection
 from bda_pipeline.detectors.factory import (
+    make_facility_building_detector,
     make_facility_closeup_detector,
+    make_facility_condition_classifier,
     make_overview_damage_detector,
     make_uxo_detector,
 )
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
-from bda_pipeline.vision.debug_draw import draw_detections
+from bda_pipeline.vision.debug_draw import draw_detections, draw_facility_closeup_selection
 from bda_pipeline.vision.overview_map import OverviewMapBuilder, homography_result_from_bev
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
-Task = Literal["overview_damage", "uxo", "facility_closeup"]
+Task = Literal[
+    "overview_damage",
+    "uxo",
+    "facility_building",
+    "facility_condition",
+    "facility_closeup",
+]
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
 
 
@@ -98,6 +110,24 @@ def _draw_raw(image: np.ndarray, detections: list[RawDetection], path: Path) -> 
     save_image(path, canvas)
 
 
+def _draw_classification(
+    image: np.ndarray,
+    prediction: FacilityConditionPrediction | None,
+    path: Path,
+) -> None:
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = image.copy()
+    text = "no classification result"
+    if prediction is not None:
+        text = f"{prediction.label} {prediction.confidence:.3f} accepted={prediction.accepted}"
+    cv2.putText(canvas, text, (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (0, 0, 0), 4)
+    cv2.putText(canvas, text, (12, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.75, (255, 255, 255), 2)
+    save_image(path, canvas)
+
+
 class ModelBenchmark:
     def __init__(self, config: dict[str, Any], task: Task, out_dir: Path, logger: logging.Logger):
         self.config = config
@@ -116,6 +146,10 @@ class ModelBenchmark:
             return make_overview_damage_detector(self.config, self.logger)
         if self.task == "uxo":
             return make_uxo_detector(self.config, self.logger)
+        if self.task == "facility_building":
+            return make_facility_building_detector(self.config, self.logger)
+        if self.task == "facility_condition":
+            return make_facility_condition_classifier(self.config, self.logger)
         return make_facility_closeup_detector(self.config, self.logger)
 
     def _make_overview_builder(self) -> OverviewMapBuilder:
@@ -200,22 +234,42 @@ class ModelBenchmark:
                 inference_image, path.name, homography, self.zone_mapper
             )
             serializable = [item.to_dict() for item in detections]
-        elif self.task == "uxo":
+        elif self.task in {"uxo", "facility_building"}:
             raw = self.detector.predict_raw(inference_image, path.name)
             serializable = [asdict(item) for item in raw]
-        else:
+        elif self.task == "facility_condition":
+            classification = self.detector.predict(inference_image, path.name)
+            serializable = [classification.to_dict()] if classification is not None else []
+        else:  # integrated facility_closeup
             target = FacilityCloseupTarget("FA-01", self.zone_mapper.zone_center("FA-01"), "benchmark", 0)
-            detections = self.detector.predict(inference_image, path.name, target)
-            serializable = [item.to_dict() for item in detections]
+            closeup_result = self.detector.predict(inference_image, path.name, target)
+            serializable = [closeup_result.to_dict()]
         _sync_cuda()
         inference_sec = time.perf_counter() - inference_started
         annotation_started = time.perf_counter()
-        if self.task == "uxo":
+        if self.task in {"uxo", "facility_building"}:
             _draw_raw(inference_image, raw, self.out_dir / "annotated" / f"{path.stem}.jpg")
+        elif self.task == "facility_condition":
+            _draw_classification(
+                inference_image,
+                classification,
+                self.out_dir / "annotated" / f"{path.stem}.jpg",
+            )
+        elif self.task == "facility_closeup":
+            draw_facility_closeup_selection(
+                inference_image,
+                closeup_result,
+                self.out_dir / "annotated" / f"{path.stem}.jpg",
+            )
+            if closeup_result.classification_crop is not None:
+                save_image(
+                    self.out_dir / "crops" / f"{path.stem}.jpg",
+                    closeup_result.classification_crop,
+                )
         else:
             draw_detections(inference_image, detections, self.out_dir / "annotated" / f"{path.stem}.jpg")
         annotation_sec = time.perf_counter() - annotation_started
-        return {
+        record = {
             "image": str(path),
             "ok": True,
             "shape": list(image.shape),
@@ -225,3 +279,19 @@ class ModelBenchmark:
             "detection_count": len(serializable),
             "detections": serializable,
         }
+        if self.task == "facility_closeup":
+            record.update(
+                {
+                    "building_candidate_count": len(closeup_result.building_candidates),
+                    "fallback_used": closeup_result.fallback_used,
+                    "selected_bbox": closeup_result.selected_bbox,
+                    "crop_bbox": closeup_result.crop_bbox,
+                    "classification": (
+                        closeup_result.classification.to_dict()
+                        if closeup_result.classification is not None
+                        else None
+                    ),
+                    "stage_timings": closeup_result.timings,
+                }
+            )
+        return record

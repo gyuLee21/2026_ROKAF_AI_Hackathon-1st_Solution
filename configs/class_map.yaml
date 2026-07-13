@@ -22,12 +22,15 @@ facility:
     destroy: 2
     normal: 1
   default_missing_status: "normal"
-facility_closeup:
-  # Binary damage/no-damage only. The preceding geolocated FA confirmation
-  # image supplies the zone; this detector only judges the next image.
+facility_building:
   classes:
-    0: "normal"
-    1: "damage"
+    0: "building"
+facility_condition:
+  # Ultralytics classification uses alphabetical ImageFolder ordering.
+  # Keep this order aligned with damage/ and normal/ dataset directories.
+  classes:
+    0: "damage"
+    1: "normal"
 uxo:
   classes:
     0: "cluster"

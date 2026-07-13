@@ -31,19 +31,26 @@ from field_workbench.common import json_safe
 from field_workbench.tile_uxo import tile_origins
 
 
-TASKS = ("overview_damage", "uxo", "facility_closeup")
+CHECK_TASKS = (
+    "overview_damage",
+    "uxo",
+    "facility_building",
+    "facility_condition",
+    "facility_closeup",
+)
+VAL_TASKS = ("overview_damage", "uxo", "facility_building", "facility_condition")
 
 
 def register(subparsers) -> None:
     check = subparsers.add_parser("model-check", help="run mission-equivalent visual inference")
-    check.add_argument("--task", required=True, choices=TASKS)
+    check.add_argument("--task", required=True, choices=CHECK_TASKS)
     check.add_argument("--images", required=True, type=Path)
     check.add_argument("--config", default="configs/mission.yaml")
     check.add_argument("--out", type=Path)
     check.set_defaults(handler=run_model_check)
 
     validate = subparsers.add_parser("model-val", help="run Ultralytics dataset metrics")
-    validate.add_argument("--task", required=True, choices=TASKS)
+    validate.add_argument("--task", required=True, choices=VAL_TASKS)
     validate.add_argument("--data", required=True, type=Path)
     validate.add_argument("--config", default="configs/mission.yaml")
     validate.add_argument("--out", type=Path)
@@ -55,13 +62,19 @@ def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
     if task == "uxo":
         sahi = event.get("sahi_uxo", {})
         return {"mode": "sahi", "tile": [sahi.get("slice_width", 1024), sahi.get("slice_height", 1024)], "overlap": [sahi.get("overlap_width_ratio", 0.2), sahi.get("overlap_height_ratio", 0.2)], "batch_size": sahi.get("batch_size", 1)}
+    if task == "facility_building":
+        return {"mode": "full_frame_building_detection", "sahi": None}
+    if task == "facility_condition":
+        return {"mode": "classification_crop", "sahi": None}
     if task == "facility_closeup":
         facility = event.get("facility_closeup", {})
-        mode = str(facility.get("inference_mode", "full_frame"))
-        if mode == "sahi":
-            sahi = facility.get("sahi", {})
-            return {"mode": "sahi", "tile": [sahi.get("slice_width", 1024), sahi.get("slice_height", 1024)], "overlap": [sahi.get("overlap_width_ratio", 0.2), sahi.get("overlap_height_ratio", 0.2)], "batch_size": sahi.get("batch_size", 1)}
-        return {"mode": "full_frame", "sahi": None}
+        return {
+            "mode": "building_detect_largest_crop_classify",
+            "sahi": None,
+            "bbox_margin_ratio": facility.get("bbox_margin_ratio", 0.10),
+            "fallback_mode": facility.get("fallback_mode", "center_crop"),
+            "fallback_center_crop_ratio": facility.get("fallback_center_crop_ratio", 0.60),
+        }
     return {"mode": "full_frame_bev", "sahi": None}
 
 
@@ -115,7 +128,15 @@ def run_model_check(args: argparse.Namespace) -> int:
     strategy = inference_strategy(config, args.task)
     tile_grid_dir = _save_sahi_tile_grids(config, images, out_dir, strategy, logger)
     report["inference_strategy"] = strategy
-    report["model_config"] = config.get("model_paths", {}).get("models", {}).get(args.task, {})
+    models = config.get("model_paths", {}).get("models", {})
+    report["model_config"] = (
+        {
+            "facility_building": models.get("facility_building", {}),
+            "facility_condition": models.get("facility_condition", {}),
+        }
+        if args.task == "facility_closeup"
+        else models.get(args.task, {})
+    )
     report["where_to_check"] = {
         "annotated_images": str((out_dir / "annotated").resolve()),
         "bev_images": str((out_dir / "bev").resolve()) if args.task == "overview_damage" else None,
@@ -136,15 +157,23 @@ def _expected_names(config: dict[str, Any], task: str) -> list[str]:
 
 
 def run_model_val(args: argparse.Namespace) -> int:
-    if not args.data.is_file():
-        raise FileNotFoundError(f"YOLO data.yaml not found: {args.data}")
     config = load_all_configs(args.config)
-    dataset = load_yaml(args.data)
-    actual_names = dataset.get("names", {})
-    if isinstance(actual_names, dict):
-        actual = [str(actual_names[index]) for index in sorted(actual_names)]
+    if args.task == "facility_condition":
+        if not args.data.is_dir():
+            raise FileNotFoundError(f"classification dataset root not found: {args.data}")
+        val_root = args.data / "val"
+        if not val_root.is_dir():
+            raise FileNotFoundError(f"classification val directory not found: {val_root}")
+        actual = sorted(path.name for path in val_root.iterdir() if path.is_dir())
     else:
-        actual = [str(value) for value in actual_names]
+        if not args.data.is_file():
+            raise FileNotFoundError(f"YOLO data.yaml not found: {args.data}")
+        dataset = load_yaml(args.data)
+        actual_names = dataset.get("names", {})
+        if isinstance(actual_names, dict):
+            actual = [str(actual_names[index]) for index in sorted(actual_names)]
+        else:
+            actual = [str(value) for value in actual_names]
     expected = _expected_names(config, args.task)
     if actual != expected:
         raise ValueError(f"dataset class order mismatch: expected={expected}, actual={actual}")

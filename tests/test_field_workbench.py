@@ -65,12 +65,12 @@ def test_model_check_records_real_inference_strategy():
 
     assert model_tools.inference_strategy(config, "overview_damage")["mode"] == "full_frame_bev"
     assert model_tools.inference_strategy(config, "uxo")["mode"] == "sahi"
-    assert model_tools.inference_strategy(config, "facility_closeup")["mode"] == "full_frame"
-
-    config["event_pipeline"]["facility_closeup"]["inference_mode"] = "sahi"
-    facility_sahi = model_tools.inference_strategy(config, "facility_closeup")
-    assert facility_sahi["mode"] == "sahi"
-    assert facility_sahi["tile"] == [1024, 1024]
+    assert model_tools.inference_strategy(config, "facility_building")["mode"] == "full_frame_building_detection"
+    assert model_tools.inference_strategy(config, "facility_condition")["mode"] == "classification_crop"
+    facility = model_tools.inference_strategy(config, "facility_closeup")
+    assert facility["mode"] == "building_detect_largest_crop_classify"
+    assert facility["bbox_margin_ratio"] == 0.10
+    assert facility["fallback_center_crop_ratio"] == 0.60
 
 
 def test_sahi_model_check_saves_tile_grid_but_full_frame_does_not(tmp_path: Path):

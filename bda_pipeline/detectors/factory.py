@@ -6,7 +6,11 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
+from bda_pipeline.detectors.facility_closeup_detector import (
+    FacilityBuildingDetector,
+    FacilityCloseupDetector,
+    FacilityConditionClassifier,
+)
 from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
 from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
 
@@ -49,16 +53,48 @@ def make_uxo_detector(config: dict[str, Any], logger: logging.Logger) -> SahiUXO
     )
 
 
+def make_facility_building_detector(
+    config: dict[str, Any],
+    logger: logging.Logger,
+) -> FacilityBuildingDetector:
+    model_cfg = config.get("model_paths", {}).get("models", {}).get("facility_building", {})
+    return FacilityBuildingDetector(
+        model_path=Path(model_cfg.get("path", "models/facility_building/best.pt")),
+        imgsz=int(model_cfg.get("imgsz", 640)),
+        conf=float(model_cfg.get("conf", 0.25)),
+        class_map=config.get("class_map", {}),
+        device=str(model_cfg.get("device", "cuda")),
+        precision=str(model_cfg.get("precision", "fp32")),
+        class_thresholds=model_cfg.get("class_thresholds"),
+        dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
+        logger=logger,
+    )
+
+
+def make_facility_condition_classifier(
+    config: dict[str, Any],
+    logger: logging.Logger,
+) -> FacilityConditionClassifier:
+    model_cfg = config.get("model_paths", {}).get("models", {}).get("facility_condition", {})
+    return FacilityConditionClassifier(
+        model_path=Path(model_cfg.get("path", "models/facility_condition/best.pt")),
+        imgsz=int(model_cfg.get("imgsz", 512)),
+        min_confidence=float(model_cfg.get("min_confidence", 0.70)),
+        class_map=config.get("class_map", {}),
+        device=str(model_cfg.get("device", "cuda")),
+        precision=str(model_cfg.get("precision", "fp32")),
+        dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
+        logger=logger,
+    )
+
+
 def make_facility_closeup_detector(config: dict[str, Any], logger: logging.Logger) -> FacilityCloseupDetector:
-    model_cfg = config.get("model_paths", {}).get("models", {}).get("facility_closeup", {})
     closeup_cfg = config.get("event_pipeline", {}).get("facility_closeup", {})
     return FacilityCloseupDetector(
-        Path(model_cfg.get("path", "models/building_exterior/best.pt")),
-        int(model_cfg.get("imgsz", 1024)),
-        float(model_cfg.get("conf", 0.25)),
-        config.get("class_map", {}),
-        sahi_config=_merged_inference_config(model_cfg, closeup_cfg.get("sahi", {})),
-        inference_mode=str(closeup_cfg.get("inference_mode", "full_frame")),
-        dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
+        building_detector=make_facility_building_detector(config, logger),
+        condition_classifier=make_facility_condition_classifier(config, logger),
+        bbox_margin_ratio=float(closeup_cfg.get("bbox_margin_ratio", 0.10)),
+        fallback_mode=str(closeup_cfg.get("fallback_mode", "center_crop")),
+        fallback_center_crop_ratio=float(closeup_cfg.get("fallback_center_crop_ratio", 0.60)),
         logger=logger,
     )

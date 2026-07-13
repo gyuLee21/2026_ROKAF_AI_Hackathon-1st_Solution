@@ -24,11 +24,14 @@ model_paths:
       path: "models/overview_damage/best.pt"
     uxo:
       path: "models/uxo/best.pt"
-    facility_closeup:
-      path: "models/building_exterior/best.pt"
+    facility_building:
+      path: "models/facility_building/best.pt"
+    facility_condition:
+      path: "models/facility_condition/best.pt"
 
 event_pipeline:
   preprocessing:
     camera_profile: "configs/camera/dji_neo2.yaml"
   facility_closeup:
-    inference_mode: "full_frame"  # change to sahi only after venue benchmark
+    bbox_margin_ratio: 0.10
+    fallback_center_crop_ratio: 0.60

@@ -14,7 +14,17 @@ from bda_pipeline.diagnostics.model_benchmark import ModelBenchmark, collect_ima
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Benchmark one detector with mission preprocessing")
-    parser.add_argument("--task", required=True, choices=["overview_damage", "uxo", "facility_closeup"])
+    parser.add_argument(
+        "--task",
+        required=True,
+        choices=[
+            "overview_damage",
+            "uxo",
+            "facility_building",
+            "facility_condition",
+            "facility_closeup",
+        ],
+    )
     parser.add_argument("--images", required=True, type=Path, help="Image file or directory")
     parser.add_argument("--config", default="configs/mission.yaml")
     parser.add_argument("--out", type=Path, help="Output directory")
