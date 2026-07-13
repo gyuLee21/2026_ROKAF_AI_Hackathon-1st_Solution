@@ -40,7 +40,9 @@ def test_facility_crop_preparer_matches_largest_bbox_policy(tmp_path: Path):
     assert manifest["fallback_count"] == 0
     assert manifest["records"][0]["selected_bbox"] == [10.0, 20.0, 90.0, 80.0]
     crop = cv2.imread(str(output / "train" / "damage" / "train_damage.png"))
-    assert crop.shape[:2] == (72, 96)
+    assert crop.shape[:2] == (96, 96)
+    assert manifest["classification_input_mode"] == "square_pad"
+    assert manifest["records"][0]["classification_padding_ltrb"] == [0, 12, 0, 12]
 
 
 def test_facility_crop_preparer_uses_center_fallback(tmp_path: Path):
@@ -56,4 +58,31 @@ def test_facility_crop_preparer_uses_center_fallback(tmp_path: Path):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["fallback_count"] == 4
     crop = cv2.imread(str(output / "val" / "normal" / "val_normal.png"))
-    assert crop.shape[:2] == (60, 72)
+    assert crop.shape[:2] == (72, 72)
+
+
+def test_facility_crop_preparer_supports_unlabeled_two_stage_workflow(tmp_path: Path):
+    source = tmp_path / "raw_closeups"
+    source.mkdir()
+    image = np.zeros((100, 120, 3), dtype=np.uint8)
+    assert cv2.imwrite(str(source / "closeup_01.jpg"), image)
+    output = tmp_path / "crops_for_labeling"
+    config = load_all_configs("configs/mission.yaml")
+    config["event_pipeline"]["preprocessing"]["undistort_enabled"] = False
+    detector = SimpleNamespace(
+        predict_raw=lambda image, name: [
+            RawDetection("building", 0.9, (10.0, 20.0, 90.0, 80.0))
+        ]
+    )
+
+    manifest_path = FacilityCropDatasetPreparer(config, detector).prepare_unlabeled(
+        source,
+        output,
+    )
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["mode"] == "unlabeled"
+    assert manifest["image_count"] == 1
+    assert (output / "unlabeled" / "closeup_01.png").is_file()
+    assert manifest["records"][0]["class_name"] is None
+    assert manifest["records"][0]["split"] is None

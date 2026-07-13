@@ -8,6 +8,7 @@ from bda_pipeline.core.event_models import (
     RawDetection,
 )
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
+from bda_pipeline.detectors.facility_crop import pad_image_to_square
 
 
 def _target() -> FacilityCloseupTarget:
@@ -23,9 +24,13 @@ def _detector(
     detections: list[RawDetection],
     prediction: FacilityConditionPrediction | None,
 ) -> FacilityCloseupDetector:
+    classifier = SimpleNamespace(
+        prepare_input=lambda image: pad_image_to_square(image, 114),
+        predict_prepared=lambda image, name: prediction,
+    )
     return FacilityCloseupDetector(
         building_detector=SimpleNamespace(predict_raw=lambda image, name: detections),
-        condition_classifier=SimpleNamespace(predict=lambda image, name: prediction),
+        condition_classifier=classifier,
         bbox_margin_ratio=0.10,
         fallback_mode="center_crop",
         fallback_center_crop_ratio=0.60,
@@ -44,7 +49,8 @@ def test_largest_building_is_cropped_before_damage_classification():
 
     assert result.selected_bbox == (5.0, 10.0, 55.0, 70.0)
     assert result.crop_bbox == (0.0, 4.0, 60.0, 76.0)
-    assert result.classification_crop.shape == (72, 60, 3)
+    assert result.classification_crop.shape == (72, 72, 3)
+    assert result.classification_padding == (6, 0, 6, 0)
     assert result.final_detection is not None
     assert result.final_detection.status == "destroy"
     assert result.final_detection.zone == "FA-01"
@@ -60,7 +66,8 @@ def test_zero_building_detection_uses_center_sixty_percent_fallback():
     assert result.fallback_reason == "no_building_detection"
     assert result.selected_bbox is None
     assert result.crop_bbox == (20.0, 16.0, 80.0, 64.0)
-    assert result.classification_crop.shape == (48, 60, 3)
+    assert result.classification_crop.shape == (60, 60, 3)
+    assert result.classification_padding == (0, 6, 0, 6)
     assert result.final_detection is not None
     assert result.final_detection.status == "normal"
 

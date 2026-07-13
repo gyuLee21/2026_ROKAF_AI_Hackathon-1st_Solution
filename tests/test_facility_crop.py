@@ -6,6 +6,7 @@ from bda_pipeline.detectors.facility_crop import (
     crop_image_by_bbox,
     expand_bbox_with_margin,
     make_center_crop_bbox,
+    pad_image_to_square,
     select_largest_building_bbox,
 )
 
@@ -63,3 +64,15 @@ def test_invalid_or_invisible_boxes_are_ignored():
     ]
 
     assert select_largest_building_bbox(detections, 100, 100) is None
+
+
+def test_variable_ratio_crop_is_square_padded_without_distortion():
+    image = np.full((40, 80, 3), 7, dtype=np.uint8)
+
+    square, padding = pad_image_to_square(image, pad_value=114)
+
+    assert square.shape == (80, 80, 3)
+    assert padding == (0, 20, 0, 20)
+    assert np.all(square[20:60] == 7)
+    assert np.all(square[:20] == 114)
+    assert np.all(square[60:] == 114)

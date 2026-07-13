@@ -22,6 +22,10 @@ models:
     path: "models/facility_condition/best.pt"
     imgsz: 512
     min_confidence: 0.70
+    # Variable building crops are padded, not stretched. This preserves the
+    # complete building before Ultralytics classification resize/crop transforms.
+    input_mode: "square_pad"
+    pad_value: 114
     device: "cuda"
     precision: "fp16"
   uxo:

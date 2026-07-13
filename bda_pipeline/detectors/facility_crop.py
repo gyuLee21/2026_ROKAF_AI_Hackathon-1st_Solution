@@ -109,3 +109,36 @@ def crop_image_by_bbox(image: np.ndarray, bbox: BBox) -> np.ndarray:
     if right <= left or bottom <= top:
         raise ValueError("bbox produced an empty integer crop")
     return image[top:bottom, left:right].copy()
+
+
+def pad_image_to_square(
+    image: np.ndarray,
+    pad_value: int = 114,
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    """Center an image on a square canvas without resizing or distortion.
+
+    The returned padding is ``(left, top, right, bottom)``. Keeping this helper
+    independent from Ultralytics makes the same input contract reusable by
+    dataset preparation, standalone checks, and mission inference.
+    """
+    if image.ndim not in {2, 3} or image.shape[0] <= 0 or image.shape[1] <= 0:
+        raise ValueError("image must have positive height and width")
+    if not 0 <= int(pad_value) <= 255:
+        raise ValueError("pad_value must be between 0 and 255")
+
+    height, width = image.shape[:2]
+    side = max(height, width)
+    pad_left = (side - width) // 2
+    pad_right = side - width - pad_left
+    pad_top = (side - height) // 2
+    pad_bottom = side - height - pad_top
+    if image.ndim == 2:
+        square = np.full((side, side), int(pad_value), dtype=image.dtype)
+    else:
+        square = np.full(
+            (side, side, image.shape[2]),
+            int(pad_value),
+            dtype=image.dtype,
+        )
+    square[pad_top : pad_top + height, pad_left : pad_left + width] = image
+    return square, (pad_left, pad_top, pad_right, pad_bottom)

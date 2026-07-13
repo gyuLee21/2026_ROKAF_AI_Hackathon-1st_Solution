@@ -83,6 +83,8 @@ def make_facility_condition_classifier(
         class_map=config.get("class_map", {}),
         device=str(model_cfg.get("device", "cuda")),
         precision=str(model_cfg.get("precision", "fp32")),
+        input_mode=str(model_cfg.get("input_mode", "square_pad")),
+        pad_value=int(model_cfg.get("pad_value", 114)),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )

@@ -1,4 +1,4 @@
-"""Prepare facility condition classification crops from labeled close-up folders."""
+"""Extract facility crops before manual normal/damage classification labeling."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from bda_pipeline.detectors.facility_crop import (
     crop_image_by_bbox,
     expand_bbox_with_margin,
     make_center_crop_bbox,
+    pad_image_to_square,
     select_largest_building_bbox,
 )
 from bda_pipeline.detectors.factory import make_facility_building_detector
@@ -51,12 +52,25 @@ class FacilityCropDatasetPreparer:
         self.fallback_mode = str(closeup_cfg.get("fallback_mode", "center_crop")).strip().lower()
         self.fallback_ratio = float(closeup_cfg.get("fallback_center_crop_ratio", 0.60))
         self.class_names = _ordered_condition_classes(config)
+        condition_cfg = config.get("model_paths", {}).get("models", {}).get(
+            "facility_condition", {}
+        )
+        self.input_mode = str(condition_cfg.get("input_mode", "square_pad")).strip().lower()
+        self.pad_value = int(condition_cfg.get("pad_value", 114))
+        if self.input_mode not in {"square_pad", "raw"}:
+            raise ValueError("facility_condition input_mode must be square_pad or raw")
+        if not 0 <= self.pad_value <= 255:
+            raise ValueError("facility_condition pad_value must be between 0 and 255")
 
     def prepare(self, source: Path, out_dir: Path, *, overwrite: bool = False) -> Path:
+        """Backward-compatible labeled-folder preparation entry point."""
+        return self.prepare_labeled(source, out_dir, overwrite=overwrite)
+
+    def prepare_labeled(self, source: Path, out_dir: Path, *, overwrite: bool = False) -> Path:
+        """Prepare crops when full-frame inputs already have split/class folders."""
         source = source.resolve()
         out_dir = out_dir.resolve()
-        if source == out_dir:
-            raise ValueError("source and output classification dataset paths must differ")
+        self._validate_paths(source, out_dir)
         records: list[dict[str, Any]] = []
         for split in ("train", "val"):
             for class_name in self.class_names:
@@ -85,14 +99,82 @@ class FacilityCropDatasetPreparer:
                             class_name=class_name,
                         )
                     )
+        return self._write_manifest(
+            source=source,
+            out_dir=out_dir,
+            mode="labeled",
+            records=records,
+        )
+
+    def prepare_unlabeled(self, source: Path, out_dir: Path, *, overwrite: bool = False) -> Path:
+        """Extract reviewable crops before a human assigns normal/damage labels."""
+        source = source.resolve()
+        out_dir = out_dir.resolve()
+        self._validate_paths(source, out_dir)
+        if source.is_file():
+            images = [source] if source.suffix.lower() in IMAGE_SUFFIXES else []
+            relative_root = source.parent
+        elif source.is_dir():
+            images = sorted(
+                path
+                for path in source.rglob("*")
+                if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+            )
+            relative_root = source
+        else:
+            raise FileNotFoundError(f"facility close-up source not found: {source}")
+        if not images:
+            raise FileNotFoundError(f"no facility close-up images found: {source}")
+
+        records: list[dict[str, Any]] = []
+        for image_path in images:
+            relative = image_path.relative_to(relative_root).with_suffix(".png")
+            output_path = out_dir / "unlabeled" / relative
+            if output_path.exists() and not overwrite:
+                raise FileExistsError(
+                    f"prepared crop already exists: {output_path}; use --overwrite to replace"
+                )
+            records.append(
+                self._prepare_one(
+                    image_path=image_path,
+                    output_path=output_path,
+                    split=None,
+                    class_name=None,
+                )
+            )
+        return self._write_manifest(
+            source=source,
+            out_dir=out_dir,
+            mode="unlabeled",
+            records=records,
+        )
+
+    @staticmethod
+    def _validate_paths(source: Path, out_dir: Path) -> None:
+        if source == out_dir:
+            raise ValueError("source and output classification crop paths must differ")
+        if source.is_dir() and out_dir.is_relative_to(source):
+            raise ValueError("output must not be inside the source directory")
+
+    def _write_manifest(
+        self,
+        *,
+        source: Path,
+        out_dir: Path,
+        mode: str,
+        records: list[dict[str, Any]],
+    ) -> Path:
         payload = {
             "tool": "bda_pipeline.app.prepare_facility_crops",
+            "mode": mode,
             "source": str(source),
             "output": str(out_dir),
             "classes": self.class_names,
             "bbox_margin_ratio": self.margin_ratio,
             "fallback_mode": self.fallback_mode,
             "fallback_center_crop_ratio": self.fallback_ratio,
+            "classification_input_mode": self.input_mode,
+            "classification_pad_value": self.pad_value,
             "image_count": len(records),
             "fallback_count": sum(bool(record["fallback_used"]) for record in records),
             "records": records,
@@ -104,8 +186,8 @@ class FacilityCropDatasetPreparer:
         *,
         image_path: Path,
         output_path: Path,
-        split: str,
-        class_name: str,
+        split: str | None,
+        class_name: str | None,
     ) -> dict[str, Any]:
         image = self.preprocessor.process(load_image(image_path))
         height, width = image.shape[:2]
@@ -127,7 +209,11 @@ class FacilityCropDatasetPreparer:
                 height,
             )
         crop = crop_image_by_bbox(image, crop_bbox)
-        if not save_image(output_path, crop):
+        if self.input_mode == "square_pad":
+            classification_input, padding = pad_image_to_square(crop, self.pad_value)
+        else:
+            classification_input, padding = crop, (0, 0, 0, 0)
+        if not save_image(output_path, classification_input):
             raise RuntimeError(f"failed to save facility classification crop: {output_path}")
         return {
             "source": str(image_path),
@@ -138,6 +224,9 @@ class FacilityCropDatasetPreparer:
             "building_candidates": [candidate.to_dict() for candidate in candidates],
             "selected_bbox": selected_bbox,
             "crop_bbox": crop_bbox,
+            "raw_crop_shape_hw": list(crop.shape[:2]),
+            "classification_input_shape_hw": list(classification_input.shape[:2]),
+            "classification_padding_ltrb": list(padding),
             "fallback_used": selection is None,
         }
 
@@ -145,12 +234,21 @@ class FacilityCropDatasetPreparer:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Create normal/damage classification crops with the operational "
-            "undistort, largest-building, and margin policy."
+            "Run mission-equivalent undistort, largest-building selection, margin, "
+            "and square padding before classification labeling."
         )
     )
     parser.add_argument("--source", required=True, type=Path)
-    parser.add_argument("--out", default="data/datasets/facility_condition", type=Path)
+    parser.add_argument(
+        "--mode",
+        choices=("unlabeled", "labeled"),
+        default="unlabeled",
+        help=(
+            "unlabeled: extract crops first, then label them; labeled: preserve an "
+            "existing train/val/damage|normal folder contract"
+        ),
+    )
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--config", default="configs/mission.yaml")
     parser.add_argument("--overwrite", action="store_true")
     return parser
@@ -163,11 +261,15 @@ def main(argv: list[str] | None = None) -> int:
     config.setdefault("pipeline", {})["dummy_if_model_missing"] = False
     detector = make_facility_building_detector(config, logger)
     detector.warmup()
-    manifest = FacilityCropDatasetPreparer(config, detector, logger=logger).prepare(
-        args.source,
-        args.out,
-        overwrite=args.overwrite,
-    )
+    preparer = FacilityCropDatasetPreparer(config, detector, logger=logger)
+    if args.mode == "unlabeled":
+        out_dir = args.out or Path(
+            "data/labeling/dataset3_damage_only/facility_condition_crops"
+        )
+        manifest = preparer.prepare_unlabeled(args.source, out_dir, overwrite=args.overwrite)
+    else:
+        out_dir = args.out or Path("data/datasets/facility_condition")
+        manifest = preparer.prepare_labeled(args.source, out_dir, overwrite=args.overwrite)
     print(f"facility classification crops: {manifest}")
     return 0
 

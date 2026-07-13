@@ -21,6 +21,7 @@ from bda_pipeline.detectors.facility_crop import (
     crop_image_by_bbox,
     expand_bbox_with_margin,
     make_center_crop_bbox,
+    pad_image_to_square,
     select_largest_building_bbox,
 )
 from bda_pipeline.detectors.ultralytics_runtime import ResidentUltralyticsModel
@@ -112,6 +113,8 @@ class FacilityConditionClassifier:
         class_map: dict[str, Any],
         device: str = "cuda",
         precision: str = "fp32",
+        input_mode: str = "square_pad",
+        pad_value: int = 114,
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
@@ -120,6 +123,12 @@ class FacilityConditionClassifier:
         self.min_confidence = float(min_confidence)
         if not 0.0 <= self.min_confidence <= 1.0:
             raise ValueError("facility condition min_confidence must be between 0 and 1")
+        self.input_mode = str(input_mode).strip().lower()
+        self.pad_value = int(pad_value)
+        if self.input_mode not in {"square_pad", "raw"}:
+            raise ValueError("facility condition input_mode must be square_pad or raw")
+        if not 0 <= self.pad_value <= 255:
+            raise ValueError("facility condition pad_value must be between 0 and 255")
         self.logger = logger or logging.getLogger("bda_pipeline")
         self.runtime = ResidentUltralyticsModel(
             task_name=self.task_name,
@@ -132,7 +141,23 @@ class FacilityConditionClassifier:
             logger=self.logger,
         )
 
+    def prepare_input(
+        self,
+        image: np.ndarray,
+    ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+        if self.input_mode == "raw":
+            return image.copy(), (0, 0, 0, 0)
+        return pad_image_to_square(image, self.pad_value)
+
     def predict(self, image: np.ndarray, image_name: str) -> FacilityConditionPrediction | None:
+        prepared, _ = self.prepare_input(image)
+        return self.predict_prepared(prepared, image_name)
+
+    def predict_prepared(
+        self,
+        image: np.ndarray,
+        image_name: str,
+    ) -> FacilityConditionPrediction | None:
         started = time.perf_counter()
         results = self.runtime.predict(image)
         if not results:
@@ -227,8 +252,9 @@ class FacilityCloseupDetector:
                 height,
             )
         crop = crop_image_by_bbox(image, crop_bbox)
+        classification_input, classification_padding = self.condition_classifier.prepare_input(crop)
         classification_started = time.perf_counter()
-        classification = self.condition_classifier.predict(crop, image_name)
+        classification = self.condition_classifier.predict_prepared(classification_input, image_name)
         classification_time = time.perf_counter() - classification_started
         final_detection = self._to_detection(
             image_name=image_name,
@@ -236,6 +262,8 @@ class FacilityCloseupDetector:
             selected_bbox=selected_bbox or crop_bbox,
             crop_bbox=crop_bbox,
             fallback_used=fallback_used,
+            classification_padding=classification_padding,
+            classification_input_shape=classification_input.shape[:2],
             classification=classification,
         )
         return FacilityCloseupResult(
@@ -253,7 +281,8 @@ class FacilityCloseupDetector:
                 "condition_classification_sec": classification_time,
                 "total_sec": time.perf_counter() - total_started,
             },
-            classification_crop=crop,
+            classification_padding=classification_padding,
+            classification_crop=classification_input,
         )
 
     @staticmethod
@@ -264,6 +293,8 @@ class FacilityCloseupDetector:
         selected_bbox: tuple[float, float, float, float],
         crop_bbox: tuple[float, float, float, float],
         fallback_used: bool,
+        classification_padding: tuple[int, int, int, int],
+        classification_input_shape: tuple[int, int],
         classification: FacilityConditionPrediction | None,
     ) -> Detection | None:
         if classification is None or not classification.accepted:
@@ -286,6 +317,8 @@ class FacilityCloseupDetector:
                 "source_image_id": target.source_image_id,
                 "building_bbox": selected_bbox,
                 "classification_crop_bbox": crop_bbox,
+                "classification_padding_ltrb": classification_padding,
+                "classification_input_shape_hw": classification_input_shape,
                 "fallback_used": fallback_used,
                 "classification_label": classification.label,
                 "classification_probabilities": classification.probabilities,

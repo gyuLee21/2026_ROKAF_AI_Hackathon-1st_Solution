@@ -185,6 +185,14 @@ def _check_configuration(
     condition_confidence = float(models.get("facility_condition", {}).get("min_confidence", 0.70))
     if not 0.0 <= condition_confidence <= 1.0:
         report.errors.append("facility_condition.min_confidence must be between zero and one")
+    condition_input_mode = str(
+        models.get("facility_condition", {}).get("input_mode", "square_pad")
+    ).strip().lower()
+    condition_pad_value = int(models.get("facility_condition", {}).get("pad_value", 114))
+    if condition_input_mode not in {"square_pad", "raw"}:
+        report.errors.append("facility_condition.input_mode must be square_pad or raw")
+    if not 0 <= condition_pad_value <= 255:
+        report.errors.append("facility_condition.pad_value must be between zero and 255")
     closeup_cfg = config.get("event_pipeline", {}).get("facility_closeup", {})
     margin_ratio = float(closeup_cfg.get("bbox_margin_ratio", 0.10))
     fallback_mode = str(closeup_cfg.get("fallback_mode", "center_crop")).strip().lower()

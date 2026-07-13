@@ -107,6 +107,7 @@ class FacilityCloseupResult:
     classification: FacilityConditionPrediction | None
     final_detection: Any | None
     timings: dict[str, float] = field(default_factory=dict)
+    classification_padding: tuple[int, int, int, int] = (0, 0, 0, 0)
     classification_crop: Any | None = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict[str, Any]:
@@ -121,6 +122,7 @@ class FacilityCloseupResult:
             "classification": self.classification.to_dict() if self.classification else None,
             "final_detection": self.final_detection.to_dict() if self.final_detection else None,
             "timings": dict(self.timings),
+            "classification_padding_ltrb": self.classification_padding,
         }
 
 
