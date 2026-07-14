@@ -79,7 +79,7 @@ validate_overview_fire.py
 - `prepare.py`: 대회 전 사전 준비 통합 진입점
 - `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
 - `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
-- `prepare_facility_crops.py`: 학습된 building detector로 실전과 같은 최대 bbox+margin+square-padding crop을 만들고 수동 분류 라벨링용 manifest 저장
+- `prepare_facility_crops.py`: 학습 데이터용 최대 면적 bbox와 confidence 0.95 이상 추가 bbox를 exact-box+square-padding으로 만들고 수동 분류 manifest 저장
 - `prepare_overview_fire_crops.py`: raw overview 또는 BEV manifest를 같은 6개 FA ROI로 crop하고 group 단위 split과 classification manifest 저장
 - `benchmark_model.py`: task별 실전 전처리·추론 시간/VRAM 진단
 - `validate_overview_fire.py`: 현장 overview 사진의 FA 구역 단위 화재 recall 검증
@@ -243,10 +243,8 @@ data/labeling/
 ├─ dataset2_low_alt_hazards/
 └─ dataset3_damage_only/
    ├─ facility_building/       # building bbox 라벨링 작업물
-   ├─ facility_condition_raw/  # detector crop 생성 전 근접 원본
-   └─ facility_condition_crops/
-      ├─ unlabeled/            # 실전 전처리로 생성한 수동 분류 대기 crop
-      └─ crop_manifest.json
+   ├─ raw/                     # split 없이 모은 수동 분류 대기 condition crop
+   └─ crop_manifest.json       # 원본, bbox, confidence, 선택 근거
 ```
 
 역할:
@@ -307,7 +305,7 @@ facility_condition/
    └─ normal/
 ```
 
-이 폴더는 `prepare_facility_crops.py --mode unlabeled`가 원본 이미지에서 최대 면적 building bbox 그대로 또는 중앙 60% fallback, 종횡비 보존 정사각형 padding을 적용해 만든 crop을 사람이 분류한 결과입니다. 검출 bbox에 offset이나 margin을 추가하지 않으며 padding 값은 `configs/model_paths.yaml`에서 조절합니다.
+`prepare_facility_crops.py --mode unlabeled`는 원본 이미지마다 최대 면적 building bbox를 항상 선택하고, 나머지 중 confidence 0.95 이상인 최우선 bbox를 하나 더 선택해 `dataset3_damage_only/raw`에 평탄화하여 저장합니다. 따라서 원본당 1~2개 crop이 생성됩니다. 검출 bbox에 offset이나 margin을 추가하지 않고 종횡비 보존 정사각형 padding만 적용합니다. 이 최대 2개 정책은 학습 데이터 준비 전용이며 실제 임무 파이프라인은 최대 면적 bbox 1개만 사용합니다.
 
 ## 모델 경로
 

@@ -38,15 +38,13 @@ python -m field_workbench tile-low-alt-hazards `
 
 ```powershell
 python -m bda_pipeline.app.prepare_facility_crops `
-  --source data/labeling/dataset3_damage_only/facility_condition_raw `
+  --source data/datasets/facility_building `
   --mode unlabeled `
-  --out data/labeling/dataset3_damage_only/facility_condition_crops `
+  --out data/labeling/dataset3_damage_only `
   --config configs/venue.yaml
 ```
 
-`원본 이미지 → building 검출 → 최대 면적 bbox → margin → 정사각형 padding` 결과를
-사람이 `damage/normal`로 분류합니다. 이 시설 근접 촬영 흐름은 고고도 화재 및
-저고도 hazard 전환과 무관하게 유지됩니다.
+학습 데이터 준비 시 이미지마다 `최대 면적 bbox 1개 + 나머지 중 confidence 0.95 이상인 bbox 1개`를 선택해 `dataset3_damage_only/raw` 한 폴더에 저장합니다. 두 번째 후보가 없으면 한 장만 저장합니다. 실제 임무 파이프라인은 기존처럼 최대 면적 bbox 1개만 사용합니다.
 
 ## 3. 모델별 학습
 

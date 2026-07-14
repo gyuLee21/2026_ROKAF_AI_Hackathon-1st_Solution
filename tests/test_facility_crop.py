@@ -7,6 +7,7 @@ from bda_pipeline.detectors.facility_crop import (
     expand_bbox_with_margin,
     make_center_crop_bbox,
     pad_image_to_square,
+    select_building_bboxes_for_condition_dataset,
     select_largest_building_bbox,
 )
 
@@ -35,6 +36,32 @@ def test_bbox_tie_uses_confidence_then_original_order():
 
     assert selected is not None
     assert selected[0] is detections[1]
+
+
+def test_condition_dataset_selects_largest_plus_best_high_confidence_box():
+    detections = [
+        RawDetection("building", 0.80, (0.0, 0.0, 80.0, 80.0)),
+        RawDetection("building", 0.96, (10.0, 10.0, 30.0, 30.0)),
+        RawDetection("building", 0.99, (40.0, 40.0, 60.0, 60.0)),
+    ]
+
+    selected = select_building_bboxes_for_condition_dataset(detections, 100, 100)
+
+    assert len(selected) == 2
+    assert selected[0][0] is detections[0]
+    assert selected[1][0] is detections[2]
+
+
+def test_condition_dataset_keeps_only_largest_when_other_confidence_is_low():
+    detections = [
+        RawDetection("building", 0.99, (0.0, 0.0, 80.0, 80.0)),
+        RawDetection("building", 0.94, (10.0, 10.0, 30.0, 30.0)),
+    ]
+
+    selected = select_building_bboxes_for_condition_dataset(detections, 100, 100)
+
+    assert len(selected) == 1
+    assert selected[0][0] is detections[0]
 
 
 def test_margin_is_clipped_to_image_edges():

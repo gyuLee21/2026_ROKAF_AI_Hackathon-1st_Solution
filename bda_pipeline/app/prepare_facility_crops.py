@@ -13,7 +13,7 @@ from bda_pipeline.detectors.facility_crop import (
     expand_bbox_with_margin,
     make_center_crop_bbox,
     pad_image_to_square,
-    select_largest_building_bbox,
+    select_building_bboxes_for_condition_dataset,
 )
 from bda_pipeline.detectors.factory import make_facility_building_detector
 from bda_pipeline.io.json_store import atomic_write_json
@@ -39,6 +39,8 @@ class FacilityCropDatasetPreparer:
         *,
         preprocessor: ImagePreprocessor | None = None,
         logger: logging.Logger | None = None,
+        additional_crop_confidence: float = 0.95,
+        max_crops_per_image: int = 2,
     ):
         self.config = config
         self.building_detector = building_detector
@@ -57,10 +59,16 @@ class FacilityCropDatasetPreparer:
         )
         self.input_mode = str(condition_cfg.get("input_mode", "square_pad")).strip().lower()
         self.pad_value = int(condition_cfg.get("pad_value", 114))
+        self.additional_crop_confidence = float(additional_crop_confidence)
+        self.max_crops_per_image = int(max_crops_per_image)
         if self.input_mode not in {"square_pad", "raw"}:
             raise ValueError("facility_condition input_mode must be square_pad or raw")
         if not 0 <= self.pad_value <= 255:
             raise ValueError("facility_condition pad_value must be between 0 and 255")
+        if not 0.0 <= self.additional_crop_confidence <= 1.0:
+            raise ValueError("additional_crop_confidence must be in [0, 1]")
+        if self.max_crops_per_image <= 0:
+            raise ValueError("max_crops_per_image must be positive")
 
     def prepare(self, source: Path, out_dir: Path, *, overwrite: bool = False) -> Path:
         """Backward-compatible labeled-folder preparation entry point."""
@@ -86,17 +94,14 @@ class FacilityCropDatasetPreparer:
                     raise FileNotFoundError(f"no source images found: {class_source}")
                 for image_path in images:
                     relative = image_path.relative_to(class_source).with_suffix(".png")
-                    output_path = out_dir / split / class_name / relative
-                    if output_path.exists() and not overwrite:
-                        raise FileExistsError(
-                            f"prepared crop already exists: {output_path}; use --overwrite to replace"
-                        )
-                    records.append(
-                        self._prepare_one(
+                    records.extend(
+                        self._prepare_image(
                             image_path=image_path,
-                            output_path=output_path,
+                            output_dir=out_dir / split / class_name / relative.parent,
+                            output_stem=relative.stem,
                             split=split,
                             class_name=class_name,
+                            overwrite=overwrite,
                         )
                     )
         return self._write_manifest(
@@ -129,17 +134,15 @@ class FacilityCropDatasetPreparer:
         records: list[dict[str, Any]] = []
         for image_path in images:
             relative = image_path.relative_to(relative_root).with_suffix(".png")
-            output_path = out_dir / "unlabeled" / relative
-            if output_path.exists() and not overwrite:
-                raise FileExistsError(
-                    f"prepared crop already exists: {output_path}; use --overwrite to replace"
-                )
-            records.append(
-                self._prepare_one(
+            flattened_stem = "__".join(relative.with_suffix("").parts)
+            records.extend(
+                self._prepare_image(
                     image_path=image_path,
-                    output_path=output_path,
+                    output_dir=out_dir / "raw",
+                    output_stem=flattened_stem,
                     split=None,
                     class_name=None,
+                    overwrite=overwrite,
                 )
             )
         return self._write_manifest(
@@ -175,67 +178,107 @@ class FacilityCropDatasetPreparer:
             "fallback_center_crop_ratio": self.fallback_ratio,
             "classification_input_mode": self.input_mode,
             "classification_pad_value": self.pad_value,
+            "additional_crop_confidence": self.additional_crop_confidence,
+            "max_crops_per_image": self.max_crops_per_image,
+            "source_image_count": len({record["source"] for record in records}),
+            "crop_count": len(records),
             "image_count": len(records),
             "fallback_count": sum(bool(record["fallback_used"]) for record in records),
             "records": records,
         }
         return atomic_write_json(out_dir / "crop_manifest.json", payload)
 
-    def _prepare_one(
+    def _prepare_image(
         self,
         *,
         image_path: Path,
-        output_path: Path,
+        output_dir: Path,
+        output_stem: str,
         split: str | None,
         class_name: str | None,
-    ) -> dict[str, Any]:
+        overwrite: bool,
+    ) -> list[dict[str, Any]]:
         image = self.preprocessor.process(load_image(image_path))
         height, width = image.shape[:2]
         candidates = self.building_detector.predict_raw(image, image_path.name)
-        selection = select_largest_building_bbox(candidates, width, height)
-        if selection is None:
-            selected_bbox = None
+        selections = select_building_bboxes_for_condition_dataset(
+            candidates,
+            width,
+            height,
+            additional_confidence=self.additional_crop_confidence,
+            max_count=self.max_crops_per_image,
+        )
+        if not selections:
             crop_bbox = (
                 (0.0, 0.0, float(width), float(height))
                 if self.fallback_mode == "full_frame"
                 else make_center_crop_bbox(width, height, self.fallback_ratio)
             )
+            prepared = [(None, None, crop_bbox, "fallback")]
         else:
-            _, selected_bbox = selection
-            crop_bbox = expand_bbox_with_margin(
-                selected_bbox,
-                self.margin_ratio,
-                width,
-                height,
+            prepared = [
+                (
+                    detection,
+                    selected_bbox,
+                    expand_bbox_with_margin(
+                        selected_bbox,
+                        self.margin_ratio,
+                        width,
+                        height,
+                    ),
+                    "largest_area" if index == 1 else "additional_high_confidence",
+                )
+                for index, (detection, selected_bbox) in enumerate(selections, start=1)
+            ]
+
+        records: list[dict[str, Any]] = []
+        for crop_index, (detection, selected_bbox, crop_bbox, selection_reason) in enumerate(
+            prepared,
+            start=1,
+        ):
+            output_path = output_dir / f"{output_stem}__crop{crop_index:02d}.png"
+            if output_path.exists() and not overwrite:
+                raise FileExistsError(
+                    f"prepared crop already exists: {output_path}; use --overwrite to replace"
+                )
+            crop = crop_image_by_bbox(image, crop_bbox)
+            if self.input_mode == "square_pad":
+                classification_input, padding = pad_image_to_square(crop, self.pad_value)
+            else:
+                classification_input, padding = crop, (0, 0, 0, 0)
+            if not save_image(output_path, classification_input):
+                raise RuntimeError(
+                    f"failed to save facility classification crop: {output_path}"
+                )
+            records.append(
+                {
+                    "source": str(image_path),
+                    "output": str(output_path),
+                    "split": split,
+                    "class_name": class_name,
+                    "crop_index": crop_index,
+                    "selection_reason": selection_reason,
+                    "selected_confidence": (
+                        float(detection.confidence) if detection is not None else None
+                    ),
+                    "building_candidate_count": len(candidates),
+                    "building_candidates": [candidate.to_dict() for candidate in candidates],
+                    "selected_bbox": selected_bbox,
+                    "crop_bbox": crop_bbox,
+                    "raw_crop_shape_hw": list(crop.shape[:2]),
+                    "classification_input_shape_hw": list(classification_input.shape[:2]),
+                    "classification_padding_ltrb": list(padding),
+                    "fallback_used": detection is None,
+                }
             )
-        crop = crop_image_by_bbox(image, crop_bbox)
-        if self.input_mode == "square_pad":
-            classification_input, padding = pad_image_to_square(crop, self.pad_value)
-        else:
-            classification_input, padding = crop, (0, 0, 0, 0)
-        if not save_image(output_path, classification_input):
-            raise RuntimeError(f"failed to save facility classification crop: {output_path}")
-        return {
-            "source": str(image_path),
-            "output": str(output_path),
-            "split": split,
-            "class_name": class_name,
-            "building_candidate_count": len(candidates),
-            "building_candidates": [candidate.to_dict() for candidate in candidates],
-            "selected_bbox": selected_bbox,
-            "crop_bbox": crop_bbox,
-            "raw_crop_shape_hw": list(crop.shape[:2]),
-            "classification_input_shape_hw": list(classification_input.shape[:2]),
-            "classification_padding_ltrb": list(padding),
-            "fallback_used": selection is None,
-        }
+        return records
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run mission-equivalent preprocessing, exact largest-building crop, "
-            "and square padding before classification labeling."
+            "Extract the largest building plus one additional high-confidence "
+            "building into a flat raw folder for classification labeling."
         )
     )
     parser.add_argument("--source", required=True, type=Path)
@@ -250,6 +293,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", type=Path)
     parser.add_argument("--config", default="configs/mission.yaml")
+    parser.add_argument("--additional-confidence", type=float, default=0.95)
+    parser.add_argument("--max-crops-per-image", type=int, default=2)
     parser.add_argument("--overwrite", action="store_true")
     return parser
 
@@ -261,11 +306,15 @@ def main(argv: list[str] | None = None) -> int:
     config.setdefault("pipeline", {})["dummy_if_model_missing"] = False
     detector = make_facility_building_detector(config, logger)
     detector.warmup()
-    preparer = FacilityCropDatasetPreparer(config, detector, logger=logger)
+    preparer = FacilityCropDatasetPreparer(
+        config,
+        detector,
+        logger=logger,
+        additional_crop_confidence=args.additional_confidence,
+        max_crops_per_image=args.max_crops_per_image,
+    )
     if args.mode == "unlabeled":
-        out_dir = args.out or Path(
-            "data/labeling/dataset3_damage_only/facility_condition_crops"
-        )
+        out_dir = args.out or Path("data/labeling/dataset3_damage_only")
         manifest = preparer.prepare_unlabeled(args.source, out_dir, overwrite=args.overwrite)
     else:
         out_dir = args.out or Path("data/datasets/facility_condition")

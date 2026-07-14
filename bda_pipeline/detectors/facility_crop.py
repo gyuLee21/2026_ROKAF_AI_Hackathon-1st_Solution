@@ -58,6 +58,56 @@ def select_largest_building_bbox(
     return selected, clipped_bbox
 
 
+def select_building_bboxes_for_condition_dataset(
+    detections: Iterable[RawDetection],
+    image_width: int,
+    image_height: int,
+    *,
+    additional_confidence: float = 0.95,
+    max_count: int = 2,
+) -> list[tuple[RawDetection, BBox]]:
+    """Select the largest box plus at most one distinct high-confidence box.
+
+    The largest visible box is always first, regardless of confidence. Remaining
+    boxes must meet ``additional_confidence`` and are ranked by confidence, then
+    visible area, then original detector order. This policy is intentionally for
+    condition-dataset preparation; mission inference still maps one close-up to
+    one facility using the single largest box.
+    """
+    if not 0.0 <= additional_confidence <= 1.0:
+        raise ValueError("additional_confidence must be in [0, 1]")
+    if max_count <= 0:
+        raise ValueError("max_count must be positive")
+
+    candidates: list[tuple[int, RawDetection, BBox, float]] = []
+    for index, detection in enumerate(detections):
+        clipped = clip_bbox_to_image(detection.bbox_xyxy, image_width, image_height)
+        if clipped is None:
+            continue
+        candidates.append((index, detection, clipped, bbox_area(clipped)))
+    if not candidates:
+        return []
+
+    primary = max(
+        candidates,
+        key=lambda item: (item[3], float(item[1].confidence), -item[0]),
+    )
+    selected = [primary]
+    if max_count > 1:
+        additional = [
+            item
+            for item in candidates
+            if item is not primary
+            and float(item[1].confidence) >= additional_confidence
+        ]
+        additional.sort(
+            key=lambda item: (float(item[1].confidence), item[3], -item[0]),
+            reverse=True,
+        )
+        selected.extend(additional[: max_count - 1])
+    return [(detection, clipped) for _, detection, clipped, _ in selected]
+
+
 def expand_bbox_with_margin(
     bbox: BBox,
     margin_ratio: float,
