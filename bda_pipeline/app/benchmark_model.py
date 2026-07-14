@@ -18,8 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--task",
         required=True,
         choices=[
-            "overview_damage",
-            "uxo",
+            "overview_fire",
+            "low_alt_hazards",
             "facility_building",
             "facility_condition",
             "facility_closeup",

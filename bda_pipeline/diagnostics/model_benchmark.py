@@ -22,8 +22,8 @@ from bda_pipeline.detectors.factory import (
     make_facility_building_detector,
     make_facility_closeup_detector,
     make_facility_condition_classifier,
-    make_overview_damage_detector,
-    make_uxo_detector,
+    make_low_alt_hazards_detector,
+    make_overview_fire_detector,
 )
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
@@ -34,8 +34,8 @@ from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 Task = Literal[
-    "overview_damage",
-    "uxo",
+    "overview_fire",
+    "low_alt_hazards",
     "facility_building",
     "facility_condition",
     "facility_closeup",
@@ -138,14 +138,14 @@ class ModelBenchmark:
         self.preprocessing = config.get("event_pipeline", {}).get("preprocessing", {})
         self.preprocessor = ImagePreprocessor(self.preprocessing, logger=logger)
         self.detector = self._make_detector()
-        self.overview_builder = self._make_overview_builder() if task == "overview_damage" else None
-        self.aruco = self._make_aruco() if task == "overview_damage" else None
+        self.overview_builder = self._make_overview_builder() if task == "overview_fire" else None
+        self.aruco = self._make_aruco() if task == "overview_fire" else None
 
     def _make_detector(self):
-        if self.task == "overview_damage":
-            return make_overview_damage_detector(self.config, self.logger)
-        if self.task == "uxo":
-            return make_uxo_detector(self.config, self.logger)
+        if self.task == "overview_fire":
+            return make_overview_fire_detector(self.config, self.logger)
+        if self.task == "low_alt_hazards":
+            return make_low_alt_hazards_detector(self.config, self.logger)
         if self.task == "facility_building":
             return make_facility_building_detector(self.config, self.logger)
         if self.task == "facility_condition":
@@ -210,7 +210,7 @@ class ModelBenchmark:
         image = self.preprocessor.process(load_image(path))
         inference_image = image
         homography = None
-        if self.task == "overview_damage":
+        if self.task == "overview_fire":
             assert self.aruco is not None and self.overview_builder is not None
             markers = self.aruco.detect_markers(image)
             if not self.overview_builder.is_overview(markers):
@@ -229,12 +229,12 @@ class ModelBenchmark:
 
         _sync_cuda()
         inference_started = time.perf_counter()
-        if self.task == "overview_damage":
+        if self.task == "overview_fire":
             detections: list[Detection] = self.detector.predict(
                 inference_image, path.name, homography, self.zone_mapper
             )
             serializable = [item.to_dict() for item in detections]
-        elif self.task in {"uxo", "facility_building"}:
+        elif self.task in {"low_alt_hazards", "facility_building"}:
             raw = self.detector.predict_raw(inference_image, path.name)
             serializable = [asdict(item) for item in raw]
         elif self.task == "facility_condition":
@@ -247,7 +247,7 @@ class ModelBenchmark:
         _sync_cuda()
         inference_sec = time.perf_counter() - inference_started
         annotation_started = time.perf_counter()
-        if self.task in {"uxo", "facility_building"}:
+        if self.task in {"low_alt_hazards", "facility_building"}:
             _draw_raw(inference_image, raw, self.out_dir / "annotated" / f"{path.stem}.jpg")
         elif self.task == "facility_condition":
             _draw_classification(

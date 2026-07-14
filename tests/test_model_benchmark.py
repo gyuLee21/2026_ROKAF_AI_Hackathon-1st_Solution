@@ -23,7 +23,7 @@ def test_collect_images_is_recursive_sorted_and_filters_extensions(tmp_path):
     assert [path.name for path in collect_images(tmp_path)] == ["b.png", "a.jpg"]
 
 
-def test_uxo_benchmark_reuses_one_detector_for_multiple_images(monkeypatch, tmp_path):
+def test_low_alt_hazards_benchmark_reuses_one_detector_for_multiple_images(monkeypatch, tmp_path):
     image_dir = tmp_path / "images"
     _write_image(image_dir / "001.jpg")
     _write_image(image_dir / "002.jpg")
@@ -41,12 +41,12 @@ def test_uxo_benchmark_reuses_one_detector_for_multiple_images(monkeypatch, tmp_
         created.append(detector)
         return detector
 
-    monkeypatch.setattr(benchmark_module, "make_uxo_detector", make_detector)
+    monkeypatch.setattr(benchmark_module, "make_low_alt_hazards_detector", make_detector)
     config = load_all_configs("configs/mission.yaml")
     config["event_pipeline"]["preprocessing"]["undistort_enabled"] = False
     out_dir = tmp_path / "out"
 
-    report = ModelBenchmark(config, "uxo", out_dir, logging.getLogger("test")).run(
+    report = ModelBenchmark(config, "low_alt_hazards", out_dir, logging.getLogger("test")).run(
         collect_images(image_dir)
     )
 

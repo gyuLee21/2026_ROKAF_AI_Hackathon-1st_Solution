@@ -1,8 +1,8 @@
 # 각 image 경로는 이 manifest 파일이 있는 폴더를 기준으로 해석됩니다.
 # 실제 사진 경로로 바꾸고, 예상 route를 확인하려는 항목만 순서대로 적습니다.
 images:
-  - image: "../../data/venue_validation/low_alt_uxo_01.jpg"
-    expected_route: "uxo"
+  - image: "../../data/venue_validation/low_alt_hazards_01.jpg"
+    expected_route: "low_alt_hazards"
   - image: "../../data/venue_validation/facility_position_01.jpg"
     expected_route: "facility_position"
   - image: "../../data/venue_validation/facility_closeup_01.jpg"

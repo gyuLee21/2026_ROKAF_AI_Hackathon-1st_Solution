@@ -58,6 +58,16 @@ def _positive_int(value: Any, source: str) -> int:
     return result
 
 
+def _nonnegative_int(value: Any, source: str) -> int:
+    try:
+        result = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"{source} must be an integer") from exc
+    if result < 0:
+        raise ConfigError(f"{source} cannot be negative")
+    return result
+
+
 def _unit_pair(value: Any, source: str) -> tuple[float, float]:
     if not isinstance(value, (list, tuple)) or len(value) != 2:
         raise ConfigError(f"{source} must contain exactly two numbers")
@@ -89,14 +99,14 @@ def load_generator_config(path: str | Path, expected_task: str | None = None) ->
     # test roots and copied standalone folders resolve paths consistently.
     root = config_path.parent.parent.resolve()
     task = str(raw.get("task", "")).strip()
-    if task not in {"overview_damage", "uxo"}:
-        raise ConfigError("task must be either 'overview_damage' or 'uxo'")
+    if task not in {"overview_fire", "low_alt_hazards"}:
+        raise ConfigError("task must be either 'overview_fire' or 'low_alt_hazards'")
     if expected_task is not None and task != expected_task:
         raise ConfigError(f"expected task '{expected_task}', but config declares '{task}'")
 
     generation = _require_mapping(raw.get("generation"), "generation")
     image_count = _positive_int(generation.get("image_count"), "generation.image_count")
-    objects_per_image = _positive_int(
+    objects_per_image = _nonnegative_int(
         generation.get("random_objects_per_image"), "generation.random_objects_per_image"
     )
     _positive_int(generation.get("max_attempts_per_object", 100), "generation.max_attempts_per_object")
@@ -162,20 +172,52 @@ def load_generator_config(path: str | Path, expected_task: str | None = None) ->
         raise ConfigError(f"class IDs must be contiguous from 0; found {ids}")
     if len(set(ids)) != len(ids):
         raise ConfigError("class IDs must be unique")
+    expected_classes = {
+        "overview_fire": ["fire"],
+        "low_alt_hazards": [
+            "cluster",
+            "dumb",
+            "missile",
+            "crater_small",
+            "crater_medium",
+            "crater_big",
+        ],
+    }
+    actual_classes = [spec.name for spec in sorted(class_specs, key=lambda item: item.class_id)]
+    if actual_classes != expected_classes[task]:
+        raise ConfigError(
+            f"{task} class order mismatch: expected={expected_classes[task]}, actual={actual_classes}"
+        )
+
     random_specs = [spec for spec in class_specs if spec.role == "random"]
     fixed_specs = [spec for spec in class_specs if spec.role == "fixed"]
-    if not random_specs:
-        raise ConfigError("at least one random class is required")
     if bool(generation.get("require_all_random_classes", True)) and objects_per_image < len(random_specs):
         raise ConfigError(
             "random_objects_per_image must be at least the number of random classes when all are required"
         )
-    if task == "overview_damage":
-        if len(fixed_specs) != 1:
-            raise ConfigError("overview_damage requires exactly one fixed class (fire)")
+    if task == "overview_fire":
+        if len(fixed_specs) != 1 or fixed_specs[0].name != "fire" or random_specs:
+            raise ConfigError("overview_fire requires exactly one fixed fire class and no random classes")
+        if objects_per_image != 0:
+            raise ConfigError("overview_fire random_objects_per_image must be zero")
         _validate_fixed_slots(raw.get("fixed_slots"))
-    elif fixed_specs:
-        raise ConfigError("uxo config must not define fixed classes")
+    else:
+        if fixed_specs or len(random_specs) != 6:
+            raise ConfigError("low_alt_hazards requires six random classes and no fixed classes")
+        if objects_per_image <= 0:
+            raise ConfigError("low_alt_hazards random_objects_per_image must be greater than zero")
+        scene_types = generation.get(
+            "scene_types", ["empty", "uxo_only", "crater_only", "mixed"]
+        )
+        if not isinstance(scene_types, list) or set(scene_types) != {
+            "empty",
+            "uxo_only",
+            "crater_only",
+            "mixed",
+        }:
+            raise ConfigError(
+                "low_alt_hazards generation.scene_types must contain empty, uxo_only, crater_only, and mixed"
+            )
 
     background_cfg = _require_mapping(raw.get("backgrounds", {}), "backgrounds")
     _validate_allowed_region(background_cfg.get("allowed_region", {"mode": "full_image"}))

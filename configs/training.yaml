@@ -1,7 +1,7 @@
 training:
   project_dir: "runs/training"
   class_map: "configs/class_map.yaml"
-  default_pretrained: "yolo26s.pt"
+  default_pretrained: "models/pretrained/yolo26s.pt"
   # Fail instead of silently training for hours on CPU.
   device: "0"
   seed: 42
@@ -9,23 +9,23 @@ training:
   workers: 4
 
 tasks:
-  # Competition baseline: s for large/limited-location overview damage.
-  overview_damage:
+  # Competition baseline: s for small fire objects on the full overview BEV.
+  overview_fire:
     task_type: "detect"
-    data: "data/datasets/overview_damage/data.yaml"
-    output_model: "models/overview_damage/best.pt"
-    pretrained: "yolo26s.pt"
+    data: "data/datasets/overview_fire/data.yaml"
+    output_model: "models/overview_fire/best.pt"
+    pretrained: "models/pretrained/yolo26s.pt"
     epochs: 50
     imgsz: 1280
     batch: 4
     patience: 20
 
-  # Competition baseline: m for the smallest and most difficult 2.8 cm objects.
-  uxo:
+  # Competition baseline: m for 2.8 cm UXO plus low-altitude crater classes.
+  low_alt_hazards:
     task_type: "detect"
-    data: "data/datasets/uxo/data.yaml"
-    output_model: "models/uxo/best.pt"
-    pretrained: "yolo26m.pt"
+    data: "data/datasets/low_alt_hazards/data.yaml"
+    output_model: "models/low_alt_hazards/best.pt"
+    pretrained: "models/pretrained/yolo26m.pt"
     epochs: 80
     imgsz: 1024
     batch: 4
@@ -36,7 +36,7 @@ tasks:
     task_type: "detect"
     data: "data/datasets/facility_building/data.yaml"
     output_model: "models/facility_building/best.pt"
-    pretrained: "yolo26n.pt"
+    pretrained: "models/pretrained/yolo26n.pt"
     epochs: 50
     imgsz: 640
     batch: 8
@@ -47,7 +47,7 @@ tasks:
     task_type: "classify"
     data: "data/datasets/facility_condition"
     output_model: "models/facility_condition/best.pt"
-    pretrained: "yolo26n-cls.pt"
+    pretrained: "models/pretrained/yolo26n-cls.pt"
     epochs: 50
     imgsz: 512
     batch: 16

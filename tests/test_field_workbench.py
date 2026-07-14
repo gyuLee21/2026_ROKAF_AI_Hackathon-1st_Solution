@@ -10,9 +10,17 @@ import numpy as np
 import yaml
 
 from bda_pipeline.core.config_loader import load_all_configs
-from field_workbench import model_tools, overview_check, registration_check, routing_check, tile_uxo, train, uxo_map_check
+from field_workbench import (
+    low_alt_hazards_map_check,
+    model_tools,
+    overview_check,
+    registration_check,
+    routing_check,
+    tile_low_alt_hazards,
+    train,
+)
 from field_workbench.__main__ import build_parser
-from field_workbench.tile_uxo import PixelBox, clip_box_to_tile, tile_origins
+from field_workbench.tile_low_alt_hazards import PixelBox, clip_box_to_tile, tile_origins
 from field_workbench.visualization import annotate_aruco, overlay_zones
 from bda_pipeline.core.models import ArucoMarker
 
@@ -27,15 +35,23 @@ def test_workbench_cli_exposes_independent_commands():
         "model-val",
         "overview-check",
         "registration-check",
-        "uxo-map-check",
+        "low-alt-hazards-map-check",
         "routing-check",
-        "tile-uxo",
+        "tile-low-alt-hazards",
     ):
         assert command in help_text
 
 
 def test_each_workbench_command_documents_inputs_outputs_and_purpose():
-    for module in (train, model_tools, overview_check, registration_check, uxo_map_check, routing_check, tile_uxo):
+    for module in (
+        train,
+        model_tools,
+        overview_check,
+        registration_check,
+        low_alt_hazards_map_check,
+        routing_check,
+        tile_low_alt_hazards,
+    ):
         assert module.__doc__ is not None
         assert "입력 경로" in module.__doc__
         assert "출력 경로" in module.__doc__
@@ -63,8 +79,8 @@ def test_workbench_cli_does_not_import_competition_or_server_orchestration():
 def test_model_check_records_real_inference_strategy():
     config = load_all_configs("configs/mission.yaml")
 
-    assert model_tools.inference_strategy(config, "overview_damage")["mode"] == "full_frame_bev"
-    assert model_tools.inference_strategy(config, "uxo")["mode"] == "sahi"
+    assert model_tools.inference_strategy(config, "overview_fire")["mode"] == "full_frame_bev"
+    assert model_tools.inference_strategy(config, "low_alt_hazards")["mode"] == "sahi"
     assert model_tools.inference_strategy(config, "facility_building")["mode"] == "full_frame_building_detection"
     assert model_tools.inference_strategy(config, "facility_condition")["mode"] == "classification_crop"
     facility = model_tools.inference_strategy(config, "facility_closeup")
@@ -114,7 +130,7 @@ def test_clip_box_to_tile_clips_and_filters_visibility():
     assert rejected is None
 
 
-def test_tile_uxo_creates_separate_dataset_and_clear_report(tmp_path: Path):
+def test_tile_low_alt_hazards_creates_separate_dataset_and_clear_report(tmp_path: Path):
     source = tmp_path / "source"
     for split in ("train", "val"):
         image_dir = source / "images" / split
@@ -132,7 +148,14 @@ def test_tile_uxo_creates_separate_dataset_and_clear_report(tmp_path: Path):
                 "path": str(source),
                 "train": "images/train",
                 "val": "images/val",
-                "names": ["cluster", "dumb", "missile"],
+                "names": [
+                    "cluster",
+                    "dumb",
+                    "missile",
+                    "crater_small",
+                    "crater_medium",
+                    "crater_big",
+                ],
             },
             sort_keys=False,
         ),
@@ -153,7 +176,7 @@ def test_tile_uxo_creates_separate_dataset_and_clear_report(tmp_path: Path):
         overwrite=False,
     )
 
-    assert tile_uxo.run(args) == 0
+    assert tile_low_alt_hazards.run(args) == 0
 
     assert (output / "data.yaml").is_file()
     assert (output / "tiling_report.json").is_file()

@@ -11,7 +11,7 @@
 - 실행 job과 최종 경로는 ``--out`` 또는 ``runs/field_workbench/.../train/result.json``에 저장한다.
 
 확인 목적:
-- overview_damage, uxo, facility_closeup을 서로 독립적으로 학습하고 class 순서와
+- overview_fire, low_alt_hazards, facility_building, facility_condition을 서로 독립적으로 학습하고 class 순서와
   train/val dataset 계약이 맞는지 학습 전에 확인한다.
 """
 

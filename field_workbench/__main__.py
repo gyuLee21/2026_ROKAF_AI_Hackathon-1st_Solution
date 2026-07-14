@@ -17,9 +17,25 @@ def build_parser() -> argparse.ArgumentParser:
         description="Competition-independent training and visual field checks",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    from field_workbench import model_tools, overview_check, registration_check, routing_check, tile_uxo, train, uxo_map_check
+    from field_workbench import (
+        low_alt_hazards_map_check,
+        model_tools,
+        overview_check,
+        registration_check,
+        routing_check,
+        tile_low_alt_hazards,
+        train,
+    )
 
-    modules = (train, model_tools, overview_check, registration_check, uxo_map_check, routing_check, tile_uxo)
+    modules = (
+        train,
+        model_tools,
+        overview_check,
+        registration_check,
+        low_alt_hazards_map_check,
+        routing_check,
+        tile_low_alt_hazards,
+    )
     for module in modules:
         module.register(subparsers)
     return parser

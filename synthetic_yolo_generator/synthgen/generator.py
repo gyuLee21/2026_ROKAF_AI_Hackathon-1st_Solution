@@ -104,6 +104,8 @@ class SyntheticDatasetGenerator:
         self.background_usage: Counter[str] = Counter()
         self.class_usage: Counter[str] = Counter()
         self.combination_usage: Counter[str] = Counter()
+        self.scene_usage: Counter[str] = Counter()
+        self.background_splits: dict[Path, str] = {}
         self._preflight_report: PreflightReport | None = None
         self._reject_count = 0
 
@@ -132,6 +134,12 @@ class SyntheticDatasetGenerator:
                 f"no background images found in {self.config.backgrounds_dir}; "
                 f"supported extensions={sorted(extensions)}"
             )
+        val_fraction = float(self.raw.get("split", {}).get("val_fraction", 0.2))
+        if val_fraction > 0 and len(self.backgrounds) < 2:
+            raise ValueError(
+                "at least two source backgrounds are required when validation is enabled; "
+                "train/val are split by original background capture"
+            )
         # Decode every source once now so a corrupt image cannot fail halfway
         # through a long generation run.
         for background_path in self.backgrounds:
@@ -154,14 +162,14 @@ class SyntheticDatasetGenerator:
         allowed_mode = str(
             self.background_cfg.get("allowed_region", {}).get("mode", "full_image")
         ).lower()
-        if self.config.task == "uxo" and allowed_mode == "full_image":
+        if self.config.task == "low_alt_hazards" and allowed_mode == "full_image":
             masks = [path for path in self.config.masks_dir.glob("*.png") if path.is_file()]
             if not masks:
                 warnings.append(
-                    "UXO placement currently allows the full image. Add a same-stem PNG mask "
+                    "Low-altitude hazard placement currently allows the full image. Add a same-stem PNG mask "
                     "(white=allowed, black=forbidden) for runway/taxiway-only placement."
                 )
-        if self.config.task == "overview_damage":
+        if self.config.task == "overview_fire":
             warnings.append(
                 "Default FA/RW/TW geometry assumes a field-aligned top-view/BEV background."
             )
@@ -189,6 +197,7 @@ class SyntheticDatasetGenerator:
             val_count = max(1, val_count)
         val_count = min(val_count, max(0, target - 1))
         train_count = target - val_count
+        self._assign_background_splits(val_fraction)
         max_image_attempts = int(self.generation_cfg.get("max_attempts_per_image", 50))
 
         accepted = 0
@@ -198,8 +207,8 @@ class SyntheticDatasetGenerator:
                 candidate_seed = self.master_rng.getrandbits(63)
                 rng = random.Random(candidate_seed)
                 try:
-                    candidate = self._build_candidate(rng, candidate_seed)
                     split = "train" if output_index <= train_count else "val"
+                    candidate = self._build_candidate(rng, candidate_seed, split)
                     self._write_candidate(candidate, output_index, split)
                     self._commit_candidate(candidate)
                     accepted += 1
@@ -266,16 +275,34 @@ class SyntheticDatasetGenerator:
                 f"output already contains generated PNG files. Move or clear it first: {output}"
             )
 
-    def _select_background(self, rng: random.Random) -> Path:
-        minimum = min(self.background_usage[str(path)] for path in self.backgrounds)
+    def _assign_background_splits(self, val_fraction: float) -> None:
+        backgrounds = list(self.backgrounds)
+        if len(backgrounds) < 2 and val_fraction > 0:
+            raise ValueError("at least two source backgrounds are required for leakage-free train/val splits")
+        rng = random.Random(int(self.raw.get("seed", 42)) ^ 0x5A17)
+        rng.shuffle(backgrounds)
+        val_backgrounds = 0
+        if val_fraction > 0 and len(backgrounds) > 1:
+            val_backgrounds = max(1, int(round(len(backgrounds) * val_fraction)))
+            val_backgrounds = min(val_backgrounds, len(backgrounds) - 1)
+        val_set = set(backgrounds[:val_backgrounds])
+        self.background_splits = {
+            path: "val" if path in val_set else "train" for path in backgrounds
+        }
+
+    def _select_background(self, rng: random.Random, split: str) -> Path:
+        eligible = [path for path in self.backgrounds if self.background_splits.get(path) == split]
+        if not eligible:
+            raise CandidateRejected(f"no source background assigned to split={split}")
+        minimum = min(self.background_usage[str(path)] for path in eligible)
         choices = [
-            path for path in self.backgrounds if self.background_usage[str(path)] == minimum
+            path for path in eligible if self.background_usage[str(path)] == minimum
         ]
         return rng.choice(choices)
 
-    def _build_candidate(self, rng: random.Random, seed: int) -> dict[str, Any]:
+    def _build_candidate(self, rng: random.Random, seed: int, split: str) -> dict[str, Any]:
         assert self.library is not None
-        background_path = self._select_background(rng)
+        background_path = self._select_background(rng, split)
         background = load_background(background_path)
         allowed_mask, allowed_mask_path = make_allowed_mask(
             background.width,
@@ -292,10 +319,12 @@ class SyntheticDatasetGenerator:
         used_assets: set[str] = set()
         placements: list[Placement] = []
         combo_key: str | None = None
+        scene_type = "overview_fire"
 
-        if self.config.task == "overview_damage":
+        if self.config.task == "overview_fire":
             combo = self._choose_fixed_combination(rng)
             combo_key = "+".join(slot["slot_id"] for slot in combo) or "EMPTY"
+            scene_type = "fire" if combo else "empty"
             fixed_spec = self.config.fixed_classes[0]
             for slot in combo:
                 asset = self.library.choose(
@@ -322,7 +351,9 @@ class SyntheticDatasetGenerator:
                 placements.append(placement)
                 tentative_classes[fixed_spec.name] += 1
 
-        random_specs = self._random_class_sequence(rng)
+        if self.config.task == "low_alt_hazards":
+            scene_type = self._choose_scene_type(rng)
+        random_specs = self._random_class_sequence(rng, scene_type)
         occupancy = np.zeros((background.height, background.width), dtype=bool)
         random_placements: list[Placement] = []
         for spec in random_specs:
@@ -352,6 +383,10 @@ class SyntheticDatasetGenerator:
             placements,
             random_placements,
             allowed_mask,
+            expected_random_count=len(random_specs),
+            required_random_classes={spec.name for spec in random_specs}
+            if bool(self.generation_cfg.get("require_all_random_classes", False))
+            else set(),
         )
         return {
             "seed": seed,
@@ -364,6 +399,7 @@ class SyntheticDatasetGenerator:
             "tentative_assets": tentative_assets,
             "tentative_classes": tentative_classes,
             "combo_key": combo_key,
+            "scene_type": scene_type,
         }
 
     def _render_asset_for_class(
@@ -485,14 +521,45 @@ class SyntheticDatasetGenerator:
         h, w = placement.rendered.collision_mask.shape
         occupancy[y : y + h, x : x + w] |= placement.rendered.collision_mask
 
-    def _random_class_sequence(self, rng: random.Random) -> list[ClassSpec]:
-        specs = list(self.config.random_classes)
+    def _choose_scene_type(self, rng: random.Random) -> str:
+        scene_types = list(
+            self.generation_cfg.get(
+                "scene_types", ["empty", "uxo_only", "crater_only", "mixed"]
+            )
+        )
+        minimum = min(self.scene_usage[scene_type] for scene_type in scene_types)
+        return rng.choice(
+            [scene_type for scene_type in scene_types if self.scene_usage[scene_type] == minimum]
+        )
+
+    def _random_class_sequence(self, rng: random.Random, scene_type: str) -> list[ClassSpec]:
+        if self.config.task == "overview_fire" or scene_type == "empty":
+            return []
+        all_specs = list(self.config.random_classes)
+        uxo_specs = [spec for spec in all_specs if spec.name in {"cluster", "dumb", "missile"}]
+        crater_specs = [spec for spec in all_specs if spec.name.startswith("crater_")]
+        if scene_type == "uxo_only":
+            specs = uxo_specs
+        elif scene_type == "crater_only":
+            specs = crater_specs
+        elif scene_type == "mixed":
+            specs = all_specs
+        else:
+            raise CandidateRejected(f"unsupported low-altitude scene type: {scene_type}")
+
         target = int(self.generation_cfg["random_objects_per_image"])
+        if scene_type == "mixed":
+            target = max(target, 2)
         sequence: list[ClassSpec] = []
         local: Counter[str] = Counter()
         if bool(self.generation_cfg.get("require_all_random_classes", True)):
             sequence.extend(specs)
             local.update(spec.name for spec in specs)
+        elif scene_type == "mixed":
+            selected_uxo = rng.choice(uxo_specs)
+            selected_crater = rng.choice(crater_specs)
+            sequence.extend((selected_uxo, selected_crater))
+            local.update((selected_uxo.name, selected_crater.name))
         while len(sequence) < target:
             effective = {
                 spec.name: self.class_usage[spec.name] + local[spec.name] for spec in specs
@@ -522,6 +589,18 @@ class SyntheticDatasetGenerator:
         combinations = self._fixed_combinations()
         if not combinations:
             raise CandidateRejected("no valid fixed-slot combinations")
+        presence_minimum = min(self.scene_usage["empty"], self.scene_usage["fire"])
+        presence_choices = [
+            scene_type
+            for scene_type in ("empty", "fire")
+            if self.scene_usage[scene_type] == presence_minimum
+        ]
+        selected_presence = rng.choice(presence_choices)
+        combinations = [
+            combo
+            for combo in combinations
+            if (selected_presence == "fire") == bool(combo)
+        ]
         keyed = [
             ("+".join(slot["slot_id"] for slot in combo) or "EMPTY", combo)
             for combo in combinations
@@ -538,15 +617,17 @@ class SyntheticDatasetGenerator:
         placements: list[Placement],
         random_placements: list[Placement],
         allowed_mask: np.ndarray,
+        expected_random_count: int,
+        required_random_classes: set[str],
     ) -> None:
-        expected_random = int(self.generation_cfg["random_objects_per_image"])
-        if len(random_placements) != expected_random:
+        if len(random_placements) != expected_random_count:
             raise CandidateRejected(
-                f"random placement count mismatch: expected={expected_random}, actual={len(random_placements)}"
+                "random placement count mismatch: "
+                f"expected={expected_random_count}, actual={len(random_placements)}"
             )
-        if bool(self.generation_cfg.get("require_all_random_classes", True)):
+        if required_random_classes:
             present = {placement.class_spec.name for placement in random_placements}
-            missing = {spec.name for spec in self.config.random_classes} - present
+            missing = required_random_classes - present
             if missing:
                 raise CandidateRejected(f"required random classes missing: {sorted(missing)}")
 
@@ -643,6 +724,7 @@ class SyntheticDatasetGenerator:
             "alpha_threshold": self.alpha_threshold,
             "bbox_convention": "xyxy_exclusive",
             "fixed_combination": candidate["combo_key"],
+            "scene_type": candidate["scene_type"],
             "objects": objects,
         }
 
@@ -696,6 +778,7 @@ class SyntheticDatasetGenerator:
         self.background_usage[str(background.path)] += 1
         if candidate["combo_key"] is not None:
             self.combination_usage[str(candidate["combo_key"])] += 1
+        self.scene_usage[str(candidate["scene_type"])] += 1
 
     def _write_rejection(
         self, output_index: int, attempt: int, seed: int, reason: str
@@ -746,6 +829,11 @@ class SyntheticDatasetGenerator:
                 for path, count in sorted(self.background_usage.items())
             },
             "fixed_combination_usage": dict(sorted(self.combination_usage.items())),
+            "scene_usage": dict(sorted(self.scene_usage.items())),
+            "background_splits": {
+                str(path.relative_to(self.config.root)).replace("\\", "/"): split
+                for path, split in sorted(self.background_splits.items(), key=lambda item: str(item[0]))
+            },
         }
         path = self.config.output_dir / "dataset_manifest.json"
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

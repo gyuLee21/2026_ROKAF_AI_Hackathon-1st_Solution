@@ -31,7 +31,7 @@ VALID_EXPECTED_ROUTES = {
     "overview",
     "facility_position",
     "facility_closeup",
-    "uxo",
+    "low_alt_hazards",
     "ignored_geo_failure",
     "ignored_outside",
 }
@@ -114,7 +114,7 @@ def run(args: argparse.Namespace) -> int:
                 actual = "facility_position"
                 pending = True
             elif zone and zone.startswith(("RW-", "TW-")):
-                actual = "uxo"
+                actual = "low_alt_hazards"
             else:
                 actual = "ignored_outside"
             view = image

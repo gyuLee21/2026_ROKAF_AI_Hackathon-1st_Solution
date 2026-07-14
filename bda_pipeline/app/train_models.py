@@ -19,7 +19,7 @@ def _print_job(job: TrainingJob) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Independent training for overview, UXO, facility building, and facility condition models."
+        description="Independent training for overview fire, low-altitude hazards, and facility models."
     )
     parser.add_argument("--config", default="configs/training.yaml")
     parser.add_argument("--task", choices=[*SUPPORTED_TASKS, "all"], required=True)

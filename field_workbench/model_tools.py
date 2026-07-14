@@ -28,17 +28,17 @@ from bda_pipeline.detectors.base_detector import validate_model_class_names
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
 from field_workbench.common import json_safe
-from field_workbench.tile_uxo import tile_origins
+from field_workbench.tile_low_alt_hazards import tile_origins
 
 
 CHECK_TASKS = (
-    "overview_damage",
-    "uxo",
+    "overview_fire",
+    "low_alt_hazards",
     "facility_building",
     "facility_condition",
     "facility_closeup",
 )
-VAL_TASKS = ("overview_damage", "uxo", "facility_building", "facility_condition")
+VAL_TASKS = ("overview_fire", "low_alt_hazards", "facility_building", "facility_condition")
 
 
 def register(subparsers) -> None:
@@ -59,8 +59,8 @@ def register(subparsers) -> None:
 
 def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
     event = config.get("event_pipeline", {})
-    if task == "uxo":
-        sahi = event.get("sahi_uxo", {})
+    if task == "low_alt_hazards":
+        sahi = event.get("sahi_low_alt_hazards", {})
         return {"mode": "sahi", "tile": [sahi.get("slice_width", 1024), sahi.get("slice_height", 1024)], "overlap": [sahi.get("overlap_width_ratio", 0.2), sahi.get("overlap_height_ratio", 0.2)], "batch_size": sahi.get("batch_size", 1)}
     if task == "facility_building":
         return {"mode": "full_frame_building_detection", "sahi": None}
@@ -139,7 +139,7 @@ def run_model_check(args: argparse.Namespace) -> int:
     )
     report["where_to_check"] = {
         "annotated_images": str((out_dir / "annotated").resolve()),
-        "bev_images": str((out_dir / "bev").resolve()) if args.task == "overview_damage" else None,
+        "bev_images": str((out_dir / "bev").resolve()) if args.task == "overview_fire" else None,
         "sahi_tile_grids": str(tile_grid_dir.resolve()) if tile_grid_dir else None,
         "report": str((out_dir / "benchmark.json").resolve()),
     }

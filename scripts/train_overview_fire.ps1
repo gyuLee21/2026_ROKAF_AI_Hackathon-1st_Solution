@@ -3,7 +3,7 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $exitCode = 1
 Push-Location $ProjectRoot
 try {
-    python -m bda_pipeline.app.train_models --task uxo @args
+    python -m bda_pipeline.app.train_models --task overview_fire @args
     $exitCode = $LASTEXITCODE
 }
 finally {

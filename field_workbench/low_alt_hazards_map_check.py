@@ -1,17 +1,17 @@
-"""저고도 UXO SAHI 탐지 좌표를 전체 map에 보내는 독립 점검.
+"""저고도 통합 hazard SAHI 탐지 좌표를 전체 map에 보내는 독립 점검.
 
 입력 경로:
 - ``--overview``: ArUco 4개가 보이는 고고도 기준 사진.
-- ``--low-alt``: 불발탄이 포함된 실제 저고도 사진.
-- ``--config``: UXO weight, SAHI tile/overlap, camera profile, field map 설정.
+- ``--low-alt``: 불발탄 또는 폭파구가 포함된 실제 저고도 사진.
+- ``--config``: low_alt_hazards weight, SAHI tile/overlap, camera profile, field map 설정.
 
 출력 경로:
-- ``01_low_alt_uxo_detections.jpg``: 저고도 bbox와 변환 좌표/zone.
-- ``02_uxo_points_on_full_map.jpg``: 전체 BEV에서 UXO 위치.
+- ``01_low_alt_hazards_detections.jpg``: 저고도 bbox와 변환 좌표/zone.
+- ``02_hazard_points_on_full_map.jpg``: 전체 BEV에서 UXO/폭파구 위치.
 - ``result.json``: raw bbox, world 좌표, 반환 zone, accept/reject 이유와 SAHI 설정.
 
 확인 목적:
-- UXO 모델이 실제 SAHI 방식으로 실행되는지, bbox 중심이 전체 map 좌표로
+- 통합 저고도 모델이 실제 SAHI 방식으로 실행되는지, bbox 중심이 전체 map 좌표로
   올바르게 변환되고 RW/TW 구역만 최종 허용되는지 확인한다.
 """
 
@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from bda_pipeline.detectors.factory import make_uxo_detector
+from bda_pipeline.detectors.factory import make_low_alt_hazards_detector
 from bda_pipeline.vision.map_geometry import transform_point
 from field_workbench.common import build_reference_map, create_context, save_result
 from field_workbench.registration_check import register_low_image
@@ -28,7 +28,10 @@ from field_workbench.visualization import overlay_zones, save
 
 
 def register(subparsers) -> None:
-    parser = subparsers.add_parser("uxo-map-check", help="run UXO SAHI and draw mapped detections on the full BEV")
+    parser = subparsers.add_parser(
+        "low-alt-hazards-map-check",
+        help="run combined low-altitude SAHI and draw mapped detections on the full BEV",
+    )
     parser.add_argument("--overview", required=True, type=Path)
     parser.add_argument("--low-alt", required=True, type=Path)
     parser.add_argument("--config", default="configs/mission.yaml")
@@ -39,7 +42,7 @@ def register(subparsers) -> None:
 def run(args: argparse.Namespace) -> int:
     import cv2
 
-    context = create_context("uxo_map_check", args.config, args.out)
+    context = create_context("low_alt_hazards_map_check", args.config, args.out)
     reference = build_reference_map(context, args.overview)
     registration = register_low_image(context, reference, args.low_alt)
     if not registration.geo.ok or registration.geo.h_low_to_world_cm is None:
@@ -49,14 +52,14 @@ def run(args: argparse.Namespace) -> int:
                 "ok": False,
                 "failure_stage": "registration",
                 "registration": registration.geo.to_dict(),
-                "note": "UXO model was not run because position registration failed.",
+                "note": "Low-altitude hazards model was not run because position registration failed.",
             },
         )
-        print(f"FAILED registration={registration.geo.reason}; UXO inference skipped")
+        print(f"FAILED registration={registration.geo.reason}; low-altitude inference skipped")
         print(f"report: {report}")
         return 1
 
-    detector = make_uxo_detector(context.config, context.logger)
+    detector = make_low_alt_hazards_detector(context.config, context.logger)
     raw_detections = detector.predict_raw(registration.low_image, registration.low_path.name)
     low_canvas = registration.low_image.copy()
     map_canvas = overlay_zones(
@@ -95,9 +98,9 @@ def run(args: argparse.Namespace) -> int:
                 "metadata": detection.metadata,
             }
         )
-    low_path = save(context.out_dir / "01_low_alt_uxo_detections.jpg", low_canvas)
-    map_path = save(context.out_dir / "02_uxo_points_on_full_map.jpg", map_canvas)
-    sahi = context.config.get("event_pipeline", {}).get("sahi_uxo", {})
+    low_path = save(context.out_dir / "01_low_alt_hazards_detections.jpg", low_canvas)
+    map_path = save(context.out_dir / "02_hazard_points_on_full_map.jpg", map_canvas)
+    sahi = context.config.get("event_pipeline", {}).get("sahi_low_alt_hazards", {})
     report = save_result(
         context,
         {

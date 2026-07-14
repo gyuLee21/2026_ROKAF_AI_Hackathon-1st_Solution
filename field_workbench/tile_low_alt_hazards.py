@@ -1,12 +1,12 @@
-"""저고도 UXO YOLO dataset을 SAHI 크기에 맞춰 독립 tiling하는 명령.
+"""저고도 통합 hazard YOLO dataset을 SAHI 크기에 맞춰 독립 tiling하는 명령.
 
 입력 경로:
-- ``--data data/datasets/uxo/data.yaml``: 원본 YOLO dataset YAML.
+- ``--data data/datasets/low_alt_hazards/data.yaml``: 원본 YOLO dataset YAML.
 - YAML이 가리키는 images/train, images/val 및 대응 labels 폴더를 읽는다.
-- ``--config``의 ``event_pipeline.sahi_uxo``를 기본 tile/overlap 값으로 사용한다.
+- ``--config``의 ``event_pipeline.sahi_low_alt_hazards``를 기본 tile/overlap 값으로 사용한다.
 
 출력 경로:
-- ``--out data/datasets/uxo_tiled``는 반드시 새 경로로 지정한다.
+- ``--out data/datasets/low_alt_hazards_tiled``는 반드시 새 경로로 지정한다.
 - images/<split>, labels/<split>, preview, data.yaml, tiling_report.json을 생성한다.
 
 확인 목적:
@@ -43,7 +43,10 @@ class PixelBox:
 
 
 def register(subparsers) -> None:
-    parser = subparsers.add_parser("tile-uxo", help="create a separate tiled YOLO UXO dataset")
+    parser = subparsers.add_parser(
+        "tile-low-alt-hazards",
+        help="create a separate tiled YOLO low-altitude hazard dataset",
+    )
     parser.add_argument("--data", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--config", default="configs/mission.yaml")
@@ -194,7 +197,7 @@ def run(args: argparse.Namespace) -> int:
     if "names" not in dataset:
         raise ValueError("YOLO data.yaml must contain names")
     mission = load_all_configs(args.config)
-    expected_classes = mission.get("class_map", {}).get("uxo", {}).get("classes", {})
+    expected_classes = mission.get("class_map", {}).get("low_alt_hazards", {}).get("classes", {})
     expected_names = [str(expected_classes[key]) for key in sorted(expected_classes)]
     dataset_names = dataset["names"]
     if isinstance(dataset_names, dict):
@@ -203,9 +206,9 @@ def run(args: argparse.Namespace) -> int:
         actual_names = [str(value) for value in dataset_names]
     if actual_names != expected_names:
         raise ValueError(
-            f"UXO dataset class order mismatch: expected={expected_names}, actual={actual_names}"
+            f"low-altitude hazards class order mismatch: expected={expected_names}, actual={actual_names}"
         )
-    sahi = mission.get("event_pipeline", {}).get("sahi_uxo", {})
+    sahi = mission.get("event_pipeline", {}).get("sahi_low_alt_hazards", {})
     tile_width = int(args.tile_width or sahi.get("slice_width", 1024))
     tile_height = int(args.tile_height or sahi.get("slice_height", 1024))
     overlap_width = float(args.overlap_width if args.overlap_width is not None else sahi.get("overlap_width_ratio", 0.2))
@@ -277,7 +280,7 @@ def run(args: argparse.Namespace) -> int:
         encoding="utf-8",
     )
     report = {
-        "tool": "field_workbench.tile_uxo",
+        "tool": "field_workbench.tile_low_alt_hazards",
         "source_data_yaml": str(args.data.resolve()),
         "output_data_yaml": str((output / "data.yaml").resolve()),
         "source_dataset_root": str(source_root),
@@ -290,7 +293,10 @@ def run(args: argparse.Namespace) -> int:
         "keep_empty": bool(args.keep_empty),
         "statistics": stats,
         "preview_dir": str((output / "preview").resolve()),
-        "next_command": f"python -m field_workbench train --task uxo --data \"{output / 'data.yaml'}\"",
+        "next_command": (
+            "python -m field_workbench train --task low_alt_hazards "
+            f"--data \"{output / 'data.yaml'}\""
+        ),
     }
     report_path = atomic_write_json(output / "tiling_report.json", report)
     print(f"tiles={stats['tiles_written']} labels={stats['labels_written']}")

@@ -150,7 +150,7 @@ class OverviewFireValidator:
         )
         benchmark = ModelBenchmark(
             self.config,
-            "overview_damage",
+            "overview_fire",
             self.out_dir,
             self.logger,
         ).run([item.image for item in expectations])
@@ -160,7 +160,7 @@ class OverviewFireValidator:
             min_recall=min_recall,
         )
         overview_model = self.config.get("model_paths", {}).get("models", {}).get(
-            "overview_damage", {}
+            "overview_fire", {}
         )
         evaluation.update(
             {

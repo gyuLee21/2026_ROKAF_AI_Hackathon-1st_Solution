@@ -1,0 +1,79 @@
+task: low_alt_hazards
+seed: 42
+
+generation:
+  image_count: 8
+  random_objects_per_image: 5
+  require_all_random_classes: false
+  scene_types: [empty, uxo_only, crater_only, mixed]
+  max_attempts_per_object: 100
+  max_attempts_per_image: 50
+
+split:
+  val_fraction: 0.25
+
+quality:
+  strict_lossless: true
+  output_format: png
+  png_compress_level: 0
+  alpha_threshold: 8
+  scale_min: 0.90
+  scale_max: 1.10
+  verify_unchanged_background_pixels: true
+
+variants:
+  min_variants_per_class: 3
+  balance_usage: true
+  prefer_unique_within_image: true
+
+paths:
+  backgrounds: datasets/source/low_alt_hazards/backgrounds
+  masks: datasets/source/low_alt_hazards/masks
+  output: datasets/yolo26/low_alt_hazards
+
+backgrounds:
+  extensions: [png, jpg, jpeg]
+  # A same-stem white/black mask limits placement to RW/TW. Full image is
+  # suitable only when the source background is already an RW/TW crop.
+  allowed_region:
+    mode: full_image
+
+classes:
+  cluster:
+    id: 0
+    role: random
+    cutout_dir: datasets/source/low_alt_hazards/cutouts/cluster
+    base_fit_box_norm: [0.090, 0.090]
+  dumb:
+    id: 1
+    role: random
+    cutout_dir: datasets/source/low_alt_hazards/cutouts/dumb
+    base_fit_box_norm: [0.080, 0.080]
+  missile:
+    id: 2
+    role: random
+    cutout_dir: datasets/source/low_alt_hazards/cutouts/missile
+    base_fit_box_norm: [0.130, 0.070]
+  crater_small:
+    id: 3
+    role: random
+    cutout_dir: datasets/source/low_alt_hazards/cutouts/crater_small
+    base_fit_box_norm: [0.140, 0.140]
+  crater_medium:
+    id: 4
+    role: random
+    cutout_dir: datasets/source/low_alt_hazards/cutouts/crater_medium
+    base_fit_box_norm: [0.180, 0.180]
+  crater_big:
+    id: 5
+    role: random
+    cutout_dir: datasets/source/low_alt_hazards/cutouts/crater_big
+    base_fit_box_norm: [0.230, 0.230]
+
+output:
+  prefix: synthetic_low_alt_hazards
+  save_preview: true
+  save_metadata: true
+  save_rejected_reason: true
+  overwrite: false
+  yolo_decimal_places: 8

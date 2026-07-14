@@ -5,18 +5,35 @@ import pytest
 from bda_pipeline.training.yolo_trainer import YoloTrainingPipeline
 
 
+@pytest.mark.parametrize(
+    ("task", "pretrained", "task_type"),
+    (
+        ("overview_fire", "models/pretrained/yolo26s.pt", "detect"),
+        ("low_alt_hazards", "models/pretrained/yolo26m.pt", "detect"),
+        ("facility_building", "models/pretrained/yolo26n.pt", "detect"),
+        ("facility_condition", "models/pretrained/yolo26n-cls.pt", "classify"),
+    ),
+)
+def test_training_tasks_use_local_pretrained_weights(task, pretrained, task_type):
+    pipeline = YoloTrainingPipeline("configs/training.yaml")
+    job = pipeline.build_job(task)
+
+    assert job.pretrained == pretrained
+    assert job.task_type == task_type
+
+
 def test_training_pipeline_builds_task_jobs_without_dataset_check():
     pipeline = YoloTrainingPipeline("configs/training.yaml")
-    job = pipeline.build_job("overview_damage")
+    job = pipeline.build_job("overview_fire")
 
-    assert job.task == "overview_damage"
-    assert job.data_path == Path("data/datasets/overview_damage/data.yaml")
-    assert job.output_model == Path("models/overview_damage/best.pt")
+    assert job.task == "overview_fire"
+    assert job.data_path == Path("data/datasets/overview_fire/data.yaml")
+    assert job.output_model == Path("models/overview_fire/best.pt")
     assert job.task_type == "detect"
 
     result = pipeline.train(job, dry_run=True, require_dataset=False)
     assert result.trained is False
-    assert result.output_model == Path("models/overview_damage/best.pt")
+    assert result.output_model == Path("models/overview_fire/best.pt")
 
 
 def test_training_rejects_dataset_class_order_mismatch(tmp_path):
@@ -24,11 +41,11 @@ def test_training_rejects_dataset_class_order_mismatch(tmp_path):
     data_yaml.write_text(
         "train: images/train\n"
         "val: images/val\n"
-        "names: [fire, crater_small, crater_medium, crater_big]\n",
+        "names: [cluster, dumb, missile, crater_big, crater_medium, crater_small]\n",
         encoding="utf-8",
     )
     pipeline = YoloTrainingPipeline("configs/training.yaml")
-    job = pipeline.build_job("overview_damage", data_path=data_yaml)
+    job = pipeline.build_job("low_alt_hazards", data_path=data_yaml)
 
     with pytest.raises(ValueError, match="dataset class order does not match"):
         pipeline.validate_job(job)
@@ -39,11 +56,11 @@ def test_training_accepts_dataset_class_order_matching_runtime(tmp_path):
     data_yaml.write_text(
         "train: images/train\n"
         "val: images/val\n"
-        "names: [crater_small, crater_medium, crater_big, fire]\n",
+        "names: [cluster, dumb, missile, crater_small, crater_medium, crater_big]\n",
         encoding="utf-8",
     )
     pipeline = YoloTrainingPipeline("configs/training.yaml")
-    job = pipeline.build_job("overview_damage", data_path=data_yaml)
+    job = pipeline.build_job("low_alt_hazards", data_path=data_yaml)
 
     pipeline.validate_job(job)
 
@@ -64,7 +81,7 @@ def test_facility_condition_uses_classification_dataset_contract(tmp_path):
     pipeline.validate_job(job)
 
     assert job.task_type == "classify"
-    assert job.pretrained == "yolo26n-cls.pt"
+    assert job.pretrained == "models/pretrained/yolo26n-cls.pt"
     assert job.imgsz == 512
     assert job.output_model == Path("models/facility_condition/best.pt")
 

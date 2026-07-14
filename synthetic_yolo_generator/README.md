@@ -1,19 +1,19 @@
 # 독립형 합성 YOLO26 데이터 생성기
 
-이 폴더는 기존 `bda_pipeline`을 import하거나 수정하지 않습니다. 사용자가 준비한
-RGBA PNG 누끼와 배경 이미지를 합성하고, 합성 결과와 같은 이름의 YOLO Object
-Detection TXT 라벨, `data.yaml`, 검수용 preview, JSON metadata를 생성합니다.
+이 폴더는 사용자가 준비한 RGBA PNG 누끼와 배경을 합성해 YOLO Object Detection
+이미지/라벨, `data.yaml`, preview, metadata를 생성합니다. 운영 파이프라인과 분리되어
+있으며 Copy-Paste는 실제 촬영 데이터의 보조 증강 용도입니다.
 
-기본 설정은 실제 데이터 투입 전 검수용으로 **각 프로그램당 총 5장**입니다.
+생성 task는 다음 두 개입니다.
 
-- `generate_overview_damage.py`: train 4장 + val 1장
-- `generate_low_alt_uxo.py`: train 4장 + val 1장
+- `generate_overview_fire.py`: 고고도 `fire` 단일 클래스
+- `generate_low_alt_hazards.py`: 저고도 UXO 3종과 폭파구 3종 통합 6클래스
 
-이 도구의 `overview_damage`는 `crater_small/crater_medium/crater_big/fire`만 뜻합니다. 시설 외벽의 `normal/damage` classification 데이터나 건물 파손 paste 이미지는 생성하지 않습니다. 시설 상태 데이터는 실제 building detector crop을 사람이 분류하는 2단계 흐름으로 준비합니다.
+시설 외벽의 `normal/damage` classification 데이터는 만들지 않습니다.
 
 ## 1. 설치
 
-저장소 루트에서 현재 Python 환경에 독립 생성기 의존성을 설치합니다.
+저장소 루트에서 실행합니다.
 
 ```powershell
 python -m pip install -r synthetic_yolo_generator\requirements.txt
@@ -21,151 +21,122 @@ python -m pip install -r synthetic_yolo_generator\requirements.txt
 
 ## 2. 누끼 준비
 
-모든 누끼는 실제 alpha channel이 있는 RGBA PNG여야 합니다. 클래스별 최소 3개가
-필요하며 5개를 권장합니다. 투명 여백은 실행 중 alpha 기준으로 자동 제거하지만
-원본 누끼 파일 자체는 변경하지 않습니다.
+각 누끼는 실제 alpha channel이 있는 RGBA PNG여야 합니다. 클래스마다 최소 3개가
+필요하고 5개 이상을 권장합니다. 저고도 폭파구는 고고도 자산을 재사용하지 말고
+실제 저고도 시점과 해상도로 별도 촬영한 자산을 사용합니다.
 
 ```text
-datasets/source/overview_damage/cutouts/
-├── fire/
+datasets/source/overview_fire/cutouts/
+└── fire/
+
+datasets/source/low_alt_hazards/cutouts/
+├── cluster/
+├── dumb/
+├── missile/
 ├── crater_small/
 ├── crater_medium/
 └── crater_big/
-
-datasets/source/low_alt_uxo/cutouts/
-├── cluster/
-├── dumb/
-└── missile/
 ```
 
-같은 폴더의 여러 PNG는 서로 다른 외형이지만 동일한 YOLO class ID를 사용합니다.
-한 이미지 안에서는 가능한 한 서로 다른 누끼를 사용하고, 전체 생성량에서는
-누끼별 사용 횟수를 균등하게 맞춥니다.
+## 3. 배경과 배치 영역 준비
 
-## 3. 배경 준비
-
-지원 입력 형식은 PNG, JPG, JPEG입니다. 합성 출력은 입력 형식과 관계없이 무손실
-RGB PNG입니다.
-
-### Overview damage
+### Overview fire
 
 고고도 top-view 또는 표준 BEV 배경을 아래에 넣습니다.
 
 ```text
-datasets/source/overview_damage/backgrounds/
+datasets/source/overview_fire/backgrounds/
 ```
 
-기본 좌표는 현재 경기장 배치를 정규화한 값입니다.
+화재는 FA-01~FA-06 고정 위치에만 배치됩니다. 생성기는 화재가 있는 장면과 빈
+negative 장면을 균형 있게 만듭니다. 고고도 데이터에는 폭파구를 합성하거나
+라벨링하지 않습니다.
 
-- 화재: FA-01~FA-06 중심점
-- 폭파구: 화면 세로 20%~80%의 RW/TW 합집합
+### Low-alt hazards
 
-따라서 원근이 남은 일반 사선 사진이 아니라 경기장에 정렬된 top-view/BEV 배경을
-사용해야 합니다. 배경마다 정확한 허용 영역이 다르면 배경과 같은 stem의 흑백 PNG
-mask를 다음 폴더에 넣습니다.
+저고도 RW/TW 배경을 아래에 넣습니다.
 
 ```text
-backgrounds/overview_01.png
-masks/overview_01.png
+datasets/source/low_alt_hazards/backgrounds/
 ```
 
-mask에서 흰색은 폭파구 배치 허용, 검은색은 금지입니다. mask 크기는 배경과 정확히
-같아야 합니다.
-
-### Low-alt UXO
-
-저고도 원본 배경은 아래에 넣습니다.
+배경이 이미 활주로/유도로만 crop된 이미지라면 전체 영역 배치를 사용할 수 있습니다.
+그 외에는 배경과 같은 stem의 흑백 PNG mask를 추가합니다.
 
 ```text
-datasets/source/low_alt_uxo/backgrounds/
+backgrounds/low_01.png
+masks/low_01.png
 ```
 
-기본 설정은 이미지 전체에 UXO를 배치합니다. 활주로/유도로 표면에만 배치하려면
-같은 stem의 mask를 `datasets/source/low_alt_uxo/masks/`에 추가합니다.
+흰색은 배치 허용 RW/TW, 검은색은 금지 영역입니다. mask 크기는 배경과 같아야
+합니다. 생성기는 `empty`, `uxo_only`, `crater_only`, `mixed` 장면을 균형 있게
+생성하며 모든 이미지에 여섯 클래스를 강제로 넣지 않습니다.
 
-## 4. 입력 검사
+## 4. 입력 검사와 생성
 
 ```powershell
 cd synthetic_yolo_generator
 
-python generate_overview_damage.py --preflight-only
-python generate_low_alt_uxo.py --preflight-only
+python generate_overview_fire.py --preflight-only
+python generate_low_alt_hazards.py --preflight-only
+
+python generate_overview_fire.py
+python generate_low_alt_hazards.py
 ```
 
-누끼가 3개 미만이거나 alpha channel이 없거나 배경/mask 크기가 다르면 생성 전에
-오류로 중단합니다.
-
-## 5. 5장 시험 생성
-
-```powershell
-python generate_overview_damage.py
-python generate_low_alt_uxo.py
-```
-
-결과는 모두 이 독립 폴더 아래에 저장됩니다.
+누끼 수, alpha channel, 배경/mask 크기, 클래스 순서가 잘못되면 생성 전에
+중단합니다. 출력은 다음 위치에 저장됩니다.
 
 ```text
-datasets/yolo26/overview_damage/
+datasets/yolo26/overview_fire/
+datasets/yolo26/low_alt_hazards/
+```
+
+각 출력 폴더 구조는 같습니다.
+
+```text
 ├── data.yaml
 ├── dataset_manifest.json
-├── images/train/*.png
-├── images/val/*.png
-├── labels/train/*.txt
-├── labels/val/*.txt
-├── metadata/train/*.json
-├── metadata/val/*.json
-├── previews/train/*_preview.png
-├── previews/val/*_preview.png
+├── images/{train,val}/*.png
+├── labels/{train,val}/*.txt
+├── metadata/{train,val}/*.json
+├── previews/{train,val}/*_preview.png
 └── rejected/*.json
 ```
 
-UXO 결과는 `datasets/yolo26/uxo/`에 같은 구조로 생성됩니다.
+동일 원본 배경에서 파생된 합성 이미지는 모두 같은 split에 배치되어 train/val
+배경 누출을 방지합니다.
 
-## 6. YOLO26 클래스 순서
+## 5. YOLO26 클래스 순서
 
-Overview damage:
+`overview_fire`:
 
 ```text
-0 crater_small
-1 crater_medium
-2 crater_big
-3 fire
+0 fire
 ```
 
-UXO:
+`low_alt_hazards`:
 
 ```text
 0 cluster
 1 dumb
 2 missile
+3 crater_small
+4 crater_medium
+5 crater_big
 ```
 
-각 TXT 줄은 다음 Ultralytics YOLO 형식입니다.
+각 TXT 줄은 `class_id x_center y_center width height` 형식이며 좌표는 0~1로
+정규화됩니다. bbox는 resize 후 `alpha >= 8`인 실제 객체 픽셀로 계산합니다.
 
-```text
-class_id x_center y_center width height
-```
+## 6. 화질과 검증 원칙
 
-좌표는 0~1 정규화 값이고 소수점 8자리로 저장합니다. bbox는 resize 이후 실제 alpha
-mask에서 `alpha >= 8`인 픽셀만 사용합니다.
+- 배경 해상도와 합성되지 않은 RGB 픽셀은 변경하지 않습니다.
+- 누끼만 premultiplied-alpha Lanczos 방식으로 조절합니다.
+- 학습 이미지는 무손실 PNG로 저장하고 round-trip 픽셀 검사를 수행합니다.
+- preview는 학습 이미지 폴더와 분리합니다.
+- 실제 저고도 폭파구와 실제 화재 사진은 validation에 반드시 포함합니다.
 
-## 7. 화질 보존
-
-- 배경 해상도와 배경 RGB 픽셀은 재샘플링하지 않습니다.
-- 객체가 합성되지 않은 모든 픽셀은 원본 디코딩 픽셀과 같은지 검사합니다.
-- 누끼만 premultiplied-alpha Lanczos 방식으로 0.9~1.1배 조절합니다.
-- 학습 이미지는 PNG, `compress_level=0`, `optimize=false`로 저장합니다.
-- 저장 후 PNG를 다시 열어 모든 픽셀이 같은지 round-trip 검사합니다.
-- preview는 별도 파일이며 학습 이미지 폴더에 들어가지 않습니다.
-
-## 8. 1,000장으로 변경
-
-5장 preview와 metadata를 확인한 후 각 config에서 다음 값만 변경합니다.
-
-```yaml
-generation:
-  image_count: 1000
-```
-
-기존 출력 폴더에 이미지가 있으면 안전을 위해 덮어쓰지 않고 중단합니다. 이전 5장
-시험 결과를 다른 곳으로 옮기거나 출력 폴더를 비운 뒤 다시 실행해야 합니다.
+대량 생성 전 각 config의 작은 기본 생성량으로 preview와 metadata를 확인한 후
+`generation.image_count`를 원하는 수량으로 변경하십시오. 기존 출력 이미지가 있으면
+안전을 위해 덮어쓰지 않고 중단합니다.

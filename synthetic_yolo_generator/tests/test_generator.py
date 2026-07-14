@@ -50,31 +50,31 @@ def _build_root(tmp_path: Path, task: str, count: int = 5) -> Path:
     root = tmp_path / task
     config_dir = root / "configs"
     config_dir.mkdir(parents=True)
-    if task == "uxo":
+    if task == "low_alt_hazards":
         classes = {
             "cluster": _class_config(0, "random", "datasets/source/low/cutouts/cluster", (0.08, 0.08)),
             "dumb": _class_config(1, "random", "datasets/source/low/cutouts/dumb", (0.08, 0.08)),
             "missile": _class_config(2, "random", "datasets/source/low/cutouts/missile", (0.11, 0.06)),
+            "crater_small": _class_config(3, "random", "datasets/source/low/cutouts/crater_small", (0.12, 0.12)),
+            "crater_medium": _class_config(4, "random", "datasets/source/low/cutouts/crater_medium", (0.16, 0.16)),
+            "crater_big": _class_config(5, "random", "datasets/source/low/cutouts/crater_big", (0.20, 0.20)),
         }
         backgrounds = "datasets/source/low/backgrounds"
         masks = "datasets/source/low/masks"
-        output = "datasets/yolo26/uxo"
-        prefix = "test_uxo"
+        output = "datasets/yolo26/low_alt_hazards"
+        prefix = "test_low_alt_hazards"
         fixed_slots = None
     else:
         classes = {
-            "crater_small": _class_config(0, "random", "datasets/source/overview/cutouts/crater_small", (0.03, 0.04)),
-            "crater_medium": _class_config(1, "random", "datasets/source/overview/cutouts/crater_medium", (0.04, 0.05)),
-            "crater_big": _class_config(2, "random", "datasets/source/overview/cutouts/crater_big", (0.05, 0.06)),
-            "fire": _class_config(3, "fixed", "datasets/source/overview/cutouts/fire", (0.05, 0.07)),
+            "fire": _class_config(0, "fixed", "datasets/source/overview/cutouts/fire", (0.05, 0.07)),
         }
         backgrounds = "datasets/source/overview/backgrounds"
         masks = "datasets/source/overview/masks"
-        output = "datasets/yolo26/overview_damage"
+        output = "datasets/yolo26/overview_fire"
         prefix = "test_overview"
         fixed_slots = {
-            "include_empty_combination": False,
-            "min_slots": 1,
+            "include_empty_combination": True,
+            "min_slots": 0,
             "max_slots": 6,
             "center_tolerance_px": 0.51,
             "slots": [
@@ -92,8 +92,13 @@ def _build_root(tmp_path: Path, task: str, count: int = 5) -> Path:
         "seed": 123,
         "generation": {
             "image_count": count,
-            "random_objects_per_image": 5,
-            "require_all_random_classes": True,
+            "random_objects_per_image": 5 if task == "low_alt_hazards" else 0,
+            "require_all_random_classes": False,
+            **(
+                {"scene_types": ["empty", "uxo_only", "crater_only", "mixed"]}
+                if task == "low_alt_hazards"
+                else {}
+            ),
             "max_attempts_per_object": 100,
             "max_attempts_per_image": 30,
         },
@@ -117,7 +122,7 @@ def _build_root(tmp_path: Path, task: str, count: int = 5) -> Path:
             "extensions": ["png"],
             "allowed_region": (
                 {"mode": "full_image"}
-                if task == "uxo"
+                if task == "low_alt_hazards"
                 else {
                     "mode": "normalized_polygons",
                     "polygons": [[[0, 0.2], [1, 0.2], [1, 0.8], [0, 0.8]]],
@@ -144,7 +149,14 @@ def _build_root(tmp_path: Path, task: str, count: int = 5) -> Path:
     masks_dir.mkdir(parents=True, exist_ok=True)
     _write_background(background_dir / "background_01.png")
     _write_background(background_dir / "background_02.png")
-    colors = ((230, 70, 40), (60, 210, 80), (40, 90, 230), (255, 170, 30))
+    colors = (
+        (230, 70, 40),
+        (60, 210, 80),
+        (40, 90, 230),
+        (255, 170, 30),
+        (170, 70, 220),
+        (50, 190, 190),
+    )
     for class_index, (class_name, class_cfg) in enumerate(classes.items()):
         cutout_dir = root / class_cfg["cutout_dir"]
         for variant in range(3):
@@ -179,38 +191,56 @@ def _assert_yolo_dataset(output: Path, expected_images: int, expected_objects: i
             assert coords[2] > 0 and coords[3] > 0
 
 
-def test_low_alt_generator_writes_five_lossless_yolo_images(tmp_path: Path):
-    config_path = _build_root(tmp_path, "uxo", count=5)
-    generator = SyntheticDatasetGenerator(config_path, expected_task="uxo")
+def test_low_alt_generator_writes_balanced_six_class_yolo_images(tmp_path: Path):
+    config_path = _build_root(tmp_path, "low_alt_hazards", count=8)
+    generator = SyntheticDatasetGenerator(config_path, expected_task="low_alt_hazards")
     summary = generator.run()
-    assert summary.accepted == 5
-    assert summary.train == 4
-    assert summary.val == 1
-    _assert_yolo_dataset(summary.output_dir, expected_images=5, expected_objects=5)
+    assert summary.accepted == 8
+    assert summary.train == 6
+    assert summary.val == 2
+    _assert_yolo_dataset(summary.output_dir, expected_images=8, expected_objects=None)
+    metadata = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in sorted((summary.output_dir / "metadata").glob("*/*.json"))
+    ]
+    assert {item["scene_type"] for item in metadata} == {
+        "empty",
+        "uxo_only",
+        "crater_only",
+        "mixed",
+    }
+    assert any(item["objects"] == [] for item in metadata)
+    for item in metadata:
+        labels = {obj["class_name"] for obj in item["objects"]}
+        if item["scene_type"] == "uxo_only":
+            assert labels <= {"cluster", "dumb", "missile"}
+        elif item["scene_type"] == "crater_only":
+            assert labels <= {"crater_small", "crater_medium", "crater_big"}
+        elif item["scene_type"] == "mixed":
+            assert labels & {"cluster", "dumb", "missile"}
+            assert labels & {"crater_small", "crater_medium", "crater_big"}
+
+    by_background: dict[str, set[str]] = {}
+    for item in metadata:
+        by_background.setdefault(item["background"], set()).add(item["split"])
+    assert all(len(splits) == 1 for splits in by_background.values())
 
 
-def test_overview_generator_places_five_craters_and_fixed_fire(tmp_path: Path):
-    config_path = _build_root(tmp_path, "overview_damage", count=5)
-    generator = SyntheticDatasetGenerator(config_path, expected_task="overview_damage")
+def test_overview_generator_places_only_fixed_fire_and_balances_empty_images(tmp_path: Path):
+    config_path = _build_root(tmp_path, "overview_fire", count=6)
+    generator = SyntheticDatasetGenerator(config_path, expected_task="overview_fire")
     summary = generator.run()
-    assert summary.accepted == 5
-    _assert_yolo_dataset(summary.output_dir, expected_images=5, expected_objects=None)
+    assert summary.accepted == 6
+    _assert_yolo_dataset(summary.output_dir, expected_images=6, expected_objects=None)
     metadata_paths = sorted((summary.output_dir / "metadata").glob("*/*.json"))
     combinations: set[str] = set()
     for path in metadata_paths:
         payload = json.loads(path.read_text(encoding="utf-8"))
-        random_objects = [obj for obj in payload["objects"] if obj["placement_type"] == "random"]
         fixed_objects = [obj for obj in payload["objects"] if obj["placement_type"] == "fixed"]
-        assert len(random_objects) == 5
-        assert len(fixed_objects) >= 1
-        assert {obj["class_name"] for obj in random_objects} == {
-            "crater_small",
-            "crater_medium",
-            "crater_big",
-        }
-        assert all(obj["class_name"] == "fire" and obj["class_id"] == 3 for obj in fixed_objects)
+        assert all(obj["class_name"] == "fire" and obj["class_id"] == 0 for obj in fixed_objects)
         combinations.add(payload["fixed_combination"])
-    assert len(combinations) == 5
+    assert "EMPTY" in combinations
+    assert any(value != "EMPTY" for value in combinations)
 
 
 def test_alpha_bbox_ignores_transparent_padding():
