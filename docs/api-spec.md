@@ -2,6 +2,20 @@
 
 이 문서는 이미지 입력 감시, event router 호출, JSON 매핑과 서버 전송 사이의 현재 경계를 정의합니다. YOLO, ArUco, SIFT 등 분석 내부 구현은 이 경계 밖입니다.
 
+## 공식 규정과 구현 계약의 구분
+
+`docs/materials/사전교육자료_제8회공군해커톤AI경진대회.pdf`가 확정하는 전송 요구사항은 다음과 같습니다.
+
+- 대시보드는 TCP/IP 기반으로 데이터를 수신합니다.
+- 데이터 형식은 JSON입니다.
+- 지정된 8개 파일명을 사용하고 모든 JSON에 8자리 `mission_code`를 포함합니다.
+- UTF-8, 필수 필드, String/Integer 타입, 지정 enum을 지킵니다.
+- `start.json`은 준비단계에서 1회 전송합니다.
+- 임무 중 나머지 JSON은 순서와 관계없이 중복 전송할 수 있습니다.
+- 최종 착륙 전에 서버가 수신한 데이터만 유효합니다.
+
+PDF는 URL, 포트, HTTP method, multipart field, 응답 형식을 지정하지 않습니다. 이 문서 아래의 `/dashboard_json`, HTTP POST, `multipart/form-data`, `file` 필드는 별도 참고자료에 기반한 현재 adapter 계약이며 현장 공식 샘플이 우선합니다.
+
 ## 0. 실행 설정 계약
 
 기본 실행은 인자 없이 시작할 수 있습니다.
@@ -70,7 +84,16 @@ EventMissionPipeline.process_image(image_path: Path) -> None
 
 각 payload는 `configs/schemas`로 검증된 후 UTF-8 JSON으로 원자적 저장됩니다.
 
+전송 시점은 외부 스키마와 별개로 다음 상태 정책을 따릅니다.
+
+- 첫 overview: `facility_status.json`만 초기 전송
+- 첫 유효 RW/TW 저고도 분석: UXO/폭파구 baseline, `runway_status.json`, `report.json` 전송
+- 이후 폭파구/활주로 변경: crater 2종, runway, report를 함께 갱신
+- 유효 저고도 분석 없이 종료: crater/runway/report를 만들지 않고 임무 불완전 기록
+
 ## 4. Dashboard 전송 계약
+
+### 4.1 현재 HTTP adapter
 
 ```text
 POST <server.dashboard_json_url>
@@ -92,6 +115,18 @@ requests.post(url, files=files, timeout=timeout_sec)
 - 실패한 payload는 pending으로 유지하고 다음 이미지 처리 전 또는 pipeline 종료 시 다시 전송합니다.
 - 성공 파일은 `data/sent`, 실패 파일은 `data/failed`, run별 JSON은 `runs/<run_id>/json`에 보관합니다.
 - `--send`가 없으면 dry-run client가 네트워크를 호출하지 않습니다.
+
+### 4.2 현장 확인 항목
+
+- 실제 서버 URL과 포트
+- HTTP 사용 여부와 method
+- multipart field 이름, 파일명 보존 여부, content type
+- 성공 status code와 response body
+- 연결·응답 timeout과 재시도 허용 횟수
+- 빈 결과 배열과 0 값의 공식 표현
+- enum의 공식 철자
+
+확인 결과가 현재 계약과 다르면 분석 모듈을 수정하지 않고 전송 adapter와 설정만 교체해야 합니다.
 
 ## 5. 현재 제한
 

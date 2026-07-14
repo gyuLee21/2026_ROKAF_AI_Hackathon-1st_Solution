@@ -130,12 +130,12 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 - 이미지 단위 event pipeline
 - `image_router.py`의 overview / geolocate / facility-closeup routing
 - 전체 BEV SIFT cache와 저고도 단일 FLANN/MAGSAC 정합
-- SIFT 위치 판정 후 UXO 또는 시설 파손 detector 선택
+- SIFT 위치 판정 후 low-alt hazards 또는 시설 파손 detector 선택
 - state 변경 시 JSON 전송
 
 ### `bda_pipeline/detectors/sahi_inference.py`
 
-저고도 UXO의 resident YOLO/SAHI 실행 계층입니다.
+저고도 UXO/폭파구 통합 resident YOLO/SAHI 실행 계층입니다.
 
 - 한 원본 이미지를 overlap tile로 분할
 - 지원되는 SAHI 버전에서는 tile batch 추론
@@ -231,14 +231,14 @@ data/calibration/dji_neo2/
 ```text
 data/raw/drone_images/
 ├─ overview/
-├─ low_alt_uxo/
+├─ low_alt_hazards/
 └─ building_exterior/
 ```
 
 역할:
 
 - `overview/`: 고고도 top-view 이미지
-- `low_alt_uxo/`: 저고도 불발탄 탐지 이미지
+- `low_alt_hazards/`: 저고도 불발탄과 폭파구 통합 탐지 이미지
 - `building_exterior/`: 기울어진 짐벌로 촬영한 건물 외벽 파손 이미지
 
 원본은 항상 보존합니다. undistort 결과나 학습 데이터셋과 섞지 않습니다.
@@ -267,7 +267,7 @@ data/raw/drone_images/
 ```text
 data/labeling/
 ├─ dataset1_overview/
-├─ dataset2_low_alt_uxo/
+├─ dataset2_low_alt_hazards/
 └─ dataset3_damage_only/
    ├─ facility_building/       # building bbox 라벨링 작업물
    ├─ facility_condition_raw/  # detector crop 생성 전 근접 원본
@@ -282,7 +282,7 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
-라벨 검수와 train/val 분할이 끝나면 `overview_damage`, `uxo`, `facility_building`, `facility_condition`으로 변환합니다. 시설은 먼저 Roboflow 등에서 원본의 모든 건물을 `building` bbox로 라벨링하고 detector를 학습합니다. 그 weight로 별도의 근접 원본을 crop한 뒤, 사람이 실제 crop을 `normal/damage`로 분류하여 classifier 데이터셋을 만듭니다. 파손 합성 paste는 사용하지 않습니다.
+라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도에는 fire만, 저고도에는 UXO 3종과 폭파구 3종을 라벨링합니다. 시설은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 별도 근접 원본 crop을 사람이 `normal/damage`로 분류합니다.
 
 ### `data/datasets/`
 
@@ -290,8 +290,8 @@ YOLO 학습에 바로 넣는 최종 데이터셋입니다.
 
 ```text
 data/datasets/
-├─ overview_damage/
-├─ uxo/
+├─ overview_fire/
+├─ low_alt_hazards/
 ├─ facility_building/
 └─ facility_condition/
 ```
@@ -327,16 +327,16 @@ facility_condition/
 
 ```text
 models/
-├─ overview_damage/
-├─ uxo/
+├─ overview_fire/
+├─ low_alt_hazards/
 ├─ facility_building/
 └─ facility_condition/
 ```
 
 역할:
 
-- `models/overview_damage/best.pt`: 고고도 전체 BEV의 crater_small/crater_medium/crater_big/fire 4-class 모델
-- `models/uxo/best.pt`: 불발탄 탐지 모델
+- `models/overview_fire/best.pt`: 고고도 전체 BEV의 fire 단일 클래스 모델
+- `models/low_alt_hazards/best.pt`: 저고도 UXO 3종과 폭파구 3종 통합 SAHI 모델
 - `models/facility_building/best.pt`: 단일 클래스 building detection 모델
 - `models/facility_condition/best.pt`: normal/damage YOLO classification 모델
 

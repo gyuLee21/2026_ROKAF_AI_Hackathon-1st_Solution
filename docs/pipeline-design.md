@@ -108,36 +108,32 @@ BEV map은 실제로 평면화하고 resampling한 NumPy/OpenCV 이미지이며,
 첫 유효 overview
 -> 4000x3200 기준 BEV 생성
 -> CPU: 전체 BEV SIFT descriptor/FLANN index 1회 생성
-   + GPU: BEV 전체 overview_damage YOLO 1회 실행
+   + GPU: BEV 전체 overview_fire YOLO 1회 실행
 -> 둘 다 성공하면 기준 map과 탐지 결과 확정
 
 후속 overview
 -> 현재 이미지의 ArUco Homography만 계산
 -> 고정 좌표계와 같은 4000x3200 임시 BEV 생성
--> overview_damage YOLO만 다시 실행
+-> overview_fire YOLO만 다시 실행
 -> 기준 BEV, map version, SIFT/FLANN cache는 유지
 ```
 
-고고도 학습 모델 `overview_damage`의 클래스는 정확히 네 개입니다.
+고고도 학습 모델 `overview_fire`의 클래스는 정확히 하나입니다.
 
 ```text
-class 0: crater_small
-class 1: crater_medium
-class 2: crater_big
-class 3: fire
+class 0: fire
 ```
 
-- `crater_small/medium/big`: bbox 중심이 RW/TW polygon 안에 있을 때만 반영합니다. 클래스 suffix를 JSON의 `size`로 직접 매핑합니다.
 - `fire`: bbox 중심이 FA polygon 안에 있을 때만 해당 시설의 `fire` 상태로 반영합니다. 탐지되지 않은 시설은 JSON 생성 시 `normal` 기본값을 채웁니다.
 - 건물 외벽 `destroy`는 이 모델이 아니라 별도의 2장 촬영 `facility_closeup` flow에서 판정합니다.
 
-폭파구별 모양 차이까지 모델이 학습하도록 크기 클래스를 분리합니다. BEV bbox의 world cm 면적은 `bbox_geometry_size_estimate`와 모델 클래스의 일치 여부를 디버그 메타데이터로 남기지만 최종 `size`를 바꾸지는 않습니다. 고고도 overview에는 SAHI나 tile inference를 사용하지 않으며, 4000x3200 BEV 전체를 설정된 `imgsz`로 한 번 추론합니다. 실제 데이터 검증 결과 small/medium/big 혼동이 크면 그때 촬영 고도, `imgsz`, 학습 augmentation 또는 후처리 보강을 조정합니다.
+고고도 overview에는 SAHI나 tile inference를 사용하지 않으며 4000x3200 BEV 전체를 설정된 `imgsz`로 한 번 추론합니다. 이 흐름은 기준 map 생성과 시설 화재 상태만 담당하고 폭파구 상태나 활주로 길이를 갱신하지 않습니다.
 
 모델의 공통 `conf` 아래에서 클래스별 threshold를 적용할 수 있습니다. threshold는 `configs/model_paths.yaml`에 있으며, 모델 호출에는 가장 낮은 threshold를 사용하고 detector wrapper가 원래 class label별로 최종 필터링합니다. 따라서 `fire`만 높이거나 UXO 종류별로 다르게 조절해도 다른 클래스 후보가 모델 내부에서 먼저 제거되지 않습니다. 숫자는 현장 검증 전 임의로 크게 올리지 않습니다.
 
-### 5. 저고도 위치 정합과 UXO Flow
+### 5. 저고도 위치 정합과 UXO/폭파구 통합 Flow
 
-저고도 사진은 YOLO 입력용으로 BEV 평면화하지 않습니다. 작은 UXO가 `warpPerspective` 보간으로 흐려질 수 있기 때문입니다. 다만 위치 확인을 위한 Homography는 필요합니다.
+저고도 사진은 YOLO 입력용으로 BEV 평면화하지 않습니다. 작은 UXO와 폭파구 경계가 `warpPerspective` 보간으로 흐려질 수 있기 때문입니다. 위치 확인과 world geometry 진단에는 Homography를 사용합니다.
 
 ```text
 undistorted low-alt image
@@ -197,13 +193,13 @@ LoFTR는 keypoint detector 없이 두 이미지의 dense correspondence를 coars
 ```text
 CPU SIFT/MAGSAC 완료
 -> 이미지 중심 map 좌표와 zone 확인
--> RW/TW일 때만 GPU UXO SAHI 실행
--> UXO bbox center를 H_low_to_map으로 map/world 좌표 변환
--> RW/TW polygon 내부 detection만 accept
+-> RW/TW일 때만 GPU low_alt_hazards SAHI를 한 번 실행
+-> UXO bbox center와 폭파구 bbox center/네 모서리를 H_low_to_map으로 변환
+-> RW/TW polygon 내부 UXO/폭파구만 accept
 -> MissionState에 병합
 ```
 
-즉 `SIFT -> UXO SAHI` 순차 실행입니다. 이전에 고려했던 SIFT/YOLO 동시 실행은 제거했습니다. 먼저 위치를 알아야 UXO와 시설 파손 중 올바른 모델 하나만 실행할 수 있기 때문입니다.
+즉 `SIFT -> low_alt_hazards SAHI` 순차 실행입니다. 통합 모델 클래스는 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서이며 모델 클래스가 폭파구 최종 크기를 결정합니다. world bbox 면적은 일치 여부를 확인하는 진단 metadata로만 사용합니다.
 
 ### 6. 시설 외벽 파손 2장 촬영 Flow
 
@@ -266,15 +262,15 @@ facility close-up에는 SAHI를 사용하지 않습니다. building은 작은 �
 네 weight는 서로 독립적이며 `start.json` 전에 각각 한 번 로드하고 warm-up합니다.
 
 ```text
-overview_damage     models/overview_damage/best.pt
-uxo                 models/uxo/best.pt
+overview_fire       models/overview_fire/best.pt
+low_alt_hazards     models/low_alt_hazards/best.pt
 facility_building   models/facility_building/best.pt
 facility_condition  models/facility_condition/best.pt
 ```
 
-UXO의 tile 생성과 병합만 `SahiInferenceEngine`이 담당합니다. 시설 두 모델은 `ResidentUltralyticsModel`을 통해 full-frame detection과 crop classification을 수행합니다. `FacilityCloseupDetector`는 두 모델의 결과를 조합하지만 모델 자체, 학습 데이터, weight, class map은 공유하지 않습니다.
+저고도 UXO/폭파구 통합 tile 생성과 병합은 `SahiInferenceEngine`이 담당합니다. 시설 두 모델은 `ResidentUltralyticsModel`을 통해 full-frame detection과 crop classification을 수행합니다.
 
-기본 lifecycle은 네 모델을 모두 resident로 유지합니다. overview s + UXO m + building n + condition n-cls의 raw parameter는 약 3,510만 개이며, FP16 parameter만 계산하면 약 70MB입니다. 실제 사용량에는 module buffer, CUDA context와 allocator cache가 더해지지만, UXO SAHI activation이 idle model weight보다 큰 변동 요인입니다. 따라서 overview를 첫 저고도 사진에서 내리는 phase swap은 기본값으로 사용하지 않습니다. 실제 GPU benchmark에서 resident model 때문에 batch 1도 OOM인 경우에만 unload hook을 추가합니다.
+기본 lifecycle은 네 모델을 모두 resident로 유지합니다. overview fire s + low-alt hazards m + building n + condition n-cls 조합이며, 저고도 SAHI activation이 idle model weight보다 큰 변동 요인입니다.
 
 4000x3000 이미지는 1024 tile, overlap 20%에서 대략 20개 tile이 되고, batch 4면 약 5번의 tile forward로 처리됩니다. SAHI는 batch 4에서 CUDA OOM이 나면 2와 1로 자동 재시도하고, 추가 standard full-frame prediction은 기본적으로 끕니다. batch 1까지 실패하면 full-frame fallback으로 탐지 정확도를 조용히 낮추지 않고 해당 image를 실패 처리합니다.
 
@@ -296,8 +292,8 @@ CPU/GPU 실행 원칙:
 
 - undistort와 SIFT/MAGSAC은 CPU 단계입니다.
 - 최초 overview의 전역 SIFT cache 생성은 overview GPU 추론과 겹쳐 실행합니다.
-- 위치 판정 후 UXO 모델 또는 시설 building+condition 모델 묶음만 실행합니다.
-- crater/fire 통합 overview 모델은 overview flow에서만 실행합니다.
+- 위치 판정 후 low-alt hazards 모델 또는 시설 building+condition 모델 묶음만 실행합니다.
+- fire 단일 overview 모델은 overview flow에서만 실행합니다.
 - detector 모델은 실전 시작 전에 warm-up하고 메모리에 유지해 매 사진마다 다시 로드하지 않습니다.
 - 정합 실패, FA 위치 확인샷, map 밖 사진에는 불필요한 GPU 추론을 실행하지 않습니다.
 
@@ -312,7 +308,7 @@ CPU/GPU 실행 원칙:
 
 즉 cluster는 객체 자체를 새로 생성하는 알고리즘이 아니라, overlap 촬영에서 같은 불발탄에 대한 여러 양성 관측을 묶는 state 단위입니다. 현재 정책은 positive-only이며 시간상 나중 사진을 자동 우선하지 않습니다.
 
-폭파구도 positive-only입니다. 후속 overview가 비어 있거나 더 약한 confidence를 내더라도 기존 양성을 지우지 않으며, 같은 zone에서 더 높은 confidence의 관측만 대표 크기/위치를 교체합니다. 대회 최대 5개와 zone당 1개 제한은 계속 적용합니다.
+폭파구도 positive-only입니다. 후속 저고도 사진이 비어 있어도 기존 양성을 지우지 않습니다. 같은 zone의 후보는 정합 inlier 수, confidence, 낮은 reprojection error 순으로 최선 관측을 선택하며 전체 최대 5개와 zone당 1개 제한을 적용합니다.
 
 ### 9. MissionState와 변경 JSON 전송
 
@@ -364,7 +360,7 @@ state update
 - 활주로 UXO 개수 변경: `uxo_count.json`
 - 폭파구 변경: `crater_detect.json`, `crater_count.json`, `runway_status.json`
 - 시설 상태 변경: `facility_status.json`
-- 첫 overview에서 보고서 필수 정보가 완성되거나, 이후 활주로 폭파구 개수/가용 길이/상태/운용 여부가 변경: `report.json`
+- 첫 유효 RW/TW 저고도 분석에서 baseline을 전송하고, 이후 폭파구 개수/가용 길이/상태/운용 여부가 변경되면 `report.json`을 함께 갱신
 
 `report.json`은 파일 이벤트 자체가 아니라 보고서에 실제로 포함되는 규칙 기반 값의 signature를 비교한다. 보고 시각은 생성된 문장에는 포함하지만 signature에서는 제외하여, 시간이 흘렀다는 이유로 Gemini를 다시 호출하지 않는다. 현재 보고서에 포함되지 않는 시설/UXO state만 바뀐 경우에도 재전송하지 않는다.
 
@@ -394,7 +390,7 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 - marker ID와 실제 좌표는 config에서 변경
 - RW/TW/FA polygon은 field map config에서 변경
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 config에서 변경
-- UXO SAHI tile/batch/confidence와 시설 full-frame/classification 설정은 config에서 변경
+- low-alt hazards SAHI tile/batch/클래스별 confidence와 시설 full-frame/classification 설정은 config에서 변경
 - detector는 공통 interface 뒤에 두어 모델 교체가 router에 영향을 주지 않게 함
 - router는 flow 선택만 하고 vision/model/JSON 세부 로직을 갖지 않음
 - training과 calibration은 main event pipeline에서 import하거나 실행하지 않음
@@ -408,7 +404,7 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 1. overview의 실제 경기장 ArUco ID/좌표와 polygon 확정
 2. 실제 저고도 사진으로 SIFT/MAGSAC threshold 검증
 3. overview 화재 manifest 검증으로 구역 단위 recall이 거의 100%인지 확인
-4. 모델별 클래스 threshold, UXO SAHI batch, 시설 full-frame/SAHI benchmark
+4. 모델별 클래스 threshold, low-alt hazards SAHI batch, 시설 full-frame benchmark
 5. facility target 취소/만료 및 잘못된 촬영 순서 복구
 6. 실패 JSON과 마지막 성공 hash의 디스크 영속화
 
@@ -475,11 +471,11 @@ BEV map은 이후 low-alt 사진과 SIFT/MAGSAC 정합할 기준 이미지입니
 
 ### 2. Low-Alt 이미지는 YOLO 전에 BEV warp하지 않는다
 
-저고도 UXO 탐지에서는 이미지를 `warpPerspective`로 펴서 YOLO에 넣지 않습니다.
+저고도 UXO/폭파구 통합 탐지에서는 이미지를 `warpPerspective`로 펴서 YOLO에 넣지 않습니다.
 
 이유:
 
-- UXO는 작고, BEV warp는 보간을 일으킵니다.
+- UXO는 작고 폭파구 경계도 크기 진단에 쓰이므로 BEV warp 보간을 피합니다.
 - 작은 물체가 흐려지거나 찌그러질 수 있습니다.
 - YOLO 학습/추론 시점이 달라지면 성능이 흔들릴 수 있습니다.
 
@@ -610,16 +606,15 @@ bda_pipeline/
 │     - world cm 좌표를 RW/TW/FA zone으로 변환
 │
 ├─ detectors/
-│  ├─ overview_damage_detector.py
-│  │  - 고정 BEV 전체에서 crater 3종/fire 네 클래스 탐지
-│  │  - crater class-to-size와 fire 시설 zone 변환
+│  ├─ overview_fire_detector.py
+│  │  - 고정 BEV 전체에서 fire 단일 클래스 탐지
+│  │  - FA 구역의 fire 시설 상태만 변환
 │  ├─ crater_sizing.py
 │  │  - bbox 모서리의 world cm 변환 및 크기 규칙
 │  ├─ facility_closeup_detector.py
 │  │  - 근접 사각(오블리크) 파손 이진 탐지, zone은 pending target에서 가져옴
-│  ├─ uxo_detector.py
-│  └─ sahi_uxo_detector.py
-│     - low-alt UXO sliced inference wrapper
+│  └─ sahi_low_alt_hazards_detector.py
+│     - low-alt UXO/폭파구 6-class sliced inference wrapper
 │
 ├─ analysis/
 │  - MissionResult를 대회 JSON 값으로 분석
@@ -682,11 +677,11 @@ low-alt (ArUco 4개 없음):
     - 현재 사진을 시설 위치 확인샷으로 기록
     - 다음 비-overview 이미지 한 장을 해당 FA의 close-up으로 예약
 8b. RW/TW zone:
-    - UXO SAHI 실행
-    - bbox center를 H_low_to_world_cm으로 변환
-    - RW/TW polygon 내부만 accept, UXO cluster state 갱신
+    - low_alt_hazards SAHI를 한 번 실행
+    - UXO 중심과 폭파구 중심/네 모서리를 H_low_to_world_cm으로 변환
+    - RW/TW 내부만 accept하고 UXO cluster/폭파구/활주로 state 갱신
 8c. 그 외 zone: detector 실행 없이 종료
-9. 예약된 다음 이미지에서는 SIFT 없이 facility-closeup SAHI 실행
+9. 예약된 다음 이미지에서는 SIFT 없이 facility-closeup 2단계 추론 실행
 10. 변경 JSON만 저장/전송
 ```
 
@@ -717,7 +712,7 @@ event_pipeline:
       slice_height: 1024
       slice_width: 1024
       batch_size: 4
-  sahi_uxo:
+  sahi_low_alt_hazards:
     slice_height: 1024
     slice_width: 1024
     conf: 0.20
@@ -741,8 +736,8 @@ ArUco 위치, RW/TW/FA polygon, 실제 활주로 길이 단위를 여기서 조�
 현재 구조는 이미지를 ArUco marker 검출 결과만으로 두 갈래로 분기한다.
 
 ```text
-image -> ArUco 4개 검출? -> overview (overview_damage의 crater/fire 실행)
-       -> 아니면       -> low-alt (SIFT/MAGSAC 정합 -> UXO detector)
+image -> ArUco 4개 검출? -> overview (overview_fire 실행)
+       -> 아니면       -> low-alt (SIFT/MAGSAC 정합 -> low_alt_hazards detector)
 ```
 
 문제: 당시에는 시설 상태를 overview 전용 모델 하나로 처리하려 했다. 2026-07-10 팀 회의 결론상, 시설물 옆면 파손은 top-down 이미지만으로는 잘 안 보이고 근접 사각 촬영이 있어야 판정 가능하다. 현행 설계에서는 overview의 `fire`와 근접 촬영의 `destroy`를 분리한다.
@@ -782,11 +777,11 @@ DJI Neo2 실촬영 샘플이 아직 없어 EXIF/XMP에 gimbal pitch가 기록되
 image
 -> ArUco 4개 검출? -> overview
 -> 아니면: low_alt_registration 시도
-   -> 정합 성공(ok=True) -> 기존 low-alt(UXO) 처리
+   -> 정합 성공(ok=True) -> low-alt hazards 처리
    -> 정합 실패(ok=False) -> facility_closeup 처리 (1차 판별)
 ```
 
-정합 실패 기준만으로 오탐(진짜 저고도 UXO 사진인데 정합 실패)이 많이 발생하면, 그때 LSD 기반 수직 소실점 pitch 추정을 보조 신호로 추가 검토. gimbal 메타데이터가 있으면 이 전체를 대체.
+정합 실패 기준만으로 오탐(진짜 저고도 RW/TW 사진인데 정합 실패)이 많이 발생하면, 그때 LSD 기반 수직 소실점 pitch 추정을 보조 신호로 추가 검토. gimbal 메타데이터가 있으면 이 전체를 대체.
 
 ### facility_closeup 처리: 건물 외형 식별 방식 반려, "직전 수직 확인샷" 방식으로 확정 (2026-07-11)
 
@@ -807,13 +802,11 @@ image
    -> 유효한 최근 위치가 없으면 zone 판정 불가로 로그만 남기고 스킵
 ```
 
-### 버그 수정: overview 재실행이 facility_closeup 판정을 지우는 문제 (2026-07-11)
+### 시설 상태 병합 정책
 
 규정: "파손과 화재가 동시에 발생한 시설물은 화재 상태로 최종 판정" (rules-summary.md). `configs/class_map.yaml`의 `facility.status_priority`(fire=3 > destroy=2 > normal=1)로 이를 구현했고, `MissionState.apply_facility_closeup()`은 이미 이 우선순위로 다운그레이드를 막는다.
 
-문제는 `MissionState.update_overview_detections()`가 매 overview 이미지마다 `self.facilities = facilities`로 **리스트를 통째로 교체**했다는 점이다. facility_closeup이 어떤 zone을 destroy/fire로 판정해둬도, overview가 top-down에서는 옆면 파손/화재를 볼 수 없어 그 zone을 다시 normal로 보고하면 다음 overview 처리에서 통째 교체로 인해 destroy/fire 판정이 조용히 사라졌다.
-
-수정: `update_overview_detections`가 새 overview 결과를 zone 단위로 기존 상태와 병합(`_merge_facility_detections`, 우선순위가 낮은 새 관측은 버림)하도록 변경. crater는 overview가 유일한 소스라 기존처럼 통째 교체 유지. 우선순위 병합 로직은 `apply_facility_closeup`과 `_facility_status_priority()`를 공유해 중복 없이 한 곳에서 관리한다.
+`MissionState.update_overview_fire_detections()`는 고고도 fire 양성만 zone 단위로 기존 시설 상태와 병합합니다. `apply_facility_closeup`과 `_facility_status_priority()`가 같은 `fire > destroy > normal` 우선순위를 사용하므로 후속 overview가 근접 촬영 판정을 낮추지 않습니다. 폭파구는 이 메서드에서 취급하지 않고 저고도 `update_craters()`만 갱신합니다.
 
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
@@ -863,7 +856,7 @@ bda_pipeline/pipeline/event_pipeline.py
 6. 예약된 facility target이 있으면 다음 사진을 facility-closeup flow로 전달
 7. 예약이 없으면 SIFT/MAGSAC 정합 시도
 8. 정합 위치가 FA이면 다음 사진을 해당 FA 근접샷으로 예약
-9. 정합 위치가 RW/TW이면 UXO SAHI flow 실행
+9. 정합 위치가 RW/TW이면 low-alt hazards SAHI flow 실행
 10. 정합 실패면 detector를 실행하지 않고 로그 저장
 ```
 
@@ -879,7 +872,7 @@ new image
    -> ArUco 4개 미검출 + 예약 없음
       -> SIFT/MAGSAC geolocation
          -> FA: 다음 사진을 facility close-up으로 예약
-         -> RW/TW: low-alt UXO SAHI flow
+         -> RW/TW: low-alt UXO/폭파구 통합 SAHI flow
          -> 정합 실패/기타 구역: detector 없이 종료
 ```
 
@@ -1126,12 +1119,11 @@ Facility:
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
 | 전체 BEV SIFT cache | 구현 | map 갱신 시 descriptor/FLANN index 1회 생성 |
 | 단일 global map 정합 | 구현 | 저고도 사진마다 FLANN/MAGSAC 각 1회 |
-| overview 화재/폭파구 YOLO | 구현 | 전체 BEV 4-class 추론 후 fire는 FA, crater는 RW/TW로 필터 |
-| overview UXO 선택 탐지 | 미구현 | 추후 optional detector dispatch |
-| low-alt UXO YOLO + SAHI | 구현 | `SahiUXODetector` |
+| overview 화재 YOLO | 구현 | 전체 BEV fire 단일 클래스 추론 후 FA만 반영 |
+| low-alt UXO/폭파구 YOLO + SAHI | 구현 | `SahiLowAltHazardsDetector` 6클래스 단일 pass |
 | low-alt SIFT + USAC_MAGSAC | 구현 | `LowAltRegistrar` |
-| bbox center map 좌표 변환 | 구현 | `H_low_to_world_cm` 사용 |
-| RW/TW 내부 UXO만 반영 | 구현 | zone prefix filter |
+| bbox map 좌표 변환 | 구현 | UXO 중심과 폭파구 중심/네 모서리에 `H_low_to_world_cm` 사용 |
+| RW/TW 내부 hazard만 반영 | 구현 | zone prefix filter |
 | overlap 이미지 UXO merge | 구현 | 같은 zone의 양성 관측을 하나의 cluster로 병합 |
 | 한 구간 UXO 최대 1개 | 구현 | `uxo_one_per_zone: true` |
 | 변경 시 JSON 재전송 | 구현 | 성공 hash 비교, 실패 payload pending 재시도 |

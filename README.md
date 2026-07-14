@@ -38,8 +38,8 @@ teamaf/
 │  ├─ failed/
 │  └─ archive/
 ├─ models/                # 학습 완료 모델 best.pt
-│  ├─ overview_damage/
-│  ├─ uxo/
+│  ├─ overview_fire/
+│  ├─ low_alt_hazards/
 │  ├─ facility_building/
 │  └─ facility_condition/
 ├─ docs/
@@ -121,7 +121,7 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 7. 실전 입력 이미지가 없으면 오류 종료; 전용 `dry_run`만 synthetic image 사용
 8. ArUco marker 탐지 및 Homography 계산
 9. 실패 시 cache 또는 image-size fallback 사용
-10. route에 맞는 overview_damage/UXO 또는 시설 2단계 추론 실행
+10. route에 맞는 overview_fire/low_alt_hazards 또는 시설 2단계 추론 실행
 11. 모델 파일 누락/로드 실패 시 오류 종료; 가짜 탐지 결과 생성 금지
 12. bbox 중심 pixel 좌표를 world coordinate로 변환
 13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
@@ -202,7 +202,7 @@ python -m bda_pipeline.app.run_mission --mission-code LKUSDC8O --source adb --dr
 
 두 모드는 동시에 실행되지 않습니다. 실제 대회는 event mode를 기준으로 합니다.
 
-event mode는 첫 overview 분석 후, 그리고 후속 overview에서 활주로 폭파구/가용 길이가 바뀌었을 때 50~100자 보고서를 갱신합니다. 실전 기본값은 Gemini 사용이며, 코드가 먼저 보고 시각, 폭파구 개수, 가용 길이, 상태/운용 여부와 유효한 template을 확정합니다. Gemini는 별도 worker에서 실행되므로 API 지연 중에도 다음 사진을 처리하고, API 실패나 규격 위반 시 template을 유지합니다.
+event mode는 첫 overview에서 `facility_status.json`만 초기 전송합니다. 첫 유효 RW/TW 저고도 분석부터 UXO/폭파구 baseline, 활주로 길이와 보고서를 만들고 이후 저고도 폭파구/가용 길이가 바뀔 때 보고서를 갱신합니다. 저고도 분석 없이 종료하면 0개나 전체 길이를 추정 전송하지 않고 임무 불완전으로 처리합니다. Gemini는 별도 worker에서 실행되므로 API 지연 중에도 다음 사진을 처리합니다.
 
 자세한 좌표계, BEV map, low-alt Homography, undistort 사용 원칙, 현재 코드 구조, 목표 운영 시나리오, 구현 커버리지는 `docs/pipeline-design.md`에 계속 추적합니다.
 
@@ -232,9 +232,9 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> H_overview_to_map 계산
       -> BEV map 생성
       -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
-      -> BEV 전체에서 crater_small/crater_medium/crater_big/fire 4-class 분석
+      -> BEV 전체에서 overview_fire의 fire 단일 클래스 분석
       -> 고고도 overview에는 SAHI/tile inference를 사용하지 않음
-      -> state 변경 시 관련 JSON만 전송
+      -> FA 구역 화재만 시설 state에 반영하고 facility_status만 초기 전송
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
@@ -249,20 +249,20 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> SIFT + USAC_MAGSAC으로 H_low_to_map 계산
       -> 정합 실패면 detector를 실행하지 않고 geo_failed 기록
       -> 이미지 중심이 FA이면 다음 비-overview 이미지 1장을 근접샷으로 예약
-      -> 이미지 중심이 RW/TW이면 UXO SAHI 실행
-      -> UXO bbox 중심만 H_low_to_map으로 map 좌표 변환
-      -> RW/TW polygon 내부 UXO만 state 반영 및 변경 JSON 전송
+      -> 이미지 중심이 RW/TW이면 low_alt_hazards SAHI를 한 번 실행
+      -> UXO 중심과 폭파구 중심/네 모서리를 같은 H_low_to_map으로 변환
+      -> RW/TW 내부 UXO/폭파구만 누적하고 활주로 길이 및 관련 JSON 갱신
 ```
 
 중요한 구분:
 
 - overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
 - DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 기본 scale 8에서 실제 4000x3200(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
-- low-alt 이미지는 UXO YOLO 전에 BEV로 펴지 않습니다. 작은 UXO가 보간으로 흐려질 수 있기 때문입니다.
+- low-alt 이미지는 통합 hazard YOLO 전에 BEV로 펴지 않습니다. 작은 객체가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
-- UXO만 `event_pipeline.sahi_uxo`의 SAHI를 사용합니다. 시설 근접샷은 건물이 큰 객체이므로 full-frame building detection 후 선택 crop을 classification하며 SAHI를 사용하지 않습니다.
+- UXO 3종과 폭파구 3종은 `event_pipeline.sahi_low_alt_hazards`의 단일 SAHI 추론을 공유합니다. 시설 근접샷은 full-frame building detection 후 선택 crop을 classification하며 SAHI를 사용하지 않습니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
 
@@ -307,8 +307,8 @@ python -m bda_pipeline.app.prepare --dry-run
 
 ```bash
 python -m bda_pipeline.app.undistort_images \
-  --input data/raw/drone_images/low_alt_uxo \
-  --output data/processed/undistorted/dji_neo2/low_alt_uxo
+  --input data/raw/drone_images/low_alt_hazards \
+  --output data/processed/undistorted/dji_neo2/low_alt_hazards
 ```
 
 실제 mission pipeline은 calibration을 새로 계산하지 않습니다. `configs/camera/dji_neo2.yaml`을 읽어 이미지 수신 직후 항상 undistort합니다. 현재 `required: true`이므로 profile이 없거나 손상되면 raw 이미지로 추론하지 않고 해당 이미지 처리를 실패시킵니다.
@@ -320,13 +320,13 @@ python -m bda_pipeline.app.undistort_images \
 학습 설정은 `configs/training.yaml`에 있습니다. 기본 데이터셋 위치는 아래와 같습니다.
 
 ```text
-data/datasets/overview_damage/data.yaml
-data/datasets/uxo/data.yaml
+data/datasets/overview_fire/data.yaml
+data/datasets/low_alt_hazards/data.yaml
 data/datasets/facility_building/data.yaml
 data/datasets/facility_condition/
 ```
 
-`overview_damage`, `uxo`, `facility_building`은 일반적인 Ultralytics detection 형식을 사용합니다.
+`overview_fire`, `low_alt_hazards`, `facility_building`은 일반적인 Ultralytics detection 형식을 사용합니다.
 
 ```text
 dataset/
@@ -375,8 +375,8 @@ python -m bda_pipeline.app.prepare_facility_crops \
 학습 계획만 확인:
 
 ```bash
-python -m bda_pipeline.app.train_models --task overview_damage --dry-run --skip-data-check
-python -m bda_pipeline.app.train_models --task uxo --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task overview_fire --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task low_alt_hazards --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task facility_building --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task facility_condition --dry-run --skip-data-check
 ```
@@ -384,8 +384,8 @@ python -m bda_pipeline.app.train_models --task facility_condition --dry-run --sk
 특정 모델만 학습:
 
 ```bash
-python -m bda_pipeline.app.train_models --task overview_damage --data-path data/datasets/overview_damage/data.yaml
-python -m bda_pipeline.app.train_models --task uxo --data-path data/datasets/uxo/data.yaml
+python -m bda_pipeline.app.train_models --task overview_fire --data-path data/datasets/overview_fire/data.yaml
+python -m bda_pipeline.app.train_models --task low_alt_hazards --data-path data/datasets/low_alt_hazards/data.yaml
 python -m bda_pipeline.app.train_models --task facility_building --data-path data/datasets/facility_building/data.yaml
 python -m bda_pipeline.app.train_models --task facility_condition --data-path data/datasets/facility_condition
 ```
@@ -399,26 +399,23 @@ python -m bda_pipeline.app.train_models --task all
 학습이 끝나면 각 모델의 `best.pt`가 자동으로 아래 위치에 복사됩니다.
 
 ```text
-models/overview_damage/best.pt
-models/uxo/best.pt
+models/overview_fire/best.pt
+models/low_alt_hazards/best.pt
 models/facility_building/best.pt
 models/facility_condition/best.pt
 ```
 
-`overview_damage` 데이터셋은 아래 네 YOLO 클래스를 사용합니다.
+`overview_fire`는 한 클래스만 사용합니다.
 
 ```yaml
-0: crater_small
-1: crater_medium
-2: crater_big
-3: fire
+0: fire
 ```
 
-폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정합니다. BEV bbox의 cm 면적은 현장 오분류 분석용 메타데이터로만 기록하며 모델 판정을 덮어쓰지 않습니다. 고고도 overview는 SAHI나 tile 분할 없이 실제로 생성된 4000x3200 BEV 이미지 전체를 한 번 추론합니다. 첫 유효 overview만 저고도 정합 기준 map으로 고정되고, 이후 overview는 기준 map을 바꾸지 않은 채 같은 4-class 모델로 재탐지만 수행합니다.
+`low_alt_hazards` 클래스는 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서입니다. 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정하며 world bbox 면적은 진단 metadata로만 기록합니다. 고고도 overview는 SAHI 없이 4000x3200 BEV 전체를 한 번 추론하고 저고도 정합 기준 map으로 사용합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 overview `1280`, UXO `1024`, building detector `640`, condition classifier `512`입니다. 대회 기본 weight는 overview `yolo26s`, UXO `yolo26m`, building `yolo26n`, condition `yolo26n-cls`로 명시돼 있습니다. 네 weight는 FP16으로 `start.json` 전에 warm-up한 뒤 GPU에 계속 상주시킵니다.
+현재 입력 크기는 overview fire `1280`, low-alt hazards `1024`, building detector `640`, condition classifier `512`입니다. 기본 weight는 각각 `yolo26s`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 `start.json` 전에 warm-up합니다.
 
 네 모델을 임무 중 교체하지 않는 이유는 이 조합의 raw parameter가 약 3,510만 개라 FP16 weight 자체는 약 70MB 수준이고, 실제 VRAM 위험은 idle weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
 
@@ -429,15 +426,15 @@ models/facility_condition/best.pt
 전체 mission을 실행하지 않고 모델 하나만 GPU에 로드해, 실전과 같은 전처리와 추론 결과를 확인할 수 있습니다.
 
 ```bash
-python -m bda_pipeline.app.benchmark_model --task overview_damage --images data/datasets/overview_damage/images/val
-python -m bda_pipeline.app.benchmark_model --task uxo --images data/datasets/uxo/images/val
+python -m bda_pipeline.app.benchmark_model --task overview_fire --images data/datasets/overview_fire/images/val
+python -m bda_pipeline.app.benchmark_model --task low_alt_hazards --images data/datasets/low_alt_hazards/images/val
 python -m bda_pipeline.app.benchmark_model --task facility_building --images data/datasets/facility_building/images/val
 python -m bda_pipeline.app.benchmark_model --task facility_condition --images data/datasets/facility_condition/val
 python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/labeling/facility_closeup_test
 ```
 
-- `overview_damage`: undistort → ArUco 4개 검출 → 4000x3200 BEV → overview YOLO
-- `uxo`: undistort → 실전 SAHI 설정 → UXO YOLO
+- `overview_fire`: undistort → ArUco 4개 검출 → 4000x3200 BEV → fire YOLO
+- `low_alt_hazards`: undistort → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
 - `facility_building`: undistort → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
 - `facility_closeup`: undistort → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → 정사각형 padding → classification
@@ -448,7 +445,7 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 
 학습, 모델별 추론, ArUco/BEV, 저고도 SIFT 위치, UXO 전체-map 좌표, 촬영 라우팅, UXO dataset tiling을 전체 파이프라인과 분리해 단계별로 확인하려면 [field_workbench/README.md](field_workbench/README.md)를 사용합니다. 이 도구들은 서버나 MissionState를 실행하지 않고 annotated 이미지와 JSON 결과만 저장합니다.
 
-합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 이 도구는 overview의 `crater_small/crater_medium/crater_big/fire`와 저고도 UXO 3종만 생성하며, 시설 정상/파손 합성이나 paste 증강은 제공하지 않습니다.
+합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 이 도구는 고고도 fire 단일 클래스와 저고도 UXO/폭파구 6클래스를 생성하며 시설 정상/파손 합성은 제공하지 않습니다.
 
 ### 현장 overview 화재 recall 검증
 
