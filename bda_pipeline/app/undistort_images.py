@@ -14,7 +14,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Undistort an image folder with a stored camera profile.")
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, default=Path("data/processed/undistorted/dji_neo2"))
-    parser.add_argument("--profile", type=Path, default=Path("configs/camera/dji_neo2.yaml"))
+    parser.add_argument("--profile", type=Path, default=Path("configs/camera/optional_profile.yaml"))
     parser.add_argument("--recursive", action="store_true")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--dry-run", action="store_true")

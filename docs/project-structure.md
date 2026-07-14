@@ -88,12 +88,12 @@ validate_overview_fire.py
 
 ```text
 run_mission.py는 camera calibration 자체를 계산하지 않는다.
-run_mission.py는 저장된 camera profile을 읽어서 이미지 수신 직후 undistort 전처리만 수행한다.
+run_mission.py는 기본 설정에서 camera profile을 읽지 않고 원본 이미지를 그대로 사용한다.
 ```
 
 ### `bda_pipeline/calibration/`
 
-드론 카메라 렌즈 왜곡 보정값을 구하고 적용하는 사전 준비 로직을 둘 경로입니다.
+드론 카메라 렌즈 왜곡 보정값을 별도 실험할 때 쓰는 선택 도구 경로입니다. 기본 mission pipeline에서는 사용하지 않습니다.
 
 구현 파일:
 
@@ -107,10 +107,10 @@ undistort.py
 
 - 체커보드 또는 ChArUco 이미지에서 camera matrix `K` 계산
 - distortion coefficients `D` 계산
-- `configs/camera/dji_neo2.yaml` 저장/로드
+- 선택 camera profile 저장/로드
 - 저장된 profile로 이미지 undistort
 
-현재 기본 구현은 9x6 inner-corner checkerboard와 최소 15장의 유효 이미지를 사용합니다. ChArUco는 추후 필요 시 확장합니다.
+현재 기본 구현은 9x6 inner-corner checkerboard와 최소 15장의 유효 이미지를 지원하지만, 대회 운영 준비에는 이 과정이 필요하지 않습니다.
 
 이 경로는 mission 판단 로직, YOLO detector, JSON 생성 로직과 분리합니다.
 
@@ -157,31 +157,7 @@ mission state를 변경하거나 서버에 전송하지 않는 현장 검증 도
 
 ### `configs/camera/`
 
-카메라 캘리브레이션 결과 profile을 저장합니다.
-
-예정 파일:
-
-```text
-configs/camera/dji_neo2.yaml
-```
-
-예상 내용:
-
-```yaml
-camera:
-  name: "dji_neo2"
-  image_width: 3840
-  image_height: 2160
-  camera_matrix:
-    - [fx, 0, cx]
-    - [0, fy, cy]
-    - [0, 0, 1]
-  distortion_coeffs: [k1, k2, p1, p2, k3]
-  reprojection_error: 0.0
-  calibrated_at: "YYYY-MM-DD"
-```
-
-이 파일은 `prepare` 단계에서 생성하고, `run_mission`과 학습 데이터 전처리에서 읽습니다.
+선택적인 렌즈 보정 실험용 profile을 저장할 수 있는 경로입니다. 현재 `configs/mission.yaml`에는 profile 경로가 없고 `run_mission`은 이 디렉터리를 읽지 않습니다.
 
 ### `configs/mission.yaml`
 
@@ -243,11 +219,11 @@ data/raw/drone_images/
 - `low_alt_hazards/`: 저고도 불발탄과 폭파구 통합 탐지 이미지
 - `building_exterior/`: 기울어진 짐벌로 촬영한 건물 외벽 파손 이미지
 
-원본은 항상 보존합니다. undistort 결과나 학습 데이터셋과 섞지 않습니다.
+원본은 항상 보존하며 현재 학습과 추론 모두 이 원본 이미지 기준으로 처리합니다.
 
 ### `data/processed/undistorted/dji_neo2/`
 
-저장된 `configs/camera/dji_neo2.yaml` profile로 undistort한 이미지 산출물입니다.
+선택적인 렌즈 보정 비교 실험을 할 때만 사용하는 이미지 산출물 경로입니다. 현재 운영 데이터 흐름에는 포함되지 않습니다.
 
 역할:
 
@@ -255,12 +231,7 @@ data/raw/drone_images/
 - raw vs undistort 비교 실험
 - 라벨링 전처리 결과 보관
 
-주의:
-
-```text
-추론에서 undistort를 사용할 계획이면,
-학습 데이터도 같은 camera profile로 undistort한 이미지를 기준으로 만드는 것이 안전하다.
-```
+기본 학습 및 추론 데이터는 이 경로가 아니라 `data/raw/drone_images/`의 원본을 사용합니다.
 
 ### `data/labeling/`
 
@@ -336,7 +307,7 @@ facility_condition/
    └─ normal/
 ```
 
-이 폴더는 `prepare_facility_crops.py --mode unlabeled`가 undistort, 최대 면적 building bbox, 10% margin 또는 중앙 60% fallback, 종횡비 보존 정사각형 padding을 적용해 만든 crop을 사람이 분류한 결과입니다. 가변 bbox를 직접 늘이지 않으며 padding 값은 `configs/model_paths.yaml`에서 조절합니다.
+이 폴더는 `prepare_facility_crops.py --mode unlabeled`가 원본 이미지에서 최대 면적 building bbox, 10% margin 또는 중앙 60% fallback, 종횡비 보존 정사각형 padding을 적용해 만든 crop을 사람이 분류한 결과입니다. 가변 bbox를 직접 늘이지 않으며 padding 값은 `configs/model_paths.yaml`에서 조절합니다.
 
 ## 모델 경로
 
@@ -357,20 +328,18 @@ models/
 
 ## 권장 작업 흐름
 
-### 1. 드론 수령 후 카메라 준비
+### 1. 드론 원본 사진 수집
 
 ```text
-data/calibration/dji_neo2/raw/
--> python -m bda_pipeline.app.calibrate_camera
--> configs/camera/dji_neo2.yaml 생성
+DJI 원본 사진 촬영
+-> data/raw/drone_images/에 보존
+-> checkerboard 및 camera profile 준비 없음
 ```
 
 ### 2. 학습 데이터 준비
 
 ```text
 data/raw/drone_images/*
--> python -m bda_pipeline.app.undistort_images
--> data/processed/undistorted/dji_neo2/
 -> data/labeling/*
 -> facility_building bbox 라벨링/학습
 -> python -m bda_pipeline.app.prepare_facility_crops --mode unlabeled
@@ -391,18 +360,18 @@ data/datasets/*
 ```text
 image source
 -> raw archive
--> configs/camera/dji_neo2.yaml로 undistort 전처리
+-> 원본 이미지 전처리
 -> run_mission event pipeline
 -> JSON 생성/전송
 ```
 
 ## 경계 규칙
 
-- `run_mission`은 camera calibration을 계산하지 않는다.
-- `run_mission`은 저장된 camera profile로 undistort 전처리만 한다.
-- calibration 이미지는 `data/calibration/`에만 둔다.
+- `run_mission`은 camera calibration을 계산하거나 profile을 요구하지 않는다.
+- `run_mission`은 기본 설정에서 원본 이미지를 그대로 사용한다.
+- calibration 도구와 경로는 선택적인 별도 실험에만 사용한다.
 - 원본 드론 이미지는 `data/raw/drone_images/`에 보관한다.
-- undistort 중간 산출물은 `data/processed/`에 둔다.
+- 선택적인 전처리 실험 산출물은 `data/processed/`에 둔다.
 - 라벨링 중간 작업물은 `data/labeling/`에 둔다.
 - 학습 가능한 최종 데이터셋만 `data/datasets/`에 둔다.
 - 학습 완료 모델만 `models/`에 둔다.

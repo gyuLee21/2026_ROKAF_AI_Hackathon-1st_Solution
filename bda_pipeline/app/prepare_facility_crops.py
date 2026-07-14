@@ -234,7 +234,7 @@ class FacilityCropDatasetPreparer:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run mission-equivalent undistort, largest-building selection, margin, "
+            "Run mission-equivalent preprocessing, largest-building selection, margin, "
             "and square padding before classification labeling."
         )
     )

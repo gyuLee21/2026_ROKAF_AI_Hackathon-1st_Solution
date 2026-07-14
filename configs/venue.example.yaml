@@ -31,8 +31,6 @@ model_paths:
       path: "models/facility_condition/best.pt"
 
 event_pipeline:
-  preprocessing:
-    camera_profile: "configs/camera/dji_neo2.yaml"
   overview_fire:
     # Override individual FA ROI xyxy world coordinates only after venue measurement.
     roi_overrides: {}

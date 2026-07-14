@@ -118,7 +118,7 @@ def save_registration_artifacts(
         item.reference.overview.scale_px_per_cm,
     )
     reference_path = save(context.out_dir / "01_reference_bev_zones.jpg", reference_zones)
-    low_path = save(context.out_dir / "02_low_alt_undistorted.jpg", item.low_image)
+    low_path = save(context.out_dir / "02_low_alt_preprocessed.jpg", item.low_image)
     matches, visual_metrics = draw_sift_matches(item.low_image, item.reference, context.config)
     match_path = save(context.out_dir / "03_sift_inlier_matches.jpg", matches)
     artifacts = {"reference_bev": str(reference_path), "low_alt": str(low_path), "sift_matches": str(match_path)}

@@ -1,6 +1,5 @@
 from pathlib import Path
 
-from bda_pipeline.calibration.camera_profile import CameraProfile, save_camera_profile
 from bda_pipeline.core.config_loader import load_all_configs
 from bda_pipeline.core.runtime_preflight import run_preflight
 
@@ -13,18 +12,6 @@ def _ready_config(tmp_path: Path) -> dict:
         model_path.parent.mkdir(parents=True, exist_ok=True)
         model_path.write_bytes(b"placeholder weights")
         model_cfg["path"] = str(model_path)
-    profile_path = tmp_path / "camera.yaml"
-    save_camera_profile(
-        CameraProfile(
-            name="test-camera",
-            image_width=4000,
-            image_height=3000,
-            camera_matrix=[[1000.0, 0.0, 2000.0], [0.0, 1000.0, 1500.0], [0.0, 0.0, 1.0]],
-            distortion_coeffs=[0.0, 0.0, 0.0, 0.0, 0.0],
-        ),
-        profile_path,
-    )
-    config["event_pipeline"]["preprocessing"]["camera_profile"] = str(profile_path)
     return config
 
 
@@ -39,7 +26,7 @@ def test_preflight_accepts_complete_configuration_without_environment_probe(tmp_
     assert "eight_json_contracts" in report.checks
     assert "eight_sample_json_files" in report.checks
     assert "model_files" in report.checks
-    assert "camera_profile" in report.checks
+    assert "raw_image_preprocessing" in report.checks
 
 
 def test_preflight_rejects_placeholder_code_and_noncanonical_wire_value(tmp_path: Path):

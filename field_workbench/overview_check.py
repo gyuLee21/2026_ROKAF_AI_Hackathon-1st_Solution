@@ -5,7 +5,7 @@
 - ``--config configs/venue.yaml``에 camera profile, ArUco ID, field map을 지정한다.
 
 출력 경로:
-- ``01_original.jpg``, ``02_undistorted.jpg``, ``03_aruco_markers.jpg``
+- ``01_original.jpg``, ``02_preprocessed.jpg``, ``03_aruco_markers.jpg``
 - ``04_bev_zones.jpg``, ``05_before_after.jpg``, ``result.json``
 
 확인 목적:
@@ -41,7 +41,7 @@ def run(args: argparse.Namespace) -> int:
     missing = sorted(set(expected) - set(detected))
 
     original_path = save(context.out_dir / "01_original.jpg", raw)
-    undistorted_path = save(context.out_dir / "02_undistorted.jpg", image)
+    preprocessed_path = save(context.out_dir / "02_preprocessed.jpg", image)
     marker_path = save(context.out_dir / "03_aruco_markers.jpg", annotate_aruco(image, markers, expected))
     valid = builder.is_overview(markers)
     payload = {
@@ -56,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
         ),
         "artifacts": {
             "original": str(original_path),
-            "undistorted": str(undistorted_path),
+            "preprocessed": str(preprocessed_path),
             "aruco_markers": str(marker_path),
         },
     }

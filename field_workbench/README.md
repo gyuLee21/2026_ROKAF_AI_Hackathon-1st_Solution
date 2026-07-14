@@ -44,7 +44,7 @@ python -m bda_pipeline.app.prepare_facility_crops `
   --config configs/venue.yaml
 ```
 
-`undistort → building 검출 → 최대 면적 bbox → margin → 정사각형 padding` 결과를
+`원본 이미지 → building 검출 → 최대 면적 bbox → margin → 정사각형 padding` 결과를
 사람이 `damage/normal`로 분류합니다. 이 시설 근접 촬영 흐름은 고고도 화재 및
 저고도 hazard 전환과 무관하게 유지됩니다.
 

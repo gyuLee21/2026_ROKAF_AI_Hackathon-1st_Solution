@@ -330,6 +330,8 @@ def _check_configuration(
                 report.checks.append("camera_profile")
             except Exception as exc:
                 report.errors.append(f"camera profile is missing or invalid: {profile_path}: {exc}")
+    else:
+        report.checks.append("raw_image_preprocessing")
 
     try:
         mapper = ZoneMapper(config["field_map"])

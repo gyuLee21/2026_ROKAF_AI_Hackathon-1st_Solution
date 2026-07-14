@@ -24,7 +24,7 @@ def _profile() -> CameraProfile:
 
 
 def test_camera_profile_roundtrip(tmp_path):
-    path = tmp_path / "dji_neo2.yaml"
+    path = tmp_path / "camera.yaml"
     save_camera_profile(_profile(), path)
 
     loaded = load_camera_profile(path)

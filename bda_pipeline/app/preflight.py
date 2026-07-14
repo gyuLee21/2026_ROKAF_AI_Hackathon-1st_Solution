@@ -11,7 +11,7 @@ from bda_pipeline.core.runtime_preflight import run_preflight
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Validate configuration, JSON contracts, models, camera profile, native libraries, and CUDA."
+        description="Validate configuration, JSON contracts, models, native libraries, and CUDA."
     )
     parser.add_argument("--config", default="configs/mission.yaml")
     parser.add_argument("--mission-code", help="Override the assigned eight-character mission code.")

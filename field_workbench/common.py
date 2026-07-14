@@ -9,7 +9,7 @@
 - 이 모듈은 서버, data/ai_outbox, MissionState를 사용하지 않는다.
 
 확인 목적:
-- 전체 파이프라인과 동일한 config, undistort, ArUco, BEV, SIFT 함수를
+- 전체 파이프라인과 동일한 config, 원본 이미지 전처리, ArUco, BEV, SIFT 함수를
   독립 명령에서 안전하게 재사용하기 위한 최소 context이다.
 """
 

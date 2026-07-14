@@ -226,7 +226,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 
 ```text
 새 이미지 수신
--> undistort (필수 camera profile 사용)
+-> 원본 이미지 전처리 (camera profile/undistort 미사용)
 -> ArUco 예상 ID 4개 검출
    -> overview pipeline
       -> H_overview_to_map 계산
@@ -261,7 +261,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 기본 scale 10에서 실제 5000x4000(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
 - low-alt 이미지는 통합 hazard YOLO 전에 BEV로 펴지 않습니다. 작은 객체가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
-- lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
+- 실전 event mode는 원본 이미지를 그대로 사용합니다. camera profile 파일이나 checkerboard 촬영은 필요하지 않습니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
 - UXO 3종과 폭파구 3종은 `event_pipeline.sahi_low_alt_hazards`의 단일 SAHI 추론을 공유합니다. 시설 근접샷은 full-frame building detection 후 선택 crop을 classification하며 SAHI를 사용하지 않습니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
@@ -283,36 +283,11 @@ python -m bda_pipeline.app.calibrate_homography --image data/local_inbox/base.jp
 data/archive/homography_cache.json
 ```
 
-## Camera Calibration / Undistort 준비
+## 이미지 전처리
 
-DJI Neo2를 받은 뒤 checkerboard 이미지를 최소 15장 촬영해 camera profile을 생성합니다. 보드는 같은 위치에만 두지 말고 화면 중앙/모서리, 거리, 기울기를 바꿔 촬영해야 합니다. 여기서 15장은 촬영 파일 수가 아니라 checkerboard corner 검출에 성공한 유효 이미지 수입니다.
+실제 mission pipeline은 DJI 원본 사진을 그대로 사용합니다. checkerboard 촬영, camera profile 생성, lens undistort는 운영 준비 항목이 아니며 `configs/mission.yaml`에도 profile 경로가 없습니다.
 
-```bash
-python -m bda_pipeline.app.calibrate_camera \
-  --images data/calibration/dji_neo2/raw \
-  --out configs/camera/dji_neo2.yaml \
-  --board-width 9 \
-  --board-height 6 \
-  --square-size-mm 25
-```
-
-사전 준비 상태만 확인하려면:
-
-```bash
-python -m bda_pipeline.app.prepare --dry-run
-```
-
-기존 profile을 새 checkerboard 촬영값으로 다시 만들려면 `python -m bda_pipeline.app.prepare --force-calibration`을 사용합니다.
-
-학습 데이터용 이미지 폴더를 undistort하려면:
-
-```bash
-python -m bda_pipeline.app.undistort_images \
-  --input data/raw/drone_images/low_alt_hazards \
-  --output data/processed/undistorted/dji_neo2/low_alt_hazards
-```
-
-실제 mission pipeline은 calibration을 새로 계산하지 않습니다. `configs/camera/dji_neo2.yaml`을 읽어 이미지 수신 직후 항상 undistort합니다. 현재 `required: true`이므로 profile이 없거나 손상되면 raw 이미지로 추론하지 않고 해당 이미지 처리를 실패시킵니다.
+렌즈 보정을 별도 실험할 때 사용할 수 있도록 calibration/undistort 유틸리티는 선택 도구로만 남겨 두었습니다. 이 도구의 결과는 기본 mission pipeline에 자동 적용되지 않습니다.
 
 ## 모델 학습
 
@@ -390,7 +365,7 @@ python -m bda_pipeline.app.prepare_facility_crops \
 
 결과는 `facility_condition_crops/unlabeled/`과 `crop_manifest.json`에 저장됩니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다. 이미 원본 전체 프레임에 정상/파손 폴더 라벨이 있다면 `--mode labeled`로 같은 라벨을 crop에 전달할 수 있지만, 새 현장 데이터는 crop을 보고 직접 라벨링하는 `unlabeled` 흐름을 권장합니다.
 
-이 도구는 실전과 같은 camera profile, 단일 클래스 building weight, 최대 면적 선택, margin, fallback, 정사각형 padding을 사용합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 512는 파손의 국소 디테일을 224보다 보존하기 위한 보수적 선택이며, 분류는 한 사진당 batch 1회라 UXO SAHI보다 메모리 영향이 작습니다. 이 값이 절대 최적이라는 뜻은 아니므로 현장 crop으로 384와 512를 비교할 수 있습니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
+이 도구는 실전과 같은 원본 이미지 전처리, 단일 클래스 building weight, 최대 면적 선택, margin, fallback, 정사각형 padding을 사용합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 512는 파손의 국소 디테일을 224보다 보존하기 위한 보수적 선택이며, 분류는 한 사진당 batch 1회라 UXO SAHI보다 메모리 영향이 작습니다. 이 값이 절대 최적이라는 뜻은 아니므로 현장 crop으로 384와 512를 비교할 수 있습니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
 
 학습 계획만 확인:
 
@@ -454,11 +429,11 @@ python -m bda_pipeline.app.benchmark_model --task facility_condition --images da
 python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/labeling/facility_closeup_test
 ```
 
-- `overview_fire`: undistort → ArUco 4개 검출 → 5000x4000 BEV → FA ROI 6개 → fire/non_fire batch classification
-- `low_alt_hazards`: undistort → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
-- `facility_building`: undistort → full-frame building detection
+- `overview_fire`: 원본 이미지 → ArUco 4개 검출 → 5000x4000 BEV → FA ROI 6개 → fire/non_fire batch classification
+- `low_alt_hazards`: 원본 이미지 → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
+- `facility_building`: 원본 이미지 → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
-- `facility_closeup`: undistort → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → 정사각형 padding → classification
+- `facility_closeup`: 원본 이미지 → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
@@ -477,7 +452,7 @@ Copy-Item configs/fire_validation_manifest.example.json configs/fire_validation_
 python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --manifest configs/fire_validation_manifest.json --min-recall 0.99 --min-precision 0.95 --max-uncertain-rate 0
 ```
 
-이 명령은 실전과 동일한 `undistort → ArUco → 5000x4000 BEV → FA ROI crop → classification` 경로를 사용하고 zone별 TP/TN/FP/FN, recall, precision, F1, specificity와 uncertain 비율을 기록합니다. 모든 사진 처리, recall 0.99, precision 0.95, uncertain 0개를 만족해야 배포 기준을 통과합니다.
+이 명령은 실전과 동일한 `원본 이미지 → ArUco → 5000x4000 BEV → FA ROI crop → classification` 경로를 사용하고 zone별 TP/TN/FP/FN, recall, precision, F1, specificity와 uncertain 비율을 기록합니다. 모든 사진 처리, recall 0.99, precision 0.95, uncertain 0개를 만족해야 배포 기준을 통과합니다.
 
 ## Server Send
 

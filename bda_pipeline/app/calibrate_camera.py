@@ -16,7 +16,7 @@ from bda_pipeline.calibration.camera_profile import save_camera_profile
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Calibrate a camera profile from checkerboard images.")
     parser.add_argument("--images", type=Path, default=Path("data/calibration/dji_neo2/raw"))
-    parser.add_argument("--out", type=Path, default=Path("configs/camera/dji_neo2.yaml"))
+    parser.add_argument("--out", type=Path, default=Path("configs/camera/optional_profile.yaml"))
     parser.add_argument("--camera-name", default="dji_neo2")
     parser.add_argument("--board-width", type=int, default=9, help="Checkerboard inner corner count along width.")
     parser.add_argument("--board-height", type=int, default=6, help="Checkerboard inner corner count along height.")

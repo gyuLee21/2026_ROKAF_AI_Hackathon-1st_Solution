@@ -84,9 +84,9 @@ event_pipeline:
     initial_uncertain_policy: "reject_overview"
     later_uncertain_policy: "no_update"
   preprocessing:
-    undistort_enabled: true
-    required: true
-    camera_profile: "configs/camera/dji_neo2.yaml"
+    # Competition images are processed at their original resolution without a camera profile.
+    undistort_enabled: false
+    required: false
   registration:
     map_sift_nfeatures: 12000
     low_sift_nfeatures: 4000

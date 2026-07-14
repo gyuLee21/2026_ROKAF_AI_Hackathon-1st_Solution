@@ -14,7 +14,7 @@ from bda_pipeline.calibration.camera_profile import camera_profile_exists
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Run pre-competition preparation checks.")
     parser.add_argument("--camera-name", default="dji_neo2")
-    parser.add_argument("--profile", type=Path, default=Path("configs/camera/dji_neo2.yaml"))
+    parser.add_argument("--profile", type=Path, default=Path("configs/camera/optional_profile.yaml"))
     parser.add_argument("--calibration-images", type=Path, default=Path("data/calibration/dji_neo2/raw"))
     parser.add_argument("--board-width", type=int, default=9)
     parser.add_argument("--board-height", type=int, default=6)

@@ -44,7 +44,7 @@
 
 ```text
 first image
--> required undistort
+-> 원본 이미지 전처리
 -> 예상 ArUco ID 4개 검출
 -> 성공: overview flow 및 기준 map 초기화
 -> 실패: 첫 overview 실패로 기록하고 재촬영 필요
@@ -138,7 +138,7 @@ classification threshold는 `configs/model_paths.yaml`의 `fire`, `non_fire` 값
 저고도 사진은 YOLO 입력용으로 BEV 평면화하지 않습니다. 작은 UXO와 폭파구 경계가 `warpPerspective` 보간으로 흐려질 수 있기 때문입니다. 위치 확인과 world geometry 진단에는 Homography를 사용합니다.
 
 ```text
-undistorted low-alt image
+원본 low-alt image
 -> SIFT feature 추출
 -> 전체 BEV map의 캐시된 descriptor/FLANN index와 matching 1회
 -> Lowe ratio test
@@ -239,7 +239,7 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 
 overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
 
-가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 짧은 축 양쪽에 `pad_value: 114`를 대칭으로 넣어 `max(width, height)` 정사각형으로 만듭니다. 그 뒤 classifier가 512x512로 맞추므로 건물의 원래 비율과 전체 문맥이 먼저 보존됩니다. 512는 작은 파손 디테일을 위한 보수적 기본값이며, 현장 validation에서 384와 비교해도 pipeline 코드는 바뀌지 않습니다. classifier 학습 데이터도 동일한 undistort, bbox 선택, margin, padding, `imgsz` 정책으로 생성합니다.
+가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 짧은 축 양쪽에 `pad_value: 114`를 대칭으로 넣어 `max(width, height)` 정사각형으로 만듭니다. 그 뒤 classifier가 512x512로 맞추므로 건물의 원래 비율과 전체 문맥이 먼저 보존됩니다. 512는 작은 파손 디테일을 위한 보수적 기본값이며, 현장 validation에서 384와 비교해도 pipeline 코드는 바뀌지 않습니다. classifier 학습 데이터도 동일한 원본 이미지, bbox 선택, margin, padding, `imgsz` 정책으로 생성합니다.
 
 시설 학습 데이터도 명시적인 2단계로 준비합니다.
 
@@ -292,7 +292,7 @@ UXO 한 원본 사진 내부: SAHI tile 여러 개를 GPU batch로 추론
 
 CPU/GPU 실행 원칙:
 
-- undistort와 SIFT/MAGSAC은 CPU 단계입니다.
+- 원본 이미지 전처리와 SIFT/MAGSAC은 CPU 단계입니다.
 - 최초 overview의 전역 SIFT cache 생성은 overview GPU 추론과 겹쳐 실행합니다.
 - 위치 판정 후 low-alt hazards 모델 또는 시설 building+condition 모델 묶음만 실행합니다.
 - fire 단일 overview 모델은 overview flow에서만 실행합니다.
@@ -412,7 +412,7 @@ Gemini는 문장 생성에만 사용하며 폭파구 개수, 가용 길이, 활�
 
 ### 모델별 실전 추론 진단
 
-`bda_pipeline.app.benchmark_model`은 한 번에 하나의 모델 흐름만 생성하고 실제 mission config와 factory를 재사용한다. overview는 undistort/ArUco/BEV와 FA ROI 6-crop batch classification을 포함하고, UXO는 SAHI, facility close-up은 building detection과 condition classification 설정을 그대로 사용한다. SIFT와 router는 task 선택 속도에 해당하므로 모델 단독 진단에서 제외한다.
+`bda_pipeline.app.benchmark_model`은 한 번에 하나의 모델 흐름만 생성하고 실제 mission config와 factory를 재사용한다. overview는 원본 이미지/ArUco/BEV와 FA ROI 6-crop batch classification을 포함하고, UXO는 SAHI, facility close-up은 building detection과 condition classification 설정을 그대로 사용한다. SIFT와 router는 task 선택 속도에 해당하므로 모델 단독 진단에서 제외한다.
 
 진단 JSON은 첫 load 추론, 후속 warm 추론, 전처리, P50/P95/최대 시간과 CUDA peak VRAM을 기록한다. 이 결과로 실제 대회장 GPU에서 180초 임무 여유를 실측하며, 시간에 따라 `imgsz`나 tile을 자동으로 낮추는 동적 저정밀 모드는 정확도 변동 위험 때문에 사용하지 않는다.
 
@@ -485,10 +485,10 @@ low-alt 처리 흐름:
 
 ```text
 low-alt image
--> required undistort
+-> 원본 이미지 전처리 (camera profile 미사용)
 -> CPU: SIFT + USAC_MAGSAC으로 H_low_to_map 계산
 -> map 중심 zone으로 UXO / 시설 위치 확인 / 무시 route 결정
--> RW/TW인 경우에만 undistorted low-alt image에서 UXO YOLO/SAHI 실행
+-> RW/TW인 경우에만 원본 low-alt image에서 UXO YOLO/SAHI 실행
 -> UXO bbox center만 H_low_to_map으로 world/map 좌표 변환
 -> RW/TW polygon 내부면 accept
 -> FA/building/map 밖이면 reject
@@ -496,77 +496,20 @@ low-alt image
 
 여기서 Homography는 이미지를 YOLO용으로 펴기 위한 것이 아니라, YOLO가 찾은 bbox 중심점의 위치를 전체 map 좌표로 보내기 위한 좌표 변환 도구입니다.
 
-### 3. Undistort 사용 원칙
+### 3. 원본 이미지 사용 원칙
 
-렌즈 왜곡 보정은 BEV warp와 다릅니다.
-
-```text
-undistort:
-  - 카메라 렌즈 왜곡 보정
-  - 카메라 캘리브레이션 K, D 필요
-  - 원본 이미지를 약간 보정한 같은 시점 이미지
-
-BEV warp:
-  - 평면 Homography 기반 원근 변환
-  - 이미지를 위에서 본 지도처럼 변환
-```
-
-드론과 카메라 설정이 고정이면 undistort 캘리브레이션은 보통 한 번 해두고 같은 값을 계속 쓸 수 있습니다. 단, 아래가 바뀌면 다시 확인해야 합니다.
-
-- 카메라 기종 또는 렌즈
-- 촬영 해상도
-- 영상/사진 모드
-- 디지털 줌 또는 왜곡 보정 옵션
-- 초점/화각 설정이 의미 있게 바뀌는 경우
-
-YOLO에 undistort 이미지를 넣는 것이 좋은지는 데이터 기준으로 결정합니다.
-
-권장 기본 전략:
-
-```text
-1. 대회 전 같은 드론으로 calibration image를 촬영한다.
-2. K, D를 추정한다.
-3. UXO 학습 데이터도 같은 방식으로 raw와 undistort 버전을 비교한다.
-4. undistort가 SIFT 정합과 YOLO 검출 둘 다 개선하면 pipeline에서 켠다.
-5. YOLO 성능이 떨어지면 low-alt YOLO는 raw, SIFT만 undistort하는 분리 구조를 검토한다.
-```
-
-가장 중요한 원칙:
-
-```text
-YOLO 학습 이미지와 추론 이미지의 전처리 방식은 맞춰야 한다.
-```
-
-학습을 raw 저고도 이미지로 했다면 추론도 raw가 안전합니다. 학습을 undistort 이미지로 했다면 추론도 undistort를 쓰는 편이 일관됩니다.
-
-현재 코드 기본값:
+현재 운영 경로는 checkerboard calibration과 lens undistort를 사용하지 않습니다. ArUco 기반 BEV warp는 평면 Homography 변환이며 camera profile 없이 원본 사진에서 직접 계산합니다.
 
 ```yaml
 event_pipeline:
   preprocessing:
-    undistort_enabled: true
-    required: true
-    camera_profile: "configs/camera/dji_neo2.yaml"
+    undistort_enabled: false
+    required: false
 ```
 
-즉, event mode는 이미지 수신 직후 항상 저장된 DJI Neo2 profile로 undistort합니다. profile이 없거나 읽을 수 없으면 raw 이미지로 추론하지 않고 해당 이미지 처리를 실패시킵니다. 학습 데이터도 같은 profile로 전처리해야 합니다.
+따라서 event mode, 학습 데이터 준비, 현장 검증 도구는 모두 같은 원본 이미지 기준으로 동작합니다. `dji_neo2.yaml`은 생성하거나 배포할 필요가 없습니다.
 
-구현된 경계:
-
-```text
-대회 전:
-  python -m bda_pipeline.app.calibrate_camera
-  -> configs/camera/dji_neo2.yaml 생성
-
-학습 데이터 준비:
-  python -m bda_pipeline.app.undistort_images
-  -> raw 이미지 폴더를 profile 기반으로 undistort
-
-실전 main pipeline:
-  run_mission은 calibration을 계산하지 않음
-  저장된 camera profile만 읽어 이미지 수신 직후 undistort 전처리
-  profile이 없으면 warning 후 raw 이미지로 계속 진행
-```
+calibration/undistort 모듈은 향후 별도 비교 실험에만 사용할 수 있는 선택 도구입니다. 운영 설정에서 명시적으로 활성화하지 않는 한 profile을 읽지 않으며 mission 처리에도 관여하지 않습니다.
 
 ## 현재 코드 구조
 
@@ -648,7 +591,7 @@ python -m bda_pipeline.app.run_mission \
 4. 이미지 수신
 5. image_id 생성
 6. 이미지 로드
-7. required undistort
+7. 원본 이미지 전처리
 8. ArUco 탐지
 9. expected ArUco 4개 있으면 overview
 10. marker가 없고 facility target이 있으면 facility-closeup
@@ -702,9 +645,8 @@ event_pipeline:
     expected_aruco_ids: [1, 2, 3, 4]
     update_policy: first_valid
   preprocessing:
-    undistort_enabled: true
-    required: true
-    camera_profile: configs/camera/dji_neo2.yaml
+    undistort_enabled: false
+    required: false
   registration:
     map_sift_nfeatures: 12000
     low_sift_nfeatures: 4000
@@ -829,8 +771,7 @@ image
 
 ## 앞으로 계속 추적할 TODO
 
-- 실제 드론 calibration 값 K, D 확보
-- raw vs undistort UXO 학습/추론 성능 비교
+- 원본 DJI 촬영 이미지로 ArUco/BEV/SIFT/YOLO 현장 검증
 - overview MAP 경계는 네 ArUco 중심이 아니라 각 마커의 바깥 방향 모서리 4점을 사용하며, `event_pipeline.overview.use_marker_corners: true`로 고정
 - 실제 대회장 BEV map에서 전체-map SIFT 특징 수와 정합 threshold 튜닝
 - SIFT/MAGSAC threshold 현장 이미지 기준으로 조정
@@ -856,7 +797,7 @@ bda_pipeline/pipeline/event_pipeline.py
 ```text
 1. image_id 생성
 2. 이미지 로드
-3. required undistort
+3. 원본 이미지 전처리
 4. ArUco marker 탐지
 5. ArUco 예상 ID 4개가 보이면 overview flow
 6. 예약된 facility target이 있으면 다음 사진을 facility-closeup flow로 전달
