@@ -81,3 +81,11 @@ models/facility_building/*
 !models/facility_condition/
 models/facility_condition/*
 !models/facility_condition/.gitkeep
+
+# Labeling/training working data (raw footage, extracted frames, drafts, tiles) stays local.
+data/raw_sessions/
+data/extracted_frames/
+data/for_labeling/
+data/auto_label_previews/
+data/tiles/
+/*.pt
