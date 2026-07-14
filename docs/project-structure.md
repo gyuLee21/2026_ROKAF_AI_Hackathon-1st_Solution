@@ -68,6 +68,7 @@ calibrate_camera.py
 undistort_images.py
 prepare.py
 prepare_facility_crops.py
+prepare_overview_fire_crops.py
 benchmark_model.py
 validate_overview_fire.py
 ```
@@ -79,6 +80,7 @@ validate_overview_fire.py
 - `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
 - `undistort_images.py`: 학습 데이터 생성용 폴더 단위 undistort 도구
 - `prepare_facility_crops.py`: 학습된 building detector로 실전과 같은 최대 bbox+margin+square-padding crop을 만들고 수동 분류 라벨링용 manifest 저장
+- `prepare_overview_fire_crops.py`: raw overview 또는 BEV manifest를 같은 6개 FA ROI로 crop하고 group 단위 split과 classification manifest 저장
 - `benchmark_model.py`: task별 실전 전처리·추론 시간/VRAM 진단
 - `validate_overview_fire.py`: 현장 overview 사진의 FA 구역 단위 화재 recall 검증
 
@@ -118,7 +120,7 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 
 역할:
 
-- `data/datasets/*/data.yaml`을 읽어 모델 학습
+- detection task는 `data.yaml`, classification task는 ImageFolder dataset root를 읽어 모델 학습
 - 학습 완료 `best.pt`를 `models/*/best.pt`로 복사
 
 ### `bda_pipeline/pipeline/`
@@ -149,7 +151,7 @@ Gemini 문장 생성을 이미지 처리와 분리합니다. active 요청 하�
 
 ### `bda_pipeline/diagnostics/`
 
-mission state를 변경하거나 서버에 전송하지 않는 현장 검증 도구입니다. 모델 benchmark와 overview 화재 recall 검증이 실제 detector factory와 전처리 설정을 재사용합니다.
+mission state를 변경하거나 서버에 전송하지 않는 현장 검증 도구입니다. 모델 benchmark와 overview 화재 recall 검증이 실제 model factory, ROI cropper와 전처리 설정을 재사용합니다.
 
 ## 설정 경로
 
@@ -282,7 +284,7 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
-라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도에는 fire만, 저고도에는 UXO 3종과 폭파구 3종을 라벨링합니다. 시설은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 별도 근접 원본 crop을 사람이 `normal/damage`로 분류합니다.
+라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도는 원본/BEV에서 FA ROI 6개를 crop해 `fire/non_fire`로 분류하고, 저고도에는 UXO 3종과 폭파구 3종을 bbox 라벨링합니다. 시설은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 별도 근접 원본 crop을 사람이 `normal/damage`로 분류합니다.
 
 ### `data/datasets/`
 
@@ -296,7 +298,7 @@ data/datasets/
 └─ facility_condition/
 ```
 
-세 detection task는 일반적인 Ultralytics 구조를 따릅니다.
+`low_alt_hazards`와 `facility_building` detection task는 일반적인 Ultralytics 구조를 따릅니다.
 
 ```text
 task_dataset/
@@ -309,7 +311,20 @@ task_dataset/
    └─ val/
 ```
 
-`facility_condition`은 classification 폴더 구조를 사용합니다.
+`overview_fire`와 `facility_condition`은 classification 폴더 구조를 사용합니다.
+
+```text
+overview_fire/
+├─ train/
+│  ├─ fire/
+│  └─ non_fire/
+├─ val/
+│  ├─ fire/
+│  └─ non_fire/
+└─ crop_manifest.json
+```
+
+근접 시설 상태 dataset은 다음 구조를 사용합니다.
 
 ```text
 facility_condition/
@@ -335,7 +350,7 @@ models/
 
 역할:
 
-- `models/overview_fire/best.pt`: 고고도 전체 BEV의 fire 단일 클래스 모델
+- `models/overview_fire/best.pt`: 고고도 BEV의 FA ROI crop을 `fire/non_fire`로 분류하는 YOLO26n-cls 모델
 - `models/low_alt_hazards/best.pt`: 저고도 UXO 3종과 폭파구 3종 통합 SAHI 모델
 - `models/facility_building/best.pt`: 단일 클래스 building detection 모델
 - `models/facility_condition/best.pt`: normal/damage YOLO classification 모델

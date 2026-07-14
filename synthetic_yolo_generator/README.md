@@ -1,12 +1,13 @@
 # 독립형 합성 YOLO26 데이터 생성기
 
-이 폴더는 사용자가 준비한 RGBA PNG 누끼와 배경을 합성해 YOLO Object Detection
-이미지/라벨, `data.yaml`, preview, metadata를 생성합니다. 운영 파이프라인과 분리되어
-있으며 Copy-Paste는 실제 촬영 데이터의 보조 증강 용도입니다.
+이 폴더는 사용자가 준비한 RGBA PNG 누끼와 배경을 합성합니다. 고고도 화재 task는
+BEV 장면과 `fire_zones` manifest를 만들고, 저고도 hazard task는 YOLO Object Detection
+이미지/라벨과 `data.yaml`을 만듭니다. 운영 파이프라인과 분리되어 있으며 Copy-Paste는
+실제 촬영 데이터의 보조 증강 용도입니다.
 
 생성 task는 다음 두 개입니다.
 
-- `generate_overview_fire.py`: 고고도 `fire` 단일 클래스
+- `generate_overview_fire.py`: 고고도 BEV 화재 장면과 zone manifest
 - `generate_low_alt_hazards.py`: 저고도 UXO 3종과 폭파구 3종 통합 6클래스
 
 시설 외벽의 `normal/damage` classification 데이터는 만들지 않습니다.
@@ -88,11 +89,22 @@ python generate_low_alt_hazards.py
 중단합니다. 출력은 다음 위치에 저장됩니다.
 
 ```text
-datasets/yolo26/overview_fire/
+datasets/scenes/overview_fire/
 datasets/yolo26/low_alt_hazards/
 ```
 
-각 출력 폴더 구조는 같습니다.
+고고도 출력은 classification dataset의 중간 장면입니다.
+
+```text
+datasets/scenes/overview_fire/
+├── scene_manifest.json
+├── scenes/{train,val}/*.png
+├── metadata/{train,val}/*.json
+├── previews/{train,val}/*_preview.png
+└── rejected/*.json
+```
+
+저고도 출력은 YOLO detection 구조입니다.
 
 ```text
 ├── data.yaml
@@ -107,12 +119,25 @@ datasets/yolo26/low_alt_hazards/
 동일 원본 배경에서 파생된 합성 이미지는 모두 같은 split에 배치되어 train/val
 배경 누출을 방지합니다.
 
+고고도 장면은 저장소 루트에서 공통 crop 준비 도구로 변환합니다.
+
+```powershell
+python -m bda_pipeline.app.prepare_overview_fire_crops `
+  --manifest synthetic_yolo_generator/datasets/scenes/overview_fire/scene_manifest.json `
+  --out data/datasets/overview_fire `
+  --config configs/venue.yaml
+```
+
+결과는 `train/{fire,non_fire}`, `val/{fire,non_fire}`, `crop_manifest.json`이며,
+같은 background의 여섯 crop은 항상 같은 split에 들어갑니다.
+
 ## 5. YOLO26 클래스 순서
 
-`overview_fire`:
+`overview_fire` classification ImageFolder 순서:
 
 ```text
 0 fire
+1 non_fire
 ```
 
 `low_alt_hazards`:
@@ -126,7 +151,7 @@ datasets/yolo26/low_alt_hazards/
 5 crater_big
 ```
 
-각 TXT 줄은 `class_id x_center y_center width height` 형식이며 좌표는 0~1로
+저고도 TXT 각 줄은 `class_id x_center y_center width height` 형식이며 좌표는 0~1로
 정규화됩니다. bbox는 resize 후 `alpha >= 8`인 실제 객체 픽셀로 계산합니다.
 
 ## 6. 화질과 검증 원칙

@@ -123,8 +123,8 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 9. 실패 시 cache 또는 image-size fallback 사용
 10. route에 맞는 overview_fire/low_alt_hazards 또는 시설 2단계 추론 실행
 11. 모델 파일 누락/로드 실패 시 오류 종료; 가짜 탐지 결과 생성 금지
-12. bbox 중심 pixel 좌표를 world coordinate로 변환
-13. world coordinate를 polygon zone(RW/TW/FA)으로 매핑
+12. overview는 FA zone 메타데이터가 붙은 6개 ROI를 분류하고, 저고도 bbox는 world coordinate로 변환
+13. 저고도 world coordinate를 polygon zone(RW/TW)으로 매핑
 14. crater/runway/facility/uxo 분석 수행
 15. 규칙 기반 template을 즉시 확정하고, 비동기 Gemini worker가 같은 구조화 값으로 보고서를 생성·검증; 실패 시 template 유지
 16. 8개 JSON 생성
@@ -232,9 +232,10 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> H_overview_to_map 계산
       -> BEV map 생성
       -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
-      -> BEV 전체에서 overview_fire의 fire 단일 클래스 분석
-      -> 고고도 overview에는 SAHI/tile inference를 사용하지 않음
-      -> FA 구역 화재만 시설 state에 반영하고 facility_status만 초기 전송
+      -> FA-01~FA-06 중심의 80x80cm ROI 6개 crop
+      -> 6개 crop을 overview_fire YOLO26n-cls에 batch 1회 입력
+      -> crop이 가진 zone과 fire/non_fire 결과를 결합해 facility_status만 초기 전송
+      -> 초기 crop 중 하나라도 confidence 기준 미달이면 overview 전체를 거부하고 재촬영
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
@@ -257,7 +258,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 중요한 구분:
 
 - overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
-- DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 기본 scale 8에서 실제 4000x3200(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
+- DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 기본 scale 10에서 실제 5000x4000(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
 - low-alt 이미지는 통합 hazard YOLO 전에 BEV로 펴지 않습니다. 작은 객체가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
 - lens undistort는 실전 event mode에서 항상 사용합니다. profile이 없으면 raw 추론으로 진행하지 않고 오류를 남기므로, 학습 전과 대회 전에 같은 camera profile을 준비해야 합니다.
@@ -320,13 +321,13 @@ python -m bda_pipeline.app.undistort_images \
 학습 설정은 `configs/training.yaml`에 있습니다. 기본 데이터셋 위치는 아래와 같습니다.
 
 ```text
-data/datasets/overview_fire/data.yaml
+data/datasets/overview_fire/
 data/datasets/low_alt_hazards/data.yaml
 data/datasets/facility_building/data.yaml
 data/datasets/facility_condition/
 ```
 
-`overview_fire`, `low_alt_hazards`, `facility_building`은 일반적인 Ultralytics detection 형식을 사용합니다.
+`low_alt_hazards`, `facility_building`은 일반적인 Ultralytics detection 형식을 사용합니다.
 
 ```text
 dataset/
@@ -341,7 +342,14 @@ dataset/
 
 학습 시작 전 `data.yaml`의 `names` 순서를 `configs/class_map.yaml`과 비교합니다. 순서가 다르면 class ID가 잘못 해석될 수 있으므로 학습을 중단합니다.
 
-`facility_condition`은 아래 classification 폴더 구조를 사용합니다. Ultralytics `ImageFolder`가 폴더명을 알파벳순으로 ID에 매핑하므로 런타임도 `damage=0`, `normal=1` 순서를 검사합니다.
+`overview_fire`와 `facility_condition`은 classification 폴더 구조를 사용합니다. Ultralytics `ImageFolder`가 폴더명을 알파벳순으로 ID에 매핑하므로 런타임은 각각 `fire=0, non_fire=1`과 `damage=0, normal=1` 순서를 검사합니다.
+
+```text
+data/datasets/overview_fire/
+├─ train/{fire,non_fire}/
+├─ val/{fire,non_fire}/
+└─ crop_manifest.json
+```
 
 ```text
 data/datasets/facility_condition/
@@ -352,6 +360,18 @@ data/datasets/facility_condition/
    ├─ damage/
    └─ normal/
 ```
+
+고고도 원본/BEV manifest에서 실전과 동일한 건물별 화재 crop을 만들려면:
+
+```bash
+python -m bda_pipeline.app.prepare_overview_fire_crops \
+  --manifest data/labeling/dataset1_overview_fire/manifest.json \
+  --mode labeled \
+  --out data/datasets/overview_fire \
+  --config configs/mission.yaml
+```
+
+manifest의 각 항목은 `image`, `group_id`, `input_space(raw_overview|bev)`, `fire_zones`를 포함합니다. 라벨이 없으면 `--mode unlabeled`로 FA-01~FA-06 crop을 먼저 만든 뒤 사람이 검수합니다. 같은 `group_id`의 여섯 crop과 같은 배경의 합성 장면은 항상 같은 split에 들어갑니다.
 
 시설 데이터는 다음 두 단계를 섞지 않습니다.
 
@@ -384,7 +404,7 @@ python -m bda_pipeline.app.train_models --task facility_condition --dry-run --sk
 특정 모델만 학습:
 
 ```bash
-python -m bda_pipeline.app.train_models --task overview_fire --data-path data/datasets/overview_fire/data.yaml
+python -m bda_pipeline.app.train_models --task overview_fire --data-path data/datasets/overview_fire
 python -m bda_pipeline.app.train_models --task low_alt_hazards --data-path data/datasets/low_alt_hazards/data.yaml
 python -m bda_pipeline.app.train_models --task facility_building --data-path data/datasets/facility_building/data.yaml
 python -m bda_pipeline.app.train_models --task facility_condition --data-path data/datasets/facility_condition
@@ -405,19 +425,20 @@ models/facility_building/best.pt
 models/facility_condition/best.pt
 ```
 
-`overview_fire`는 한 클래스만 사용합니다.
+`overview_fire`는 건물 종류나 zone을 학습하지 않고 두 상태만 분류합니다.
 
 ```yaml
 0: fire
+1: non_fire
 ```
 
-`low_alt_hazards` 클래스는 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서입니다. 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정하며 world bbox 면적은 진단 metadata로만 기록합니다. 고고도 overview는 SAHI 없이 4000x3200 BEV 전체를 한 번 추론하고 저고도 정합 기준 map으로 사용합니다.
+`low_alt_hazards` 클래스는 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서입니다. 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정하며 world bbox 면적은 진단 metadata로만 기록합니다. 고고도 overview는 5000x4000 BEV의 고정 ROI 여섯 장을 batch classification하고 같은 BEV를 저고도 정합 기준 map으로 사용합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 overview fire `1280`, low-alt hazards `1024`, building detector `640`, condition classifier `512`입니다. 기본 weight는 각각 `yolo26s`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 `start.json` 전에 warm-up합니다.
+현재 입력 크기는 overview fire classifier `512`, low-alt hazards `1024`, building detector `640`, condition classifier `512`입니다. 기본 weight는 각각 `yolo26n-cls`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 overview는 실전과 같은 batch 6으로 `start.json` 전에 warm-up합니다.
 
-네 모델을 임무 중 교체하지 않는 이유는 이 조합의 raw parameter가 약 3,510만 개라 FP16 weight 자체는 약 70MB 수준이고, 실제 VRAM 위험은 idle weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
+네 모델을 임무 중 교체하지 않는 이유는 실제 VRAM 위험이 작은 resident weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
 
 4000x3000 저고도 사진은 20% overlap 기준 약 20개 tile로 나뉘며 원본 전체가 4000x3000 tensor로 GPU에 들어가지는 않습니다. batch 4는 한 번에 최대 네 tile을 처리하고, CUDA OOM이면 같은 사진을 batch 2, 1로 자동 재시도합니다. 작은 UXO에 도움이 적은 추가 full-frame pass는 끕니다. batch 1에서도 OOM이면 저정밀 full-frame 결과로 조용히 대체하지 않고 해당 사진을 실패 처리해 state 오염을 막습니다.
 
@@ -426,14 +447,14 @@ models/facility_condition/best.pt
 전체 mission을 실행하지 않고 모델 하나만 GPU에 로드해, 실전과 같은 전처리와 추론 결과를 확인할 수 있습니다.
 
 ```bash
-python -m bda_pipeline.app.benchmark_model --task overview_fire --images data/datasets/overview_fire/images/val
+python -m bda_pipeline.app.benchmark_model --task overview_fire --images data/venue_validation/overview_fire
 python -m bda_pipeline.app.benchmark_model --task low_alt_hazards --images data/datasets/low_alt_hazards/images/val
 python -m bda_pipeline.app.benchmark_model --task facility_building --images data/datasets/facility_building/images/val
 python -m bda_pipeline.app.benchmark_model --task facility_condition --images data/datasets/facility_condition/val
 python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/labeling/facility_closeup_test
 ```
 
-- `overview_fire`: undistort → ArUco 4개 검출 → 4000x3200 BEV → fire YOLO
+- `overview_fire`: undistort → ArUco 4개 검출 → 5000x4000 BEV → FA ROI 6개 → fire/non_fire batch classification
 - `low_alt_hazards`: undistort → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
 - `facility_building`: undistort → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
@@ -441,11 +462,11 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
-결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간, 추론 시간, 탐지 개수가 즉시 표시됩니다.
+결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`와 `crops/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간과 batch 추론 시간이 즉시 표시됩니다.
 
 학습, 모델별 추론, ArUco/BEV, 저고도 SIFT 위치, UXO 전체-map 좌표, 촬영 라우팅, UXO dataset tiling을 전체 파이프라인과 분리해 단계별로 확인하려면 [field_workbench/README.md](field_workbench/README.md)를 사용합니다. 이 도구들은 서버나 MissionState를 실행하지 않고 annotated 이미지와 JSON 결과만 저장합니다.
 
-합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 이 도구는 고고도 fire 단일 클래스와 저고도 UXO/폭파구 6클래스를 생성하며 시설 정상/파손 합성은 제공하지 않습니다.
+합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 고고도 생성기는 bbox label 대신 BEV 장면과 `fire_zones` manifest를 만들고, 공통 crop 준비 도구가 이를 `fire/non_fire` classification dataset으로 변환합니다. 저고도 생성기는 UXO/폭파구 6-class detection 형식을 유지합니다.
 
 ### 현장 overview 화재 recall 검증
 
@@ -453,10 +474,10 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 
 ```powershell
 Copy-Item configs/fire_validation_manifest.example.json configs/fire_validation_manifest.json
-python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --manifest configs/fire_validation_manifest.json --min-recall 0.99
+python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --manifest configs/fire_validation_manifest.json --min-recall 0.99 --min-precision 0.95 --max-uncertain-rate 0
 ```
 
-이 명령은 실전과 동일한 `undistort → ArUco → 4000x3200 BEV → overview detector → FA zone` 경로를 사용하고 `fire_validation.json`에 구역 단위 recall, precision, FN/FP를 기록합니다. 모든 사진 처리가 성공하고 recall이 기준 이상이어야 통과합니다. 현장 결과가 거의 100%일 때 overview-only 구조를 유지하고, `configs/model_paths.yaml`의 `class_thresholds.fire`는 이 검증을 다시 통과하는 범위에서만 올립니다.
+이 명령은 실전과 동일한 `undistort → ArUco → 5000x4000 BEV → FA ROI crop → classification` 경로를 사용하고 zone별 TP/TN/FP/FN, recall, precision, F1, specificity와 uncertain 비율을 기록합니다. 모든 사진 처리, recall 0.99, precision 0.95, uncertain 0개를 만족해야 배포 기준을 통과합니다.
 
 ## Server Send
 

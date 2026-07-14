@@ -51,7 +51,7 @@ python -m bda_pipeline.app.prepare_facility_crops `
 ## 3. 모델별 학습
 
 ```powershell
-python -m field_workbench train --task overview_fire --data data/datasets/overview_fire/data.yaml
+python -m field_workbench train --task overview_fire --data data/datasets/overview_fire
 python -m field_workbench train --task low_alt_hazards --data data/datasets/low_alt_hazards_tiled/data.yaml
 python -m field_workbench train --task facility_building --data data/datasets/facility_building/data.yaml
 python -m field_workbench train --task facility_condition --data data/datasets/facility_condition
@@ -63,7 +63,7 @@ python -m field_workbench train --task facility_condition --data data/datasets/f
 ## 4. 모델 정량 및 직접 추론
 
 ```powershell
-python -m field_workbench model-val --config configs/venue.yaml --task overview_fire --data data/datasets/overview_fire/data.yaml
+python -m field_workbench model-val --config configs/venue.yaml --task overview_fire --data data/datasets/overview_fire
 python -m field_workbench model-val --config configs/venue.yaml --task low_alt_hazards --data data/datasets/low_alt_hazards_tiled/data.yaml
 
 python -m field_workbench model-check --config configs/venue.yaml --task overview_fire --images data/venue_validation/overview
@@ -73,15 +73,15 @@ python -m field_workbench model-check --config configs/venue.yaml --task low_alt
 추론 전략은 다음과 같습니다.
 
 ```text
-overview_fire: full_frame_bev
+overview_fire: bev_facility_roi_batch_classification
 low_alt_hazards: sahi
 facility_building: full_frame_building_detection
 facility_condition: classification_crop
 facility_closeup: building_detect_largest_crop_classify
 ```
 
-`model-val`은 base YOLO 지표를 측정하고 `model-check`는 mission과 같은 SAHI 또는
-full-frame 경로를 시각적으로 검증합니다.
+`model-val`은 base YOLO 지표를 측정하고 `model-check`는 mission과 같은 6-crop
+classification, SAHI 또는 full-frame 경로를 시각적으로 검증합니다.
 
 ## 5. ArUco/BEV와 저고도 정합
 
