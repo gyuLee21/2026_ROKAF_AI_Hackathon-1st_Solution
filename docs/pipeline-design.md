@@ -276,13 +276,13 @@ overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 �
 
 2단계 condition classification
 학습된 detector로 원본 추론
--> 학습 데이터용 최대 면적 bbox 1개 + confidence 0.95 이상 추가 bbox 1개 저장
+-> 운영과 동일한 중앙 포함/최근접 bbox 1개 저장
 -> 각 bbox를 확장하지 않고 square padding 적용
 -> crop을 사람이 damage/normal로 직접 라벨링
 -> facility_condition classifier 학습
 ```
 
-원본 전체 프레임의 정상/파손 라벨을 crop에 자동 승계하는 것은 기존 데이터 호환용일 뿐입니다. 새 현장 데이터는 `prepare_facility_crops --mode unlabeled`로 `dataset3_damage_only/raw`에 crop과 manifest를 먼저 만들고, 실제 classifier 입력을 보고 사람이 라벨링합니다. 최대 2개 선택은 학습 데이터 확보용이며 운영 추론은 대상 건물 매핑을 위해 중앙 포함/최근접 bbox 1개만 사용합니다.
+원본 전체 프레임의 정상/파손 라벨을 crop에 자동 승계하는 것은 기존 데이터 호환용일 뿐입니다. 새 현장 데이터는 `prepare_facility_crops --mode unlabeled`로 `dataset3_damage_only/raw`에 운영과 동일한 중앙 포함/최근접 crop 한 장과 manifest를 먼저 만들고, 실제 classifier 입력을 보고 사람이 라벨링합니다.
 
 facility close-up에는 SAHI를 사용하지 않습니다. building은 작은 객체가 아니며, 파손 판정은 선택된 건물 crop 전체를 분류하는 문제입니다. 파손 스티커를 합성 paste하는 증강도 사용하지 않고 실제 정상/파손 건물 crop으로 학습합니다.
 

@@ -351,7 +351,7 @@ manifest의 각 항목은 `image`, `group_id`, `input_space(raw_overview|bev)`, 
 시설 데이터는 다음 두 단계를 섞지 않습니다.
 
 1. Roboflow 등에서 근접 원본에 보이는 모든 건물을 단일 클래스 `building` bbox로 라벨링하고 `facility_building` detector를 먼저 학습합니다.
-2. 학습된 detector로 원본을 추론해 이미지마다 최대 면적 bbox 1개와, 그 bbox를 제외한 confidence 0.95 이상 후보 중 최우선 bbox 1개를 저장합니다. 검출 bbox는 확장하지 않고 정사각형 padding만 적용하며, 사람이 그 **crop 자체**를 `damage/normal`로 분류하여 `facility_condition` 데이터셋을 만듭니다.
+2. 학습된 detector로 원본을 추론해 운영과 동일한 중앙 포함/최근접 bbox 1개만 저장합니다. 검출 bbox는 확장하지 않고 정사각형 padding만 적용하며, 사람이 그 **crop 자체**를 `damage/normal`로 분류하여 `facility_condition` 데이터셋을 만듭니다.
 
 아직 정상/파손 라벨을 붙이지 않은 원본에서 2단계 검수용 crop을 만들려면:
 
@@ -363,9 +363,32 @@ python -m bda_pipeline.app.prepare_facility_crops \
   --config configs/mission.yaml
 ```
 
-train/valid/test 입력 경로와 무관하게 모든 결과는 `data/labeling/dataset3_damage_only/raw/` 한 폴더에 저장되고, 선택 근거는 `crop_manifest.json`에 기록됩니다. 가장 큰 bbox는 confidence와 무관하게 저장하며, 두 번째 bbox는 confidence 0.95 이상일 때만 저장하므로 원본 한 장당 crop 수는 1~2개입니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다.
+train/valid/test 입력 경로와 무관하게 모든 결과는 `data/labeling/dataset3_damage_only/raw/` 한 폴더에 저장되고, 선택 근거는 `crop_manifest.json`에 기록됩니다. 원본 한 장마다 운영과 동일한 `center_nearest` bbox crop이 정확히 한 장 생성됩니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다.
 
-학습용 crop 생성기만 데이터 확보를 위해 최대 2개 bbox를 저장합니다. 실제 임무의 `facility_closeup` 파이프라인은 중앙을 포함하는 bbox를 우선하고, 없으면 bbox 영역이 중앙에 가장 가까운 후보 1개만 condition classifier에 전달합니다. 중앙을 포함하는 후보가 여러 개면 bbox 중심 거리, confidence, 면적 순으로 결정합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다.
+새 원본만 추가할 때는 사진을 `data/labeling/dataset3_damage_only/incoming/`에 넣고 아래처럼 append 모드로 실행합니다. 기존 raw crop과 manifest 기록은 유지되며 새 사진당 crop 한 장만 추가됩니다.
+
+```bash
+python -m bda_pipeline.app.prepare_facility_crops \
+  --mode unlabeled \
+  --source data/labeling/dataset3_damage_only/incoming \
+  --out data/labeling/dataset3_damage_only \
+  --config configs/mission.yaml \
+  --append
+```
+
+Roboflow folder-format으로 `damage/normal` 분류를 마친 export는 아래 명령으로 학습 데이터셋을 만듭니다. 기존 `facility_condition` 데이터셋과 cache는 새 데이터 검증 후 원자적으로 교체되고, seed 42의 클래스 층화 무작위 70/15/15 분할과 `dataset_manifest.json`이 생성됩니다.
+
+```bash
+python -m bda_pipeline.app.prepare_facility_condition_dataset \
+  --source data/labeling/dataset3_damage_only/labeled \
+  --out data/datasets/facility_condition \
+  --seed 42 \
+  --replace
+```
+
+현재 확정된 시설 데이터셋 구성, 학습 설정, 검증 성능, 최종 weight checksum은 [docs/facility-models.md](docs/facility-models.md)에 기록합니다. 대용량 이미지와 `runs/`는 로컬에 보관하고 Git에는 상대경로 dataset manifest와 배포용 `models/*/best.pt`만 포함합니다.
+
+학습용 crop 생성기와 실제 임무의 `facility_closeup` 파이프라인은 모두 중앙을 포함하는 bbox를 우선하고, 없으면 bbox 영역이 중앙에 가장 가까운 후보 1개만 사용합니다. 중앙을 포함하는 후보가 여러 개면 bbox 중심 거리, confidence, 면적 순으로 결정합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 학습과 추론은 반드시 같은 bbox 선택, padding, `imgsz`를 사용합니다.
 
 학습 계획만 확인:
 

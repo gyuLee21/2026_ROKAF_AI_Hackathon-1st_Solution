@@ -1,0 +1,14 @@
+path: data/datasets/facility_building
+train: train/images
+val: valid/images
+test: test/images
+
+nc: 1
+names: ['building']
+
+roboflow:
+  workspace: ais-workspace-sj2kp
+  project: building-detect-3plrc
+  version: dataset
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/ais-workspace-sj2kp/building-detect-3plrc/dataset/dataset

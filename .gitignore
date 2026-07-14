@@ -47,6 +47,9 @@ data/labeling/dataset3_damage_only/*
 !data/labeling/dataset1_overview/.gitkeep
 !data/labeling/dataset2_low_alt_uxo/.gitkeep
 !data/labeling/dataset3_damage_only/.gitkeep
+!data/labeling/dataset3_damage_only/incoming/
+data/labeling/dataset3_damage_only/incoming/*
+!data/labeling/dataset3_damage_only/incoming/.gitkeep
 data/local_inbox/*
 !data/local_inbox/.gitkeep
 data/ai_outbox/*
@@ -66,12 +69,16 @@ data/datasets/*
 !data/datasets/facility_building/
 data/datasets/facility_building/*
 !data/datasets/facility_building/.gitkeep
+!data/datasets/facility_building/data.yaml
+!data/datasets/facility_building/dataset_manifest.json
 !data/datasets/facility_condition/
 data/datasets/facility_condition/*
 !data/datasets/facility_condition/.gitkeep
 data/datasets/**/*.cache
+!data/datasets/facility_condition/dataset_manifest.json
 models/*
 !models/.gitkeep
+!models/model_manifest.json
 !models/overview_damage/
 !models/overview_damage/.gitkeep
 !models/uxo/
@@ -79,6 +86,8 @@ models/*
 !models/facility_building/
 models/facility_building/*
 !models/facility_building/.gitkeep
+!models/facility_building/best.pt
 !models/facility_condition/
 models/facility_condition/*
 !models/facility_condition/.gitkeep
+!models/facility_condition/best.pt

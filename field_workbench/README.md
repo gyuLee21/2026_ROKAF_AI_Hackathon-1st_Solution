@@ -44,7 +44,7 @@ python -m bda_pipeline.app.prepare_facility_crops `
   --config configs/venue.yaml
 ```
 
-학습 데이터 준비 시 이미지마다 `최대 면적 bbox 1개 + 나머지 중 confidence 0.95 이상인 bbox 1개`를 선택해 `dataset3_damage_only/raw` 한 폴더에 저장합니다. 두 번째 후보가 없으면 한 장만 저장합니다. 실제 임무 파이프라인은 이미지 중앙을 포함하거나 중앙에 가장 가까운 bbox 1개만 사용합니다.
+학습 데이터 준비와 실제 임무 파이프라인은 모두 이미지 중앙을 포함하거나 중앙에 가장 가까운 bbox 1개만 사용합니다. train/valid/test 원본의 crop은 `dataset3_damage_only/raw` 한 폴더에 저장합니다.
 
 ## 3. 모델별 학습
 
@@ -53,6 +53,16 @@ python -m field_workbench train --task overview_fire --data data/datasets/overvi
 python -m field_workbench train --task low_alt_hazards --data data/datasets/low_alt_hazards_tiled/data.yaml
 python -m field_workbench train --task facility_building --data data/datasets/facility_building/data.yaml
 python -m field_workbench train --task facility_condition --data data/datasets/facility_condition
+```
+
+학습과 분리된 test split 평가 결과를 저장하려면:
+
+```powershell
+python -m field_workbench model-val `
+  --task facility_condition `
+  --data data/datasets/facility_condition `
+  --split test `
+  --out runs/facility_condition_test
 ```
 
 학습을 시작하지 않고 경로와 클래스 계약만 확인하려면 `--dry-run`을 붙입니다.
