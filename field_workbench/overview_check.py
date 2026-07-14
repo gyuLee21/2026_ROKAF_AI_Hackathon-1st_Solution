@@ -19,8 +19,16 @@ import argparse
 import shutil
 from pathlib import Path
 
+from bda_pipeline.detectors.factory import make_overview_fire_classifier
 from field_workbench.common import create_context, load_processed_image, make_aruco_estimator, make_overview_builder, save_result
-from field_workbench.visualization import annotate_aruco, overlay_zones, save, side_by_side
+from field_workbench.visualization import (
+    annotate_aruco,
+    labeled_image_grid,
+    overlay_facility_rois,
+    overlay_zones,
+    save,
+    side_by_side,
+)
 
 
 _GENERATED_FILES = (
@@ -29,19 +37,24 @@ _GENERATED_FILES = (
     "03_aruco_markers.jpg",
     "04_bev_zones.jpg",
     "05_before_after.jpg",
+    "06_facility_rois.jpg",
+    "07_facility_crops.jpg",
     "result.json",
 )
+
+_GENERATED_DIRS = ("bev", "facility_crops")
 
 
 def _clear_previous_outputs(out_dir: Path) -> None:
     """Remove only artifacts owned by overview-check from a prior run."""
     for name in _GENERATED_FILES:
         (out_dir / name).unlink(missing_ok=True)
-    bev_dir = out_dir / "bev"
-    if bev_dir.is_symlink():
-        bev_dir.unlink()
-    elif bev_dir.is_dir():
-        shutil.rmtree(bev_dir)
+    for dirname in _GENERATED_DIRS:
+        generated_dir = out_dir / dirname
+        if generated_dir.is_symlink():
+            generated_dir.unlink()
+        elif generated_dir.is_dir():
+            shutil.rmtree(generated_dir)
 
 
 def register(subparsers) -> None:
@@ -105,6 +118,27 @@ def run(args: argparse.Namespace) -> int:
         context.out_dir / "05_before_after.jpg",
         side_by_side(annotate_aruco(image, markers, expected), zone_image, "OVERVIEW + ArUco", "BEV + ZONES"),
     )
+    # Construct the same classifier wrapper as the main event pipeline, then
+    # use its deterministic cropper without loading or running model weights.
+    fire_classifier = make_overview_fire_classifier(context.config, context.logger)
+    crops = fire_classifier.cropper.extract(
+        bev,
+        source_overview_id=Path(args.image).stem,
+        map_version=overview.map_version,
+    )
+    roi_path = save(
+        context.out_dir / "06_facility_rois.jpg",
+        overlay_facility_rois(bev, crops),
+    )
+    crop_dir = context.out_dir / "facility_crops"
+    crop_paths = {
+        crop.zone: save(crop_dir / f"{crop.zone}.jpg", crop.image)
+        for crop in crops
+    }
+    crop_grid_path = save(
+        context.out_dir / "07_facility_crops.jpg",
+        labeled_image_grid([(crop.zone, crop.image) for crop in crops]),
+    )
     payload.update(
         {
             "ok": True,
@@ -115,7 +149,13 @@ def run(args: argparse.Namespace) -> int:
                 **payload["artifacts"],
                 "bev_zones": str(bev_path),
                 "before_after": str(compare_path),
+                "facility_rois": str(roi_path),
+                "facility_crop_grid": str(crop_grid_path),
+                "facility_crops": {
+                    zone: str(path) for zone, path in crop_paths.items()
+                },
             },
+            "facility_crop_metadata": [crop.to_dict() for crop in crops],
         }
     )
     report = save_result(context, payload)

@@ -78,6 +78,48 @@ def overlay_zones(
     return canvas
 
 
+def overlay_facility_rois(bev: np.ndarray, crops: Iterable[Any]) -> np.ndarray:
+    """Draw the exact FA crop rectangles used by the operational classifier."""
+    import cv2
+
+    canvas = bev.copy()
+    for crop in crops:
+        left, top, right, bottom = crop.bev_bbox_xyxy
+        cv2.rectangle(canvas, (left, top), (right - 1, bottom - 1), (255, 0, 255), 5)
+        label = f"{crop.zone} classifier crop"
+        text_y = max(32, min(canvas.shape[0] - 10, top + 34))
+        cv2.putText(canvas, label, (left + 10, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 0), 5)
+        cv2.putText(canvas, label, (left + 10, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+    return canvas
+
+
+def labeled_image_grid(
+    items: Iterable[tuple[str, np.ndarray]],
+    *,
+    columns: int = 3,
+    cell_size: int = 420,
+) -> np.ndarray:
+    """Build a compact contact sheet for equally sized classifier inputs."""
+    import cv2
+
+    entries = list(items)
+    if not entries:
+        raise ValueError("labeled image grid requires at least one image")
+    if columns <= 0 or cell_size <= 0:
+        raise ValueError("labeled image grid dimensions must be positive")
+    cells: list[np.ndarray] = []
+    for label, image in entries:
+        cell = cv2.resize(image, (cell_size, cell_size), interpolation=cv2.INTER_AREA)
+        cv2.rectangle(cell, (0, 0), (cell_size, 48), (255, 255, 255), -1)
+        cv2.putText(cell, label, (14, 33), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 0, 0), 2)
+        cells.append(cell)
+    blank = np.full_like(cells[0], 114)
+    while len(cells) % columns:
+        cells.append(blank.copy())
+    rows = [np.hstack(cells[index : index + columns]) for index in range(0, len(cells), columns)]
+    return np.vstack(rows)
+
+
 def side_by_side(left: np.ndarray, right: np.ndarray, left_label: str, right_label: str) -> np.ndarray:
     import cv2
 

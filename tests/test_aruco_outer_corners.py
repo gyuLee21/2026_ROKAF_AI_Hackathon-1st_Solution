@@ -102,3 +102,29 @@ def test_mission_field_map_matches_venue_marker_layout():
         3: [0, 400],
         4: [500, 400],
     }
+
+
+def test_operational_overview_builder_maps_venue_marker_layout_without_crossing():
+    config = load_all_configs("configs/mission.yaml")
+    markers = [
+        ArucoMarker(1, [(10, 10), (30, 10), (30, 30), (10, 30)], (20, 20)),
+        ArucoMarker(2, [(470, 10), (490, 10), (490, 30), (470, 30)], (480, 20)),
+        ArucoMarker(3, [(10, 370), (30, 370), (30, 390), (10, 390)], (20, 380)),
+        ArucoMarker(4, [(470, 370), (490, 370), (490, 390), (470, 390)], (480, 380)),
+    ]
+    builder = OverviewMapBuilder(
+        field_map=config["field_map"],
+        scale_px_per_cm=config["event_pipeline"]["map_scale_px_per_cm"],
+        expected_aruco_ids=config["event_pipeline"]["overview"]["expected_aruco_ids"],
+        use_marker_corners=True,
+    )
+
+    result = builder.estimate_observation_homography(markers, (400, 500))
+
+    assert result is not None
+    outer = marker_reference_points(markers, use_marker_corners=True)
+    np.testing.assert_allclose(
+        _transform(outer, result.matrix),
+        [[0, 0], [500, 0], [0, 400], [500, 400]],
+        atol=1e-5,
+    )

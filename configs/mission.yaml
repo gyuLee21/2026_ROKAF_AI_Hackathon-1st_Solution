@@ -79,7 +79,15 @@ event_pipeline:
   overview_fire:
     # Crop identity is carried by FA zone metadata; the model predicts only fire/non_fire.
     roi_size_cm: [80, 80]
-    roi_overrides: {}
+    # Venue-measured building windows. All use the same 120x80 cm field of view
+    # so large/off-center buildings are not clipped by the default center crop.
+    roi_overrides:
+      FA-01: [20, 0, 140, 80]
+      FA-02: [220, 0, 340, 80]
+      FA-03: [370, 0, 490, 80]
+      FA-04: [20, 320, 140, 400]
+      FA-05: [170, 320, 290, 400]
+      FA-06: [350, 320, 470, 400]
     batch_size: 6
     initial_uncertain_policy: "reject_overview"
     later_uncertain_policy: "no_update"

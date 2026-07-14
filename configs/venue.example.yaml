@@ -31,9 +31,7 @@ model_paths:
       path: "models/facility_condition/best.pt"
 
 event_pipeline:
-  overview_fire:
-    # Override individual FA ROI xyxy world coordinates only after venue measurement.
-    roi_overrides: {}
+  # The venue-measured FA ROI overrides are inherited from mission.yaml.
   facility_closeup:
     bbox_margin_ratio: 0.10
     fallback_center_crop_ratio: 0.60

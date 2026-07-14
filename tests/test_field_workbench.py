@@ -242,6 +242,9 @@ def test_overview_check_writes_marker_bev_and_before_after_artifacts(tmp_path: P
     stale_bev_dir = out_dir / "bev"
     stale_bev_dir.mkdir()
     (stale_bev_dir / "stale.jpg").write_bytes(b"stale")
+    stale_crop_dir = out_dir / "facility_crops"
+    stale_crop_dir.mkdir()
+    (stale_crop_dir / "stale.jpg").write_bytes(b"stale")
     args = argparse.Namespace(image=image_path, config=str(config_path), out=out_dir)
 
     assert overview_check.run(args) == 0
@@ -249,8 +252,23 @@ def test_overview_check_writes_marker_bev_and_before_after_artifacts(tmp_path: P
     assert (out_dir / "03_aruco_markers.jpg").is_file()
     assert (out_dir / "04_bev_zones.jpg").is_file()
     assert (out_dir / "05_before_after.jpg").is_file()
+    assert (out_dir / "06_facility_rois.jpg").is_file()
+    assert (out_dir / "07_facility_crops.jpg").is_file()
     assert not (stale_bev_dir / "stale.jpg").exists()
+    assert not (stale_crop_dir / "stale.jpg").exists()
+    crop_paths = [out_dir / "facility_crops" / f"FA-{index:02d}.jpg" for index in range(1, 7)]
+    assert all(path.is_file() for path in crop_paths)
+    assert all(cv2.imread(str(path)).shape[:2] == (120, 120) for path in crop_paths)
     report = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))
     assert report["ok"] is True
     assert report["detected_marker_ids"] == [1, 2, 3, 4]
     assert report["map_boundary_reference"] == "marker_outer_corners"
+    assert [item["zone"] for item in report["facility_crop_metadata"]] == [
+        "FA-01",
+        "FA-02",
+        "FA-03",
+        "FA-04",
+        "FA-05",
+        "FA-06",
+    ]
+    assert all(item["padding_ltrb"] == [0, 20, 0, 20] for item in report["facility_crop_metadata"])
