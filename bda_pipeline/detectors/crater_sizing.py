@@ -1,4 +1,4 @@
-"""Physical crater size helpers shared by overview detectors."""
+"""Physical crater size helpers used by low-altitude hazard detection."""
 
 from __future__ import annotations
 

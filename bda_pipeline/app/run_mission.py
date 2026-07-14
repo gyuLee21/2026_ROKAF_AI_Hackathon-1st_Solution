@@ -16,7 +16,6 @@ from bda_pipeline.core.execution_settings import ExecutionSettings
 from bda_pipeline.core.logging_utils import setup_logging
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.core.runtime_preflight import assert_operational_ready
-from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
 from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
@@ -60,30 +59,6 @@ def _load_dotenv() -> None:
 
 def _state(logger: logging.Logger, name: str) -> None:
     logger.info("STATE %s", name)
-
-
-def _model_cfg(config: dict[str, Any], name: str) -> dict[str, Any]:
-    return config.get("model_paths", {}).get("models", {}).get(name, {})
-
-
-def _make_detectors(config: dict[str, Any], logger: logging.Logger):
-    class_map = config.get("class_map", {})
-    model_paths = config.get("model_paths", {}).get("models", {})
-    dummy = bool(config.get("pipeline", {}).get("dummy_if_model_missing", False))
-    overview_cfg = model_paths.get("overview_fire", {})
-    return [
-        OverviewFireDetector(
-            Path(overview_cfg.get("path", "models/overview_fire/best.pt")),
-            int(overview_cfg.get("imgsz", 1280)),
-            float(overview_cfg.get("conf", 0.25)),
-            class_map,
-            device=str(overview_cfg.get("device", "cuda")),
-            precision=str(overview_cfg.get("precision", "fp32")),
-            class_thresholds=overview_cfg.get("class_thresholds", {}),
-            dummy_if_missing=dummy,
-            logger=logger,
-        )
-    ]
 
 
 def _collect_images(config: dict[str, Any], source: str, max_images: int, latest_only: bool, logger: logging.Logger) -> list[Path]:
@@ -266,7 +241,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         logger.warning("no input images found; using explicit dry-run synthetic image")
     _state(logger, "IMAGE_RECEIVED")
 
-    detectors = _make_detectors(config, logger)
+    # Batch mode is intentionally limited to JSON/schema smoke tests. Operational
+    # overview classification requires the event-mode ArUco -> BEV -> six-ROI flow.
+    detectors: tuple[Any, ...] = ()
     homography_cfg = config.get("homography", {})
     estimator = ArucoHomographyEstimator(
         field_map=config["field_map"],

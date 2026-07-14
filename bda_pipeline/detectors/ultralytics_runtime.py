@@ -70,7 +70,7 @@ class ResidentUltralyticsModel:
                 return None
             raise RuntimeError(f"{self.task_name} model load failed: {exc}") from exc
 
-    def predict(self, image: np.ndarray, **kwargs: Any) -> list[Any]:
+    def predict(self, image: Any, **kwargs: Any) -> list[Any]:
         model = self._load_model()
         if model is None:
             return []

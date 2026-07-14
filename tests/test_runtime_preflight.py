@@ -94,6 +94,20 @@ def test_preflight_rejects_unknown_class_threshold_label(tmp_path: Path):
     assert any("unsupported labels" in error and "smoke" in error for error in report.errors)
 
 
+def test_preflight_rejects_missing_overview_class_threshold_and_invalid_roi(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    del config["model_paths"]["models"]["overview_fire"]["class_thresholds"]["non_fire"]
+    config["event_pipeline"]["overview_fire"]["roi_overrides"] = {
+        "FA-01": [-1, 0, 79, 80]
+    }
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("missing labels" in error and "non_fire" in error for error in report.errors)
+    assert any("outside the field" in error for error in report.errors)
+
+
 def test_preflight_requires_gemini_api_key_when_gemini_is_mandatory(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 

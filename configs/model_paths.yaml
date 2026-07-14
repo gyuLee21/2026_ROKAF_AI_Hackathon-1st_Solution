@@ -1,15 +1,18 @@
 # Competition baseline model scales are fixed in configs/training.yaml:
-# overview_fire=yolo26s, low_alt_hazards=yolo26m, facility_building=yolo26n,
+# overview_fire=yolo26n-cls, low_alt_hazards=yolo26m, facility_building=yolo26n,
 # facility_condition=yolo26n-cls. These paths point to their trained best.pt.
 models:
   overview_fire:
     path: "models/overview_fire/best.pt"
-    imgsz: 1280
-    conf: 0.25
+    imgsz: 512
+    # Both labels must clear their own threshold; lower-confidence crops are uncertain.
+    input_mode: "square_pad"
+    pad_value: 114
     device: "cuda"
     precision: "fp16"
     class_thresholds:
-      fire: 0.25
+      fire: 0.60
+      non_fire: 0.60
   facility_building:
     path: "models/facility_building/best.pt"
     imgsz: 640

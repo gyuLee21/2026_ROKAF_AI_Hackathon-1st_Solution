@@ -7,6 +7,7 @@ crater:
 overview_fire:
   classes:
     0: "fire"
+    1: "non_fire"
 low_alt_hazards:
   classes:
     0: "cluster"
@@ -20,7 +21,7 @@ low_alt_hazards:
     crater_medium: "medium"
     crater_big: "big"
 facility:
-  # State values. Overview fire comes from overview_fire; destroy comes from
+  # State values. Overview fire comes from per-zone classification; destroy comes from
   # the two-image facility_closeup flow; missing facilities default to normal.
   status_priority:
     fire: 3

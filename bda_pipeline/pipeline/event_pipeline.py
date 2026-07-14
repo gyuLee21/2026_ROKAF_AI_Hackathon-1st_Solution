@@ -22,13 +22,13 @@ from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDete
 from bda_pipeline.detectors.factory import (
     make_facility_closeup_detector,
     make_low_alt_hazards_detector,
-    make_overview_fire_detector,
+    make_overview_fire_classifier,
 )
 from bda_pipeline.detectors.crater_sizing import (
     crater_size_from_world_area,
     world_bbox_geometry_from_matrix,
 )
-from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
+from bda_pipeline.detectors.overview_fire_classifier import OverviewFireClassifier
 from bda_pipeline.detectors.sahi_low_alt_hazards_detector import (
     CRATER_SIZE_BY_LABEL,
     UXO_LABELS,
@@ -50,16 +50,15 @@ from bda_pipeline.reporting.report_builder import report_facts_for_result
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
 from bda_pipeline.vision.debug_draw import (
-    draw_detections,
     draw_facility_closeup_selection,
     draw_homography_debug,
+    draw_overview_fire_classifications,
 )
 from bda_pipeline.vision.global_map_features import GlobalMapFeatureBuilder
 from bda_pipeline.vision.low_alt_registration import LowAltRegistrar
 from bda_pipeline.vision.map_geometry import transform_point
 from bda_pipeline.vision.overview_map import (
     OverviewMapBuilder,
-    homography_result_from_bev,
     homography_result_from_overview,
 )
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image, undistort_if_configured
@@ -160,7 +159,7 @@ class EventMissionPipeline:
         self.registrar = LowAltRegistrar(registration_cfg, logger=logger)
         self.image_router = ImageRouter()
         self.map_feature_cache = None
-        self.overview_fire_detector = self._make_overview_fire_detector()
+        self.overview_fire_classifier = self._make_overview_fire_classifier()
         self.low_alt_hazards_detector = self._make_low_alt_hazards_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.report_coordinator = (
@@ -288,7 +287,7 @@ class EventMissionPipeline:
     def _preload_models(self) -> None:
         started = time.perf_counter()
         detectors = (
-            ("overview_fire", self.overview_fire_detector),
+            ("overview_fire", self.overview_fire_classifier),
             ("low_alt_hazards", self.low_alt_hazards_detector),
             ("facility_building", self.facility_closeup_detector.building_detector),
             ("facility_condition", self.facility_closeup_detector.condition_classifier),
@@ -413,6 +412,7 @@ class EventMissionPipeline:
         feature_executor: ThreadPoolExecutor | None = None
         feature_future = None
         candidate_overview = None
+        overview_result = None
         try:
             if reference_updated:
                 bev_started = time.perf_counter()
@@ -466,18 +466,35 @@ class EventMissionPipeline:
                 self.archive.debug_dir / f"{image_id}_overview_homography.jpg",
             )
 
-            inference_started = time.perf_counter()
-            bev_homography = homography_result_from_bev(detection_map)
-            overview_results = self.overview_fire_detector.predict(
+            overview_result = self.overview_fire_classifier.predict(
                 detection_image,
                 image_path.name,
-                bev_homography,
-                self.zone_mapper,
+                detection_map,
             )
-            self._record_active_stage(
-                "overview_inference_sec",
-                time.perf_counter() - inference_started,
+            for timing_name, elapsed in overview_result.timings.items():
+                self._record_active_stage(timing_name, elapsed)
+            self._queue_debug_artifact(
+                f"{image_id}:overview_fire_classifications",
+                draw_overview_fire_classifications,
+                detection_image,
+                overview_result,
+                self.archive.debug_dir / f"{image_id}_overview_fire_classifications.jpg",
             )
+            for crop in overview_result.crops:
+                self._queue_debug_artifact(
+                    f"{image_id}:overview_fire_crop:{crop.zone}",
+                    save_image,
+                    self.archive.debug_dir / f"{image_id}_{crop.zone}_overview_fire_crop.jpg",
+                    crop.image,
+                )
+            self._save_overview_fire_debug(image_id, overview_result)
+            if reference_created and not overview_result.complete:
+                self.logger.warning(
+                    "initial overview rejected: uncertain fire zones=%s image_id=%s",
+                    overview_result.uncertain_zones,
+                    image_id,
+                )
+                return
             if feature_future is not None:
                 candidate_cache, feature_elapsed = feature_future.result()
                 self._record_active_stage("map_sift_sec", feature_elapsed)
@@ -495,18 +512,10 @@ class EventMissionPipeline:
             if feature_executor is not None:
                 feature_executor.shutdown(wait=True)
 
-        facility_results = [result for result in overview_results if result.task == "facility"]
-        self._queue_debug_artifact(
-            f"{image_id}:overview_detections",
-            draw_detections,
-            detection_image,
-            overview_results,
-            self.archive.debug_dir / f"{image_id}_overview_bev_detections.jpg",
-        )
-        changed = self.state.update_overview_fire_detections(facility_results)
+        assert overview_result is not None
+        facility_results = list(overview_result.detections)
+        changed = self.state.update_overview_fire_classifications(facility_results)
         if reference_created:
-            changed |= FACILITY_CHANGED_JSONS
-        elif not facility_results:
             changed |= FACILITY_CHANGED_JSONS
         # Queue scoring-critical deterministic JSON immediately. Gemini report
         # generation may take tens of seconds and must not delay these files.
@@ -1010,6 +1019,14 @@ class EventMissionPipeline:
             },
         )
 
+    def _save_overview_fire_debug(self, image_id: str, result) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_overview_fire.json",
+            {"image_id": image_id, **result.to_dict()},
+        )
+
     def _save_facility_closeup_debug(
         self,
         image_id: str,
@@ -1046,8 +1063,8 @@ class EventMissionPipeline:
         safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)
         return f"{timestamp_for_path()}_{self.processed_count + 1:04d}_{safe_stem}"
 
-    def _make_overview_fire_detector(self) -> OverviewFireDetector:
-        return make_overview_fire_detector(self.config, self.logger)
+    def _make_overview_fire_classifier(self) -> OverviewFireClassifier:
+        return make_overview_fire_classifier(self.config, self.logger)
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
         return make_facility_closeup_detector(self.config, self.logger)

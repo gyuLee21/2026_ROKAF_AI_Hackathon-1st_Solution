@@ -33,6 +33,9 @@ model_paths:
 event_pipeline:
   preprocessing:
     camera_profile: "configs/camera/dji_neo2.yaml"
+  overview_fire:
+    # Override individual FA ROI xyxy world coordinates only after venue measurement.
+    roi_overrides: {}
   facility_closeup:
     bbox_margin_ratio: 0.10
     fallback_center_crop_ratio: 0.60

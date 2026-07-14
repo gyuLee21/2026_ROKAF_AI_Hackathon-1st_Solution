@@ -11,7 +11,7 @@ from bda_pipeline.detectors.facility_closeup_detector import (
     FacilityCloseupDetector,
     FacilityConditionClassifier,
 )
-from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
+from bda_pipeline.detectors.overview_fire_classifier import OverviewFireClassifier
 from bda_pipeline.detectors.sahi_low_alt_hazards_detector import SahiLowAltHazardsDetector
 
 
@@ -24,16 +24,31 @@ def _merged_inference_config(model_cfg: dict[str, Any], strategy_cfg: dict[str, 
     return merged
 
 
-def make_overview_fire_detector(config: dict[str, Any], logger: logging.Logger) -> OverviewFireDetector:
+def make_overview_fire_classifier(
+    config: dict[str, Any],
+    logger: logging.Logger,
+) -> OverviewFireClassifier:
     model_cfg = config.get("model_paths", {}).get("models", {}).get("overview_fire", {})
-    return OverviewFireDetector(
-        Path(model_cfg.get("path", "models/overview_fire/best.pt")),
-        int(model_cfg.get("imgsz", 1280)),
-        float(model_cfg.get("conf", 0.25)),
-        config.get("class_map", {}),
+    overview_cfg = config.get("event_pipeline", {}).get("overview_fire", {})
+    raw_roi_size = overview_cfg.get("roi_size_cm", [80.0, 80.0])
+    if not isinstance(raw_roi_size, (list, tuple)) or len(raw_roi_size) != 2:
+        raise ValueError("event_pipeline.overview_fire.roi_size_cm must contain two values")
+    return OverviewFireClassifier(
+        model_path=Path(model_cfg.get("path", "models/overview_fire/best.pt")),
+        imgsz=int(model_cfg.get("imgsz", 512)),
+        class_map=config.get("class_map", {}),
+        field_map=config.get("field_map", {}),
+        scale_px_per_cm=float(config.get("event_pipeline", {}).get("map_scale_px_per_cm", 10)),
+        class_thresholds=model_cfg.get(
+            "class_thresholds", {"fire": 0.60, "non_fire": 0.60}
+        ),
+        roi_size_cm=(float(raw_roi_size[0]), float(raw_roi_size[1])),
+        roi_overrides=overview_cfg.get("roi_overrides", {}),
+        input_mode=str(model_cfg.get("input_mode", "square_pad")),
+        pad_value=int(model_cfg.get("pad_value", 114)),
+        batch_size=int(overview_cfg.get("batch_size", 6)),
         device=str(model_cfg.get("device", "cuda")),
         precision=str(model_cfg.get("precision", "fp32")),
-        class_thresholds=model_cfg.get("class_thresholds"),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )

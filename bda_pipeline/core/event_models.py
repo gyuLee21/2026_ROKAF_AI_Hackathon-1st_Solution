@@ -85,7 +85,7 @@ class RawDetection:
 
 
 @dataclass(frozen=True)
-class FacilityConditionPrediction:
+class ClassificationPrediction:
     label: str
     confidence: float
     probabilities: dict[str, float]
@@ -93,6 +93,59 @@ class FacilityConditionPrediction:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+# Existing close-up callers use the older domain-specific name. Both overview
+# fire and close-up condition classification now share the same result contract.
+FacilityConditionPrediction = ClassificationPrediction
+
+
+@dataclass
+class FacilityRoiCrop:
+    zone: str
+    crop_index: int
+    world_bbox_cm: tuple[float, float, float, float]
+    bev_bbox_xyxy: tuple[int, int, int, int]
+    padding_ltrb: tuple[int, int, int, int]
+    image: Any = field(repr=False, compare=False)
+    source_overview_id: str | None = None
+    map_version: int | None = None
+    classification: ClassificationPrediction | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "zone": self.zone,
+            "crop_index": self.crop_index,
+            "world_bbox_cm": self.world_bbox_cm,
+            "bev_bbox_xyxy": self.bev_bbox_xyxy,
+            "padding_ltrb": self.padding_ltrb,
+            "source_overview_id": self.source_overview_id,
+            "map_version": self.map_version,
+            "classification": self.classification.to_dict() if self.classification else None,
+        }
+
+
+@dataclass
+class OverviewFireResult:
+    image_name: str
+    crops: list[FacilityRoiCrop]
+    detections: list[Any]
+    uncertain_zones: list[str]
+    timings: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def complete(self) -> bool:
+        return len(self.crops) == 6 and not self.uncertain_zones
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "image_name": self.image_name,
+            "complete": self.complete,
+            "uncertain_zones": list(self.uncertain_zones),
+            "crops": [crop.to_dict() for crop in self.crops],
+            "detections": [item.to_dict() for item in self.detections],
+            "timings": dict(self.timings),
+        }
 
 
 @dataclass
@@ -104,7 +157,7 @@ class FacilityCloseupResult:
     crop_bbox: tuple[float, float, float, float]
     fallback_used: bool
     fallback_reason: str | None
-    classification: FacilityConditionPrediction | None
+    classification: ClassificationPrediction | None
     final_detection: Any | None
     timings: dict[str, float] = field(default_factory=dict)
     classification_padding: tuple[int, int, int, int] = (0, 0, 0, 0)

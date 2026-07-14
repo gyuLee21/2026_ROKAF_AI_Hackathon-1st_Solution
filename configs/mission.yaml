@@ -66,15 +66,22 @@ event_pipeline:
     queue_size: 0  # 0 means unbounded; every completed image is kept
     # A competition run must never consume photos left over from a prior round.
     ignore_existing_on_start: true
-  map_scale_px_per_cm: 8
+  map_scale_px_per_cm: 10
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
     min_expected_markers: 4
     use_marker_corners: false
     # The first valid overview remains the SIFT/world-coordinate reference.
-    # Later overview images are warped transiently for damage re-detection only.
+    # Later overview images are warped transiently for fire reclassification only.
     update_policy: "first_valid"
     save_bev: true
+  overview_fire:
+    # Crop identity is carried by FA zone metadata; the model predicts only fire/non_fire.
+    roi_size_cm: [80, 80]
+    roi_overrides: {}
+    batch_size: 6
+    initial_uncertain_policy: "reject_overview"
+    later_uncertain_policy: "no_update"
   preprocessing:
     undistort_enabled: true
     required: true

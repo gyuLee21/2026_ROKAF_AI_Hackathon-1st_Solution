@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from bda_pipeline.core.event_models import FacilityCloseupResult
+from bda_pipeline.core.event_models import FacilityCloseupResult, OverviewFireResult
 from bda_pipeline.core.models import Detection, HomographyResult
 from bda_pipeline.vision.preprocess import save_image
 
@@ -27,6 +27,41 @@ def draw_detections(image: np.ndarray, detections: list[Detection], out_path: Pa
 
 def draw_homography_debug(image: np.ndarray, result: HomographyResult, out_path: Path) -> None:
     save_image(out_path, image)
+
+
+def draw_overview_fire_classifications(
+    image: np.ndarray,
+    result: OverviewFireResult,
+    out_path: Path,
+) -> None:
+    """Draw deterministic facility ROIs and their classification probabilities."""
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = image.copy()
+    for crop in result.crops:
+        left, top, right, bottom = crop.bev_bbox_xyxy
+        prediction = crop.classification
+        accepted = bool(prediction and prediction.accepted)
+        color = (0, 255, 0) if accepted else (0, 165, 255)
+        if prediction and prediction.accepted and prediction.label == "fire":
+            color = (0, 0, 255)
+        cv2.rectangle(canvas, (left, top), (right - 1, bottom - 1), color, 4)
+        if prediction is None:
+            text = f"{crop.zone} no-result"
+        else:
+            fire_probability = prediction.probabilities.get("fire", 0.0)
+            non_fire_probability = prediction.probabilities.get("non_fire", 0.0)
+            text = (
+                f"{crop.zone} {prediction.label} {prediction.confidence:.2f} "
+                f"F={fire_probability:.2f} N={non_fire_probability:.2f} "
+                f"accepted={prediction.accepted}"
+            )
+        text_y = max(25, min(canvas.shape[0] - 8, top + 28))
+        cv2.putText(canvas, text, (left + 8, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 0, 0), 4)
+        cv2.putText(canvas, text, (left + 8, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2)
+    save_image(out_path, canvas)
 
 
 def draw_facility_closeup_selection(

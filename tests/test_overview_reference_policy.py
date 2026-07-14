@@ -67,13 +67,20 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
         worker_threads["features"] = threading.current_thread().name
         return SimpleNamespace(feature_count=100, map_version=map_version)
 
-    def _detect(*args):
-        worker_threads["detector"] = threading.current_thread().name
-        return []
+    def _classify(*args):
+        worker_threads["classifier"] = threading.current_thread().name
+        return SimpleNamespace(
+            complete=True,
+            detections=[],
+            uncertain_zones=[],
+            timings={},
+            crops=[],
+            to_dict=lambda: {"complete": True},
+        )
 
     pipeline.map_feature_builder = SimpleNamespace(build=_build_features)
     pipeline.map_feature_cache = None
-    pipeline.overview_fire_detector = SimpleNamespace(predict=_detect)
+    pipeline.overview_fire_classifier = SimpleNamespace(predict=_classify)
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.json_builder = SimpleNamespace()
     pipeline.report_generator = SimpleNamespace(
@@ -92,7 +99,7 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline._save_overview_debug = lambda *args: None
     pipeline._save_overview_observation_debug = lambda *args: None
     monkeypatch.setattr(event_module, "draw_homography_debug", lambda *args: None)
-    monkeypatch.setattr(event_module, "draw_detections", lambda *args: None)
+    monkeypatch.setattr(event_module, "draw_overview_fire_classifications", lambda *args: None)
     image = np.zeros((100, 100, 3), dtype=np.uint8)
 
     pipeline._process_overview("overview_001", Path("one.jpg"), image, [])
@@ -100,15 +107,66 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
 
     assert calls == {"build": 1, "observe": 1, "features": 1}
     assert worker_threads["features"].startswith("map-sift")
-    assert worker_threads["features"] != worker_threads["detector"]
+    assert worker_threads["features"] != worker_threads["classifier"]
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"
     # Overview publishes only facility state. Crater/runway/report remain
     # unknown until the first valid low-altitude RW/TW observation.
-    assert sent == [{"facility_status.json"}, {"facility_status.json"}]
+    assert sent == [{"facility_status.json"}, set()]
     assert pipeline.state.runway_available_length_m is None
     assert pipeline.state.craters == []
+
+
+def test_initial_overview_uncertain_crop_does_not_commit_map_or_facility_json(tmp_path):
+    class _OverviewBuilder:
+        def build(self, **kwargs):
+            return _overview(kwargs["image_id"]), np.zeros((100, 100, 3), dtype=np.uint8)
+
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.zone_mapper = mapper
+    pipeline.overview_builder = _OverviewBuilder()
+    pipeline.map_feature_builder = SimpleNamespace(
+        build=lambda bev, map_version: SimpleNamespace(feature_count=100, map_version=map_version)
+    )
+    pipeline.map_feature_cache = None
+    pipeline.overview_fire_classifier = SimpleNamespace(
+        predict=lambda *args: SimpleNamespace(
+            complete=False,
+            detections=[],
+            uncertain_zones=["FA-03"],
+            timings={"overview_crop_sec": 0.01, "overview_fire_batch_sec": 0.02},
+            crops=[],
+            to_dict=lambda: {"complete": False, "uncertain_zones": ["FA-03"]},
+        )
+    )
+    sent: list[set[str]] = []
+    pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
+    pipeline.archive = SimpleNamespace(warped_dir=tmp_path, debug_dir=tmp_path)
+    pipeline.event_cfg = {
+        "overview": {"update_policy": "first_valid"},
+        "low_alt": {"pending_reprocess_on_map_update": False},
+    }
+    pipeline.timings = {}
+    pipeline.logger = logging.getLogger("test_uncertain_overview")
+    pipeline._save_overview_debug = lambda *args: None
+    pipeline._save_overview_fire_debug = lambda *args: None
+    pipeline._queue_debug_artifact = lambda *args: None
+    pipeline._record_active_stage = lambda *args: None
+
+    pipeline._process_overview(
+        "overview_uncertain",
+        Path("uncertain.jpg"),
+        np.zeros((100, 100, 3), dtype=np.uint8),
+        [],
+    )
+
+    assert pipeline.state.map_state is None
+    assert pipeline.map_feature_cache is None
+    assert pipeline.state.facilities == []
+    assert sent == []
 
 
 def test_report_refreshes_only_when_report_facts_change():

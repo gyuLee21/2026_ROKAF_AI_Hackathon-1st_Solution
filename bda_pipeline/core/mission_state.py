@@ -136,7 +136,7 @@ class MissionState:
         existing.metadata["source"] = "facility_closeup"
         return set(FACILITY_CHANGED_JSONS)
 
-    def _merge_facility_detections(self, new_facilities: list[Detection]) -> list[Detection]:
+    def _merge_facility_classifications(self, new_facilities: list[Detection]) -> list[Detection]:
         """Merge a fresh overview facility pass into existing per-zone state by priority.
 
         Overview (top-down) can't see side damage or fire, so a later overview
@@ -160,10 +160,10 @@ class MissionState:
         unzoned = [det for det in new_facilities if not det.zone]
         return list(merged.values()) + unzoned
 
-    def update_overview_fire_detections(self, facilities: list[Detection]) -> set[str]:
-        """Merge only high-altitude fire observations into facility state."""
+    def update_overview_fire_classifications(self, facilities: list[Detection]) -> set[str]:
+        """Merge accepted high-altitude per-zone classifications into facility state."""
         old_facilities = {_det_key(detection) for detection in self.facilities}
-        self.facilities = self._merge_facility_detections(facilities)
+        self.facilities = self._merge_facility_classifications(facilities)
         if {_det_key(detection) for detection in self.facilities} != old_facilities:
             return set(FACILITY_CHANGED_JSONS)
         return set()

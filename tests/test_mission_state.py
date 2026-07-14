@@ -168,7 +168,7 @@ def test_overview_update_does_not_downgrade_closeup_damage():
         image_name="overview.jpg",
     )
 
-    changed = state.update_overview_fire_detections([overview_normal])
+    changed = state.update_overview_fire_classifications([overview_normal])
 
     assert changed == set()
     assert state.facilities[0].status == "destroy"
@@ -184,12 +184,12 @@ def test_overview_refresh_does_not_erase_higher_priority_closeup_status():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
 
-    state.update_overview_fire_detections([_facility_det("FA-02", "normal")])
+    state.update_overview_fire_classifications([_facility_det("FA-02", "normal")])
     state.apply_facility_closeup("FA-02", "fire")
     assert next(f for f in state.facilities if f.zone == "FA-02").status == "fire"
 
     # a later overview pass sees the (still standing) building and reports "normal" again
-    changed = state.update_overview_fire_detections([_facility_det("FA-02", "normal")])
+    changed = state.update_overview_fire_classifications([_facility_det("FA-02", "normal")])
 
     assert next(f for f in state.facilities if f.zone == "FA-02").status == "fire"
     assert changed == set()  # nothing actually changed from the dashboard's perspective
@@ -199,8 +199,8 @@ def test_overview_refresh_can_upgrade_status_when_it_detects_worse():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
 
-    state.update_overview_fire_detections([_facility_det("FA-03", "normal")])
-    changed = state.update_overview_fire_detections([_facility_det("FA-03", "fire")])
+    state.update_overview_fire_classifications([_facility_det("FA-03", "normal")])
+    changed = state.update_overview_fire_classifications([_facility_det("FA-03", "fire")])
 
     assert next(f for f in state.facilities if f.zone == "FA-03").status == "fire"
     assert changed == {"facility_status.json"}

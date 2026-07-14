@@ -24,13 +24,14 @@ from bda_pipeline.reporting.json_builder import (
     WIRE_VALUE_CONTRACT,
 )
 from bda_pipeline.reporting.schema_validator import SchemaValidator
+from bda_pipeline.vision.facility_roi import FacilityRoiCropper
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
 MODEL_NAMES = ("overview_fire", "low_alt_hazards", "facility_building", "facility_condition")
 EXPECTED_CLASSES = {
-    "overview_fire": ["fire"],
+    "overview_fire": ["fire", "non_fire"],
     "low_alt_hazards": [
         "cluster",
         "dumb",
@@ -198,8 +199,51 @@ def _check_configuration(
             report.errors.append(
                 f"class_thresholds for {name} has unsupported labels: {sorted(unexpected)}"
             )
+        if name == "overview_fire":
+            missing = set(expected) - set(thresholds)
+            if missing:
+                report.errors.append(
+                    f"class_thresholds for overview_fire is missing labels: {sorted(missing)}"
+                )
     if len(report.errors) == threshold_errors_before:
         report.checks.append("model_class_thresholds")
+
+    overview_model = models.get("overview_fire", {})
+    overview_input_mode = str(overview_model.get("input_mode", "square_pad")).strip().lower()
+    overview_pad_value = int(overview_model.get("pad_value", 114))
+    if overview_input_mode != "square_pad":
+        report.errors.append("overview_fire.input_mode must be square_pad")
+    if not 0 <= overview_pad_value <= 255:
+        report.errors.append("overview_fire.pad_value must be between zero and 255")
+    overview_fire_cfg = config.get("event_pipeline", {}).get("overview_fire", {})
+    if int(overview_fire_cfg.get("batch_size", 6)) != 6:
+        report.errors.append("event_pipeline.overview_fire.batch_size must be exactly 6")
+    if str(overview_fire_cfg.get("initial_uncertain_policy", "reject_overview")) != "reject_overview":
+        report.errors.append(
+            "event_pipeline.overview_fire.initial_uncertain_policy must be reject_overview"
+        )
+    if str(overview_fire_cfg.get("later_uncertain_policy", "no_update")) != "no_update":
+        report.errors.append(
+            "event_pipeline.overview_fire.later_uncertain_policy must be no_update"
+        )
+    raw_roi_size = overview_fire_cfg.get("roi_size_cm", [80, 80])
+    try:
+        if not isinstance(raw_roi_size, (list, tuple)) or len(raw_roi_size) != 2:
+            raise ValueError("roi_size_cm must contain exactly two values")
+        FacilityRoiCropper(
+            config.get("field_map", {}),
+            scale_px_per_cm=float(
+                config.get("event_pipeline", {}).get("map_scale_px_per_cm", 10)
+            ),
+            roi_size_cm=(float(raw_roi_size[0]), float(raw_roi_size[1])),
+            roi_overrides=overview_fire_cfg.get("roi_overrides", {}),
+            input_mode=overview_input_mode,
+            pad_value=overview_pad_value,
+        )
+    except Exception as exc:
+        report.errors.append(f"invalid overview fire ROI configuration: {exc}")
+    if not any("overview_fire" in error or "overview fire" in error for error in report.errors):
+        report.checks.append("overview_fire_classification_policy")
 
     condition_confidence = float(models.get("facility_condition", {}).get("min_confidence", 0.70))
     if not 0.0 <= condition_confidence <= 1.0:

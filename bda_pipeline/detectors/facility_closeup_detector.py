@@ -21,9 +21,9 @@ from bda_pipeline.detectors.facility_crop import (
     crop_image_by_bbox,
     expand_bbox_with_margin,
     make_center_crop_bbox,
-    pad_image_to_square,
     select_largest_building_bbox,
 )
+from bda_pipeline.detectors.image_classifier import YoloImageClassifier
 from bda_pipeline.detectors.ultralytics_runtime import ResidentUltralyticsModel
 
 
@@ -123,79 +123,47 @@ class FacilityConditionClassifier:
         self.min_confidence = float(min_confidence)
         if not 0.0 <= self.min_confidence <= 1.0:
             raise ValueError("facility condition min_confidence must be between 0 and 1")
-        self.input_mode = str(input_mode).strip().lower()
-        self.pad_value = int(pad_value)
-        if self.input_mode not in {"square_pad", "raw"}:
-            raise ValueError("facility condition input_mode must be square_pad or raw")
-        if not 0 <= self.pad_value <= 255:
-            raise ValueError("facility condition pad_value must be between 0 and 255")
         self.logger = logger or logging.getLogger("bda_pipeline")
-        self.runtime = ResidentUltralyticsModel(
+        self._classifier = YoloImageClassifier(
             task_name=self.task_name,
             model_path=model_path,
-            class_names=self.class_names,
             imgsz=imgsz,
+            class_names=self.class_names,
+            class_thresholds={
+                label: self.min_confidence for label in self.class_names.values()
+            },
             device=device,
             precision=precision,
+            input_mode=input_mode,
+            pad_value=pad_value,
             dummy_if_missing=dummy_if_missing,
             logger=self.logger,
         )
+        self.runtime = self._classifier.runtime
+        self.input_mode = self._classifier.input_mode
+        self.pad_value = self._classifier.pad_value
 
     def prepare_input(
         self,
         image: np.ndarray,
     ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
-        if self.input_mode == "raw":
-            return image.copy(), (0, 0, 0, 0)
-        return pad_image_to_square(image, self.pad_value)
+        return self._classifier.prepare_input(image)
 
     def predict(self, image: np.ndarray, image_name: str) -> FacilityConditionPrediction | None:
-        prepared, _ = self.prepare_input(image)
-        return self.predict_prepared(prepared, image_name)
+        return self._classifier.predict(image, image_name)
 
     def predict_prepared(
         self,
         image: np.ndarray,
         image_name: str,
     ) -> FacilityConditionPrediction | None:
-        started = time.perf_counter()
-        results = self.runtime.predict(image)
-        if not results:
-            self.logger.warning("facility condition produced no result image=%s", image_name)
-            return None
-        probs = getattr(results[0], "probs", None)
-        if probs is None:
-            raise RuntimeError("facility condition model did not return classification probabilities")
-        class_id = int(probs.top1)
-        confidence = float(probs.top1conf)
-        label = self.class_names.get(class_id, str(class_id)).lower()
-        raw_data = getattr(probs, "data", None)
-        probability_values = raw_data.tolist() if raw_data is not None else []
-        probabilities = {
-            self.class_names.get(index, str(index)).lower(): float(value)
-            for index, value in enumerate(probability_values)
-        }
-        prediction = FacilityConditionPrediction(
-            label=label,
-            confidence=confidence,
-            probabilities=probabilities,
-            accepted=label in {"normal", "damage"} and confidence >= self.min_confidence,
-        )
-        self.logger.info(
-            "facility condition label=%s confidence=%.3f accepted=%s time=%.3fs image=%s",
-            prediction.label,
-            prediction.confidence,
-            prediction.accepted,
-            time.perf_counter() - started,
-            image_name,
-        )
-        return prediction
+        return self._classifier.predict_prepared(image, image_name)
 
     def preload(self) -> None:
-        self.runtime.preload()
+        self._classifier.preload()
 
     def warmup(self) -> None:
-        self.runtime.warmup()
+        self._classifier.warmup()
 
 
 class FacilityCloseupDetector:
