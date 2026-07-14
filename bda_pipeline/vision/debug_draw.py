@@ -75,6 +75,24 @@ def draw_facility_closeup_selection(
     except Exception:
         return
     canvas = image.copy()
+    image_center = (canvas.shape[1] // 2, canvas.shape[0] // 2)
+    cv2.drawMarker(
+        canvas,
+        image_center,
+        (255, 0, 255),
+        markerType=cv2.MARKER_CROSS,
+        markerSize=40,
+        thickness=4,
+    )
+    cv2.putText(
+        canvas,
+        "image center",
+        (image_center[0] + 12, image_center[1] - 12),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.65,
+        (255, 0, 255),
+        2,
+    )
     for candidate in result.building_candidates:
         x1, y1, x2, y2 = (int(round(value)) for value in candidate.bbox_xyxy)
         cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 255, 255), 2)
@@ -92,7 +110,7 @@ def draw_facility_closeup_selection(
         cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 255, 0), 4)
         cv2.putText(
             canvas,
-            "selected largest",
+            "selected center-nearest",
             (x1, min(canvas.shape[0] - 5, y2 + 22)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.65,

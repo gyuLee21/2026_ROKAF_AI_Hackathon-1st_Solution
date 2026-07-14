@@ -33,5 +33,6 @@ model_paths:
 event_pipeline:
   # The venue-measured FA ROI overrides are inherited from mission.yaml.
   facility_closeup:
+    selection_policy: "center_nearest"
     bbox_margin_ratio: 0.0
     fallback_center_crop_ratio: 0.60

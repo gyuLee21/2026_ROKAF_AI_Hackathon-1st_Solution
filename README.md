@@ -239,7 +239,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
-       -> bbox 면적이 가장 큰 건물 하나를 선택하고 검출 bbox 그대로 crop 생성
+       -> 이미지 중앙을 포함하거나 중앙에 가장 가까운 건물 bbox 하나를 선택하고 그대로 crop 생성
        -> 검출 0개면 이미지 중앙 60% crop 사용
        -> crop을 종횡비 보존 정사각형 padding 처리
        -> padded crop을 YOLO26n-cls normal/damage 2분류에 입력
@@ -365,7 +365,7 @@ python -m bda_pipeline.app.prepare_facility_crops \
 
 train/valid/test 입력 경로와 무관하게 모든 결과는 `data/labeling/dataset3_damage_only/raw/` 한 폴더에 저장되고, 선택 근거는 `crop_manifest.json`에 기록됩니다. 가장 큰 bbox는 confidence와 무관하게 저장하며, 두 번째 bbox는 confidence 0.95 이상일 때만 저장하므로 원본 한 장당 crop 수는 1~2개입니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다.
 
-학습용 crop 생성기만 데이터 확보를 위해 최대 2개 bbox를 저장합니다. 실제 임무의 `facility_closeup` 파이프라인은 기존처럼 대상 건물로 간주한 최대 면적 bbox 1개만 condition classifier에 전달합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다.
+학습용 crop 생성기만 데이터 확보를 위해 최대 2개 bbox를 저장합니다. 실제 임무의 `facility_closeup` 파이프라인은 중앙을 포함하는 bbox를 우선하고, 없으면 bbox 영역이 중앙에 가장 가까운 후보 1개만 condition classifier에 전달합니다. 중앙을 포함하는 후보가 여러 개면 bbox 중심 거리, confidence, 면적 순으로 결정합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다.
 
 학습 계획만 확인:
 
@@ -433,7 +433,7 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 - `low_alt_hazards`: 원본 이미지 → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
 - `facility_building`: 원본 이미지 → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
-- `facility_closeup`: 원본 이미지 → building 검출 → 최대 면적 bbox 그대로 crop 또는 중앙 60% fallback → 정사각형 padding → classification
+- `facility_closeup`: 원본 이미지 → building 검출 → 중앙 포함/최근접 bbox crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 

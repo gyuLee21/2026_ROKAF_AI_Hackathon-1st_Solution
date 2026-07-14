@@ -61,6 +61,16 @@ def test_preflight_rejects_invalid_model_precision(tmp_path: Path):
     assert any("invalid inference precision for low_alt_hazards" in error for error in report.errors)
 
 
+def test_preflight_rejects_unknown_facility_building_selection_policy(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["event_pipeline"]["facility_closeup"]["selection_policy"] = "largest"
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert "facility_closeup.selection_policy must be center_nearest" in report.errors
+
+
 def test_preflight_rejects_invalid_class_threshold(tmp_path: Path):
     config = _ready_config(tmp_path)
     config["model_paths"]["models"]["low_alt_hazards"]["class_thresholds"]["missile"] = 1.1

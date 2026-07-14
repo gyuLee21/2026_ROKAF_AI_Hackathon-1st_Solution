@@ -58,6 +58,57 @@ def select_largest_building_bbox(
     return selected, clipped_bbox
 
 
+def select_center_nearest_building_bbox(
+    detections: Iterable[RawDetection],
+    image_width: int,
+    image_height: int,
+) -> tuple[RawDetection, BBox] | None:
+    """Select the building occupying, or nearest to, the image center.
+
+    Distance to the visible bbox is the primary key, so every bbox containing
+    the image center outranks one that does not. Bbox-center distance then
+    resolves overlapping candidates, followed by confidence, visible area and
+    detector order for deterministic ties.
+    """
+    if image_width <= 0 or image_height <= 0:
+        raise ValueError("image dimensions must be positive")
+    image_center_x = float(image_width) / 2.0
+    image_center_y = float(image_height) / 2.0
+    candidates: list[
+        tuple[float, float, float, float, int, RawDetection, BBox]
+    ] = []
+    for index, detection in enumerate(detections):
+        clipped = clip_bbox_to_image(detection.bbox_xyxy, image_width, image_height)
+        if clipped is None:
+            continue
+        x1, y1, x2, y2 = clipped
+        nearest_x = min(max(image_center_x, x1), x2)
+        nearest_y = min(max(image_center_y, y1), y2)
+        bbox_distance_squared = (nearest_x - image_center_x) ** 2 + (
+            nearest_y - image_center_y
+        ) ** 2
+        bbox_center_x = (x1 + x2) / 2.0
+        bbox_center_y = (y1 + y2) / 2.0
+        center_distance_squared = (bbox_center_x - image_center_x) ** 2 + (
+            bbox_center_y - image_center_y
+        ) ** 2
+        candidates.append(
+            (
+                bbox_distance_squared,
+                center_distance_squared,
+                -float(detection.confidence),
+                -bbox_area(clipped),
+                index,
+                detection,
+                clipped,
+            )
+        )
+    if not candidates:
+        return None
+    *_, selected, clipped_bbox = min(candidates, key=lambda item: item[:5])
+    return selected, clipped_bbox
+
+
 def select_building_bboxes_for_condition_dataset(
     detections: Iterable[RawDetection],
     image_width: int,
@@ -72,7 +123,7 @@ def select_building_bboxes_for_condition_dataset(
     boxes must meet ``additional_confidence`` and are ranked by confidence, then
     visible area, then original detector order. This policy is intentionally for
     condition-dataset preparation; mission inference still maps one close-up to
-    one facility using the single largest box.
+    one facility using the single center-nearest box.
     """
     if not 0.0 <= additional_confidence <= 1.0:
         raise ValueError("additional_confidence must be in [0, 1]")

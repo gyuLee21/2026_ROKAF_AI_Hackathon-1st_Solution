@@ -225,7 +225,7 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 -> 다음 비-overview 이미지가 inbox에 들어옴
 -> pending target이 있으므로 SIFT 없이 FACILITY_CLOSEUP route
 -> full-frame 단일 클래스 building YOLO 실행
--> 검출 bbox가 여러 개면 면적(width x height)이 가장 큰 건물 하나 선택
+-> 검출 bbox가 여러 개면 이미지 중앙을 포함하거나 중앙에 가장 가까운 건물 하나 선택
 -> 선택 bbox를 확장하지 않고 이미지 경계로 clip한 그대로 crop
 -> 검출 0개면 이미지 중앙 60% crop을 fallback으로 사용
 -> crop의 종횡비를 유지한 채 짧은 축에 회색 여백을 더해 정사각형화
@@ -239,7 +239,7 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 
 overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 처리하고 target은 유지합니다. 그 다음 비-overview 이미지가 파손샷으로 소비됩니다. 촬영 순서가 어긋난 경우 target 취소/만료 정책은 아직 보강 대상입니다.
 
-가장 큰 bbox를 선택하는 이유는 촬영자가 하나의 대상 건물에 접근해 촬영하되 화면에는 주변 건물도 들어올 수 있기 때문입니다. 화면 중심과의 거리는 짐벌 각도에 따라 흔들리지만, 대상 건물은 일반적으로 카메라와 가장 가까워 bbox 면적이 가장 큽니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 짧은 축 양쪽에 `pad_value: 114`를 대칭으로 넣어 `max(width, height)` 정사각형으로 만듭니다. 그 뒤 classifier가 512x512로 맞추므로 건물의 원래 비율과 전체 문맥이 먼저 보존됩니다. 512는 작은 파손 디테일을 위한 보수적 기본값이며, 현장 validation에서 384와 비교해도 pipeline 코드는 바뀌지 않습니다. classifier 학습 데이터도 동일한 원본 이미지, bbox 선택, margin, padding, `imgsz` 정책으로 생성합니다.
+운영에서는 촬영자가 대상 건물을 화면 중앙에 두는 절차를 권위 있는 선택 신호로 사용합니다. 이미지 중앙이 bbox 안에 있으면 그 후보를 우선하고, 여러 후보가 중앙을 포함하면 bbox 중심 거리, confidence, 면적 순으로 결정합니다. 중앙을 포함하는 bbox가 없으면 bbox 영역까지의 거리가 가장 가까운 후보를 사용합니다. crop 결과는 resize 전에 원본 좌표계에서 만들며, 짧은 축 양쪽에 `pad_value: 114`를 대칭으로 넣어 `max(width, height)` 정사각형으로 만듭니다. 그 뒤 classifier가 512x512로 맞추므로 건물의 원래 비율과 전체 문맥이 먼저 보존됩니다. 512는 작은 파손 디테일을 위한 보수적 기본값이며, 현장 validation에서 384와 비교해도 pipeline 코드는 바뀌지 않습니다.
 
 시설 학습 데이터도 명시적인 2단계로 준비합니다.
 
@@ -256,7 +256,7 @@ overview 사진이 두 시설 사진 사이에 들어오면 overview를 우선 �
 -> facility_condition classifier 학습
 ```
 
-원본 전체 프레임의 정상/파손 라벨을 crop에 자동 승계하는 것은 기존 데이터 호환용일 뿐입니다. 새 현장 데이터는 `prepare_facility_crops --mode unlabeled`로 `dataset3_damage_only/raw`에 crop과 manifest를 먼저 만들고, 실제 classifier 입력을 보고 사람이 라벨링합니다. 최대 2개 선택은 학습 데이터 확보용이며 운영 추론은 대상 건물 매핑을 위해 기존처럼 최대 면적 bbox 1개만 사용합니다.
+원본 전체 프레임의 정상/파손 라벨을 crop에 자동 승계하는 것은 기존 데이터 호환용일 뿐입니다. 새 현장 데이터는 `prepare_facility_crops --mode unlabeled`로 `dataset3_damage_only/raw`에 crop과 manifest를 먼저 만들고, 실제 classifier 입력을 보고 사람이 라벨링합니다. 최대 2개 선택은 학습 데이터 확보용이며 운영 추론은 대상 건물 매핑을 위해 중앙 포함/최근접 bbox 1개만 사용합니다.
 
 facility close-up에는 SAHI를 사용하지 않습니다. building은 작은 객체가 아니며, 파손 판정은 선택된 건물 crop 전체를 분류하는 문제입니다. 파손 스티커를 합성 paste하는 증강도 사용하지 않고 실제 정상/파손 건물 crop으로 학습합니다.
 
@@ -759,7 +759,7 @@ image
 
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
-**2026-07-13 폐기**: 근접 원본에서 파손 bbox를 직접 검출하던 이진 detection 방식은 사용하지 않는다. 현재 방식은 문서 상단 6절의 `building detection -> 최대 면적 bbox crop -> normal/damage classification`이다.
+**2026-07-13 폐기**: 근접 원본에서 파손 bbox를 직접 검출하던 이진 detection 방식은 사용하지 않는다. 현재 방식은 문서 상단 6절의 `building detection -> 중앙 포함/최근접 bbox crop -> normal/damage classification`이다.
 
 이로써 이전 논의의 "gimbal pitch 메타데이터"와 "건물 외형 식별" 두 갈래 모두 대체됐다. 단, DJI Neo2 실기체 샘플로 gimbal pitch 메타데이터가 실제 기록되는지는 여전히 확인 전이며, 확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환할 수 있는 여지는 남겨둔다.
 
@@ -935,7 +935,7 @@ new image
 3. 수직 확인샷을 먼저 촬영해 last_known_position과 FA zone 확보
 4. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
 5. 다음 비-overview 이미지에서 단일 클래스 building detector 실행
-6. 최대 면적 bbox를 확장하지 않고 그대로 crop해 normal/damage classifier 실행
+6. 중앙 포함/최근접 bbox를 확장하지 않고 그대로 crop해 normal/damage classifier 실행
 7. damage이면 직전 FA zone 상태를 destroy로 병합하며 기존 fire는 유지
 8. MissionState 갱신 후 변경 JSON 전송
 ```

@@ -37,7 +37,7 @@ def _detector(
     )
 
 
-def test_largest_building_is_cropped_before_damage_classification():
+def test_center_nearest_building_is_cropped_before_damage_classification():
     detections = [
         RawDetection("building", 0.95, (40.0, 40.0, 60.0, 60.0)),
         RawDetection("building", 0.80, (5.0, 10.0, 55.0, 70.0)),
@@ -47,14 +47,15 @@ def test_largest_building_is_cropped_before_damage_classification():
 
     result = detector.predict(np.zeros((100, 100, 3), dtype=np.uint8), "closeup.jpg", _target())
 
-    assert result.selected_bbox == (5.0, 10.0, 55.0, 70.0)
+    assert result.selected_bbox == (40.0, 40.0, 60.0, 60.0)
     assert result.crop_bbox == result.selected_bbox
-    assert result.crop_bbox == (5.0, 10.0, 55.0, 70.0)
-    assert result.classification_crop.shape == (60, 60, 3)
-    assert result.classification_padding == (5, 0, 5, 0)
+    assert result.crop_bbox == (40.0, 40.0, 60.0, 60.0)
+    assert result.classification_crop.shape == (20, 20, 3)
+    assert result.classification_padding == (0, 0, 0, 0)
     assert result.final_detection is not None
     assert result.final_detection.status == "destroy"
     assert result.final_detection.zone == "FA-01"
+    assert result.final_detection.metadata["building_selection_policy"] == "center_nearest"
 
 
 def test_zero_building_detection_uses_center_sixty_percent_fallback():

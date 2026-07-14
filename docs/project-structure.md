@@ -305,7 +305,7 @@ facility_condition/
    └─ normal/
 ```
 
-`prepare_facility_crops.py --mode unlabeled`는 원본 이미지마다 최대 면적 building bbox를 항상 선택하고, 나머지 중 confidence 0.95 이상인 최우선 bbox를 하나 더 선택해 `dataset3_damage_only/raw`에 평탄화하여 저장합니다. 따라서 원본당 1~2개 crop이 생성됩니다. 검출 bbox에 offset이나 margin을 추가하지 않고 종횡비 보존 정사각형 padding만 적용합니다. 이 최대 2개 정책은 학습 데이터 준비 전용이며 실제 임무 파이프라인은 최대 면적 bbox 1개만 사용합니다.
+`prepare_facility_crops.py --mode unlabeled`는 원본 이미지마다 최대 면적 building bbox를 항상 선택하고, 나머지 중 confidence 0.95 이상인 최우선 bbox를 하나 더 선택해 `dataset3_damage_only/raw`에 평탄화하여 저장합니다. 따라서 원본당 1~2개 crop이 생성됩니다. 검출 bbox에 offset이나 margin을 추가하지 않고 종횡비 보존 정사각형 padding만 적용합니다. 이 최대 2개 정책은 학습 데이터 준비 전용이며 실제 임무 파이프라인은 이미지 중앙을 포함하거나 중앙에 가장 가까운 bbox 1개만 사용합니다.
 
 ## 모델 경로
 

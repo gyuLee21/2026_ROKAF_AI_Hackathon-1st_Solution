@@ -113,6 +113,7 @@ def make_facility_closeup_detector(config: dict[str, Any], logger: logging.Logge
     return FacilityCloseupDetector(
         building_detector=make_facility_building_detector(config, logger),
         condition_classifier=make_facility_condition_classifier(config, logger),
+        selection_policy=str(closeup_cfg.get("selection_policy", "center_nearest")),
         bbox_margin_ratio=float(closeup_cfg.get("bbox_margin_ratio", 0.0)),
         fallback_mode=str(closeup_cfg.get("fallback_mode", "center_crop")),
         fallback_center_crop_ratio=float(closeup_cfg.get("fallback_center_crop_ratio", 0.60)),

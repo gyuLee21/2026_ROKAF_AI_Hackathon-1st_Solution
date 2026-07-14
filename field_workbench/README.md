@@ -44,7 +44,7 @@ python -m bda_pipeline.app.prepare_facility_crops `
   --config configs/venue.yaml
 ```
 
-학습 데이터 준비 시 이미지마다 `최대 면적 bbox 1개 + 나머지 중 confidence 0.95 이상인 bbox 1개`를 선택해 `dataset3_damage_only/raw` 한 폴더에 저장합니다. 두 번째 후보가 없으면 한 장만 저장합니다. 실제 임무 파이프라인은 기존처럼 최대 면적 bbox 1개만 사용합니다.
+학습 데이터 준비 시 이미지마다 `최대 면적 bbox 1개 + 나머지 중 confidence 0.95 이상인 bbox 1개`를 선택해 `dataset3_damage_only/raw` 한 폴더에 저장합니다. 두 번째 후보가 없으면 한 장만 저장합니다. 실제 임무 파이프라인은 이미지 중앙을 포함하거나 중앙에 가장 가까운 bbox 1개만 사용합니다.
 
 ## 3. 모델별 학습
 
@@ -75,11 +75,12 @@ overview_fire: bev_facility_roi_batch_classification
 low_alt_hazards: sahi
 facility_building: full_frame_building_detection
 facility_condition: classification_crop
-facility_closeup: building_detect_largest_crop_classify
+facility_closeup: building_detect_center_nearest_crop_classify
 ```
 
-`model-val`은 base YOLO 지표를 측정하고 `model-check`는 mission과 같은 6-crop
-classification, SAHI 또는 full-frame 경로를 시각적으로 검증합니다.
+`facility_building model-val`은 운영 `predict`와 같은 단일 이미지 최소 직사각형
+padding으로 측정합니다. 다른 `model-val`은 base YOLO 지표를 측정하고 `model-check`는
+mission과 같은 6-crop classification, SAHI 또는 full-frame 경로를 시각적으로 검증합니다.
 
 ## 5. ArUco/BEV와 저고도 정합
 
