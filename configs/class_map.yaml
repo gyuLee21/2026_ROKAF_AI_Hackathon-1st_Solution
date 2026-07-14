@@ -10,6 +10,11 @@ overview_fire:
     0: "fire1"
     1: "fire2"
     2: "nonfire"
+overview_damage:
+  # Separate top-view damage classifier; close-up facility_condition remains independent.
+  classes:
+    0: "damage"
+    1: "normal"
 low_alt_hazards:
   classes:
     0: "cluster"

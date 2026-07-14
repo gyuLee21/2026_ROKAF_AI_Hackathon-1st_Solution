@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from bda_pipeline.core.config_loader import load_yaml
@@ -12,6 +14,7 @@ from bda_pipeline.core.config_loader import load_yaml
 
 SUPPORTED_TASKS = (
     "overview_fire",
+    "overview_damage",
     "low_alt_hazards",
     "facility_building",
     "facility_condition",
@@ -47,6 +50,70 @@ class TrainingResult:
     run_dir: Path | None
     best_model: Path | None
     trained: bool
+    validation_mode: str = "holdout"
+    selection_metric: str = "validation_fitness"
+    completed_epochs: int | None = None
+
+
+def _build_train_only_classification_trainer():
+    """Build an Ultralytics trainer that selects checkpoints by epoch train loss."""
+    from ultralytics.data.augment import classify_transforms
+    from ultralytics.models.yolo.classify.train import ClassificationTrainer
+    from ultralytics.utils import LOCAL_RANK
+    from ultralytics.utils.torch_utils import is_parallel, strip_optimizer
+
+    class _TrainOnlyValidator:
+        def __init__(self) -> None:
+            self.metrics = SimpleNamespace(keys=[])
+            self.args = SimpleNamespace(plots=False, compile=False)
+
+        def __call__(self, *args: Any, **kwargs: Any) -> dict[str, float]:
+            return {}
+
+    class TrainOnlyClassificationTrainer(ClassificationTrainer):
+        def _build_train_pipeline(self) -> None:
+            batch_size = self.batch_size // max(self.world_size, 1)
+            self.train_loader = self.get_dataloader(
+                self.data["train"], batch_size=batch_size, rank=LOCAL_RANK, mode="train"
+            )
+            inference_model = self.model.module if is_parallel(self.model) else self.model
+            inference_model.transforms = classify_transforms(size=self.args.imgsz)
+            self.test_loader = None
+            self.accumulate = max(round(self.args.nbs / self.batch_size), 1)
+            weight_decay = self.args.weight_decay * self.batch_size * self.accumulate / self.args.nbs
+            iterations = math.ceil(
+                len(self.train_loader.dataset) / max(self.batch_size, self.args.nbs)
+            ) * self.epochs
+            self.optimizer = self.build_optimizer(
+                model=self.model,
+                name=self.args.optimizer,
+                lr=self.args.lr0,
+                momentum=self.args.momentum,
+                decay=weight_decay,
+                iterations=iterations,
+            )
+            self._setup_scheduler()
+
+        def get_validator(self) -> _TrainOnlyValidator:
+            self.loss_names = ["loss"]
+            return _TrainOnlyValidator()
+
+        def validate(self) -> tuple[dict[str, float], float]:
+            train_loss = float(self.tloss.detach().float().mean().cpu())
+            fitness = -train_loss
+            if self.best_fitness is None or self.epoch == self.start_epoch or self.best_fitness < fitness:
+                self.best_fitness = fitness
+            return {}, fitness
+
+        def final_eval(self) -> None:
+            last_checkpoint = strip_optimizer(self.last) if self.last.exists() else {}
+            if self.best.exists():
+                strip_optimizer(
+                    self.best,
+                    updates={"train_results": last_checkpoint.get("train_results")},
+                )
+
+    return TrainOnlyClassificationTrainer
 
 
 class YoloTrainingPipeline:
@@ -98,7 +165,7 @@ class YoloTrainingPipeline:
             imgsz=int(imgsz or task_cfg.get("imgsz", 640)),
             batch=int(batch or task_cfg.get("batch", 8)),
             workers=int(workers or task_cfg.get("workers", defaults.get("workers", 4))),
-            patience=int(patience or task_cfg.get("patience", 20)),
+            patience=int(task_cfg.get("patience", 20) if patience is None else patience),
             device=str(device or defaults.get("device", "auto")),
             project_dir=Path(defaults.get("project_dir", "runs/training")),
             run_name=f"{task}_train",
@@ -140,7 +207,10 @@ class YoloTrainingPipeline:
             self.class_map.get(job.task, {}).get("classes", {}),
             f"{self.class_map_path}:{job.task}",
         )
-        for split in ("train", "val"):
+        splits = ["train"]
+        if (job.data_path / "val").is_dir():
+            splits.append("val")
+        for split in splits:
             split_dir = job.data_path / split
             if not split_dir.is_dir():
                 raise FileNotFoundError(f"{job.task} classification split not found: {split_dir}")
@@ -193,6 +263,16 @@ class YoloTrainingPipeline:
 
     def train(self, job: TrainingJob, dry_run: bool = False, require_dataset: bool = True) -> TrainingResult:
         self.validate_job(job, require_dataset=require_dataset)
+        train_only = job.task_type == "classify" and not (job.data_path / "val").is_dir()
+        validation_mode = "train_only" if train_only else "holdout"
+        select_by_train_loss = train_only and job.patience > 0
+        selection_metric = (
+            "train_loss"
+            if select_by_train_loss
+            else "last_epoch"
+            if train_only
+            else "validation_fitness"
+        )
         if dry_run:
             return TrainingResult(
                 task=job.task,
@@ -201,6 +281,8 @@ class YoloTrainingPipeline:
                 run_dir=None,
                 best_model=None,
                 trained=False,
+                validation_mode=validation_mode,
+                selection_metric=selection_metric,
             )
 
         try:
@@ -216,7 +298,7 @@ class YoloTrainingPipeline:
             "batch": job.batch,
             "workers": job.workers,
             "patience": job.patience,
-            "project": str(job.project_dir),
+            "project": str(job.project_dir.resolve()),
             "name": job.run_name,
             "exist_ok": job.exist_ok,
             "seed": job.seed,
@@ -225,8 +307,13 @@ class YoloTrainingPipeline:
         if job.device.lower() != "auto":
             train_kwargs["device"] = job.device
 
-        results = model.train(**train_kwargs)
-        run_dir = Path(getattr(results, "save_dir", job.project_dir / job.run_name))
+        trainer = _build_train_only_classification_trainer() if train_only else None
+        if train_only:
+            # With patience=0, only the final epoch calls the loss hook and becomes best.pt.
+            train_kwargs["val"] = select_by_train_loss
+            train_kwargs["plots"] = False
+        results = model.train(trainer=trainer, **train_kwargs)
+        run_dir = Path(model.trainer.save_dir)
         best_model = run_dir / "weights" / "best.pt"
         if not best_model.exists():
             raise FileNotFoundError(f"Training completed but best.pt was not found: {best_model}")
@@ -240,4 +327,7 @@ class YoloTrainingPipeline:
             run_dir=run_dir,
             best_model=best_model,
             trained=True,
+            validation_mode=validation_mode,
+            selection_metric=selection_metric,
+            completed_epochs=int(model.trainer.epoch) + 1,
         )

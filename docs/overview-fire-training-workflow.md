@@ -14,7 +14,7 @@ python -m field_workbench overview-fire-prepare `
 The command copies the source images and creates the exact FA-01 through FA-06
 crops used by the runtime classifier. The reference image requires all four
 configured ArUco markers. A later image uses four-marker ArUco homography when
-available, or SIFT registration against the reference BEV when at least three
+available, or SIFT registration against the reference BEV when at least two
 expected markers are visible. Images with fewer markers are rejected instead
 of being mistaken for top views.
 
@@ -64,6 +64,16 @@ the selected model to `models\overview_fire\best.pt`. Runtime inference maps
 both `fire1` and `fire2` to the official JSON status `fire`; `nonfire` maps to
 `normal`.
 
+When no independent validation images are available, finalize with
+`--val-fraction 0`. The classification trainer then uses all labeled crops for
+training, applies early stopping to training loss, and stores the lowest-loss
+checkpoint as `best.pt`. Metrics from this mode are not validation accuracy;
+run `model-val` only after adding a separately captured validation split.
+
+Pass `--patience 0` for fixed-epoch train-only runs. In that mode there is no
+early stopping or per-epoch train-loss model selection; the final epoch is
+stored as `best.pt` for deployment.
+
 ## Timed end-to-end inference
 
 Run homography, six facility crops, classification, final fire mapping, and
@@ -80,7 +90,7 @@ python -m field_workbench overview-fire-infer `
 The output directory contains BEV images, six crops per input, annotated
 results, per-image JSON files, `inference_report.json`, and
 `timing_report.txt`. Four-marker images use ArUco homography. Later images with
-at least three expected markers use SIFT registration against the supplied
+at least two expected markers use SIFT registration against the supplied
 reference. The initial reference can never use SIFT recovery.
 
 ## Runtime parity contract

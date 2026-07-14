@@ -38,7 +38,7 @@ CHECK_TASKS = (
     "facility_condition",
     "facility_closeup",
 )
-VAL_TASKS = ("overview_fire", "low_alt_hazards", "facility_building", "facility_condition")
+VAL_TASKS = ("overview_fire", "overview_damage", "low_alt_hazards", "facility_building", "facility_condition")
 
 
 def register(subparsers) -> None:
@@ -75,7 +75,7 @@ def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
             "fallback_mode": facility.get("fallback_mode", "center_crop"),
             "fallback_center_crop_ratio": facility.get("fallback_center_crop_ratio", 0.60),
         }
-    if task == "overview_fire":
+    if task in {"overview_fire", "overview_damage"}:
         overview_fire = event.get("overview_fire", {})
         return {
             "mode": "bev_facility_roi_batch_classification",
@@ -204,6 +204,15 @@ def classification_breakdown(
             item.pop("_confidence_sum") / item["support"] if item["support"] else 0.0
         )
         item["min_top1_confidence"] = item.pop("_confidence_min") or 0.0
+    for name, index in indices.items():
+        true_positive = matrix[index][index]
+        false_positive = sum(matrix[row][index] for row in range(len(class_names)) if row != index)
+        false_negative = sum(matrix[index][column] for column in range(len(class_names)) if column != index)
+        precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 0.0
+        recall = true_positive / (true_positive + false_negative) if true_positive + false_negative else 0.0
+        per_class[name]["precision"] = precision
+        per_class[name]["recall"] = recall
+        per_class[name]["f1"] = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     correct = sum(truth == prediction for truth, prediction in zip(truths, predictions, strict=True))
     payload: dict[str, Any] = {
         "sample_count": len(truths),
@@ -263,12 +272,19 @@ def _classification_predictions(
             raise RuntimeError("classification validation returned no probabilities")
         predictions.append(class_names[int(result.probs.top1)])
         confidences.append(float(result.probs.top1conf))
-    return classification_breakdown(class_names, truths, predictions, confidences)
+    payload = classification_breakdown(class_names, truths, predictions, confidences)
+    payload["misclassified"] = [
+        {"path": str(path), "truth": truth, "prediction": prediction, "confidence": confidence}
+        for path, truth, prediction, confidence in zip(paths, truths, predictions, confidences, strict=True)
+        if truth != prediction
+    ]
+    return payload
 
 
 def run_model_val(args: argparse.Namespace) -> int:
     config = load_all_configs(args.config)
-    if args.task in {"overview_fire", "facility_condition"}:
+    classification_tasks = {"overview_fire", "overview_damage", "facility_condition"}
+    if args.task in classification_tasks:
         if not args.data.is_dir():
             raise FileNotFoundError(f"classification dataset root not found: {args.data}")
         val_root = args.data / "val"
@@ -315,7 +331,7 @@ def run_model_val(args: argparse.Namespace) -> int:
     )
     metrics = json_safe(getattr(result, "results_dict", {}))
     classification_metrics = None
-    if args.task in {"overview_fire", "facility_condition"}:
+    if args.task in classification_tasks:
         classification_metrics = _classification_predictions(
             model,
             args.data / "val",
@@ -329,7 +345,7 @@ def run_model_val(args: argparse.Namespace) -> int:
         "data": str(args.data),
         "validation_strategy": (
             "ultralytics_classification_dataset_validation"
-            if args.task in {"overview_fire", "facility_condition"}
+            if args.task in classification_tasks
             else "ultralytics_full_frame_dataset_validation_no_sahi"
         ),
         "mission_inference_strategy": inference_strategy(config, args.task),

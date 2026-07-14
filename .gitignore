@@ -69,6 +69,7 @@ data/datasets/facility_building/*
 !data/datasets/facility_condition/
 data/datasets/facility_condition/*
 !data/datasets/facility_condition/.gitkeep
+data/datasets/**/*.cache
 models/*
 !models/.gitkeep
 !models/overview_damage/

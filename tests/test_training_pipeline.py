@@ -1,4 +1,7 @@
+import sys
+from dataclasses import replace
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -73,6 +76,13 @@ def _write_classification_dataset(root: Path, classes: tuple[str, ...]) -> None:
             (class_dir / f"{split}_{class_name}.jpg").write_bytes(b"test-image-placeholder")
 
 
+def _write_train_only_classification_dataset(root: Path, classes: tuple[str, ...]) -> None:
+    for class_name in classes:
+        class_dir = root / "train" / class_name
+        class_dir.mkdir(parents=True, exist_ok=True)
+        (class_dir / f"train_{class_name}.jpg").write_bytes(b"test-image-placeholder")
+
+
 def test_facility_condition_uses_classification_dataset_contract(tmp_path):
     _write_classification_dataset(tmp_path, ("damage", "normal"))
     pipeline = YoloTrainingPipeline("configs/training.yaml")
@@ -97,6 +107,159 @@ def test_overview_fire_uses_classification_dataset_contract(tmp_path):
     assert job.pretrained == "models/pretrained/yolo26n-cls.pt"
     assert job.imgsz == 512
     assert job.output_model == Path("models/overview_fire/best.pt")
+
+
+def test_overview_fire_accepts_train_only_classification_dataset(tmp_path):
+    _write_train_only_classification_dataset(tmp_path, ("fire1", "fire2", "nonfire"))
+    pipeline = YoloTrainingPipeline("configs/training.yaml")
+    job = pipeline.build_job("overview_fire", data_path=tmp_path)
+
+    result = pipeline.train(job, dry_run=True)
+
+    assert result.validation_mode == "train_only"
+    assert result.selection_metric == "train_loss"
+    assert result.completed_epochs is None
+
+
+def test_train_only_trainer_uses_lowest_training_loss_as_fitness():
+    torch = pytest.importorskip("torch")
+    from bda_pipeline.training.yolo_trainer import _build_train_only_classification_trainer
+
+    trainer_type = _build_train_only_classification_trainer()
+    trainer = trainer_type.__new__(trainer_type)
+    trainer.start_epoch = 0
+    trainer.epoch = 0
+    trainer.best_fitness = 0.0
+    trainer.tloss = torch.tensor(0.6)
+
+    metrics, fitness = trainer.validate()
+    trainer.epoch = 1
+    trainer.tloss = torch.tensor(0.4)
+    _, improved_fitness = trainer.validate()
+
+    assert metrics == {}
+    assert fitness == pytest.approx(-0.6)
+    assert improved_fitness == pytest.approx(-0.4)
+    assert trainer.best_fitness == pytest.approx(-0.4)
+
+
+def test_train_only_trainer_accepts_missing_fitness_on_final_only_validation():
+    torch = pytest.importorskip("torch")
+    from bda_pipeline.training.yolo_trainer import _build_train_only_classification_trainer
+
+    trainer_type = _build_train_only_classification_trainer()
+    trainer = trainer_type.__new__(trainer_type)
+    trainer.start_epoch = 0
+    trainer.epoch = 19
+    trainer.best_fitness = None
+    trainer.tloss = torch.tensor(0.02)
+
+    _, fitness = trainer.validate()
+
+    assert fitness == pytest.approx(-0.02)
+    assert trainer.best_fitness == pytest.approx(-0.02)
+
+
+def test_train_only_training_uses_absolute_project_and_reports_mode(tmp_path, monkeypatch):
+    import bda_pipeline.training.yolo_trainer as trainer_module
+
+    data_path = tmp_path / "data"
+    project_dir = tmp_path / "runs"
+    output_model = tmp_path / "deployed" / "best.pt"
+    _write_train_only_classification_dataset(data_path, ("fire1", "fire2", "nonfire"))
+    captured: dict[str, object] = {}
+
+    class FakeYOLO:
+        def __init__(self, pretrained):
+            captured["pretrained"] = pretrained
+
+        def train(self, trainer=None, **kwargs):
+            captured["trainer"] = trainer
+            captured["kwargs"] = kwargs
+            run_dir = project_dir / "fake_run"
+            (run_dir / "weights").mkdir(parents=True)
+            (run_dir / "weights" / "best.pt").write_bytes(b"best")
+            self.trainer = SimpleNamespace(save_dir=run_dir, epoch=8)
+            return SimpleNamespace()
+
+    fake_ultralytics = ModuleType("ultralytics")
+    fake_ultralytics.YOLO = FakeYOLO
+    monkeypatch.setitem(sys.modules, "ultralytics", fake_ultralytics)
+    sentinel_trainer = object()
+    monkeypatch.setattr(
+        trainer_module,
+        "_build_train_only_classification_trainer",
+        lambda: sentinel_trainer,
+    )
+    pipeline = YoloTrainingPipeline("configs/training.yaml")
+    job = replace(
+        pipeline.build_job("overview_fire", data_path=data_path),
+        project_dir=project_dir,
+        output_model=output_model,
+    )
+
+    result = pipeline.train(job)
+
+    assert captured["trainer"] is sentinel_trainer
+    assert captured["kwargs"]["project"] == str(project_dir.resolve())
+    assert captured["kwargs"]["val"] is True
+    assert captured["kwargs"]["plots"] is False
+    assert output_model.read_bytes() == b"best"
+    assert result.validation_mode == "train_only"
+    assert result.selection_metric == "train_loss"
+    assert result.completed_epochs == 9
+
+
+def test_train_only_fixed_epoch_training_selects_last_checkpoint(tmp_path, monkeypatch):
+    import bda_pipeline.training.yolo_trainer as trainer_module
+
+    data_path = tmp_path / "data"
+    project_dir = tmp_path / "runs"
+    output_model = tmp_path / "deployed" / "best.pt"
+    _write_train_only_classification_dataset(data_path, ("fire1", "fire2", "nonfire"))
+    captured: dict[str, object] = {}
+
+    class FakeYOLO:
+        def __init__(self, pretrained):
+            pass
+
+        def train(self, trainer=None, **kwargs):
+            captured.update(kwargs)
+            run_dir = project_dir / "fixed_run"
+            (run_dir / "weights").mkdir(parents=True)
+            (run_dir / "weights" / "best.pt").write_bytes(b"final")
+            self.trainer = SimpleNamespace(save_dir=run_dir, epoch=19)
+            return SimpleNamespace()
+
+    fake_ultralytics = ModuleType("ultralytics")
+    fake_ultralytics.YOLO = FakeYOLO
+    monkeypatch.setitem(sys.modules, "ultralytics", fake_ultralytics)
+    monkeypatch.setattr(
+        trainer_module,
+        "_build_train_only_classification_trainer",
+        lambda: object(),
+    )
+    pipeline = YoloTrainingPipeline("configs/training.yaml")
+    job = replace(
+        pipeline.build_job(
+            "overview_fire",
+            data_path=data_path,
+            epochs=20,
+            patience=0,
+        ),
+        project_dir=project_dir,
+        output_model=output_model,
+    )
+
+    result = pipeline.train(job)
+
+    assert job.patience == 0
+    assert captured["epochs"] == 20
+    assert captured["patience"] == 0
+    assert captured["val"] is False
+    assert result.selection_metric == "last_epoch"
+    assert result.completed_epochs == 20
+    assert output_model.read_bytes() == b"final"
 
 
 def test_facility_condition_rejects_missing_or_misnamed_class_folder(tmp_path):
