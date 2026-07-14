@@ -489,7 +489,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 Copy-Item configs/venue.example.yaml configs/venue.yaml
 ```
 
-수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. 내부 저고도 모델 클래스는 `missile`을 사용하지만 공식 대시보드 전송값은 템플릿 철자인 `misile`로 변환합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
+수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. 저고도 모델 클래스와 공식 대시보드 전송값은 모두 `missile`을 사용합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
 
 실제 전송 전에 서버 TCP를 포함한 사전 점검을 실행합니다. TCP 점검은 서버까지 연결 가능한지만 확인하고 JSON을 전송하지 않습니다.
 

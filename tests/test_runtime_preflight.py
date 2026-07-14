@@ -51,7 +51,7 @@ def test_preflight_rejects_placeholder_code_and_noncanonical_wire_value(tmp_path
 
     assert not report.ok
     assert any("TEST1234" in error for error in report.errors)
-    assert any("must be exactly 'misile'" in error for error in report.errors)
+    assert any("must be exactly 'missile'" in error for error in report.errors)
 
 
 def test_preflight_rejects_non_mission_post_endpoint(tmp_path: Path):

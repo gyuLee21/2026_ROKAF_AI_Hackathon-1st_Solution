@@ -27,9 +27,7 @@ JSON_FILENAMES = [
 WIRE_VALUE_CONTRACT = {
     "crater_size": {"big": "big", "medium": "medium", "small": "small"},
     "facility_status": {"normal": "normal", "destroy": "destroy", "fire": "fire"},
-    # Keep the model label correctly spelled internally. The official dashboard
-    # template requires the misspelled outbound value "misile".
-    "uxo_type": {"cluster": "cluster", "dumb": "dumb", "missile": "misile"},
+    "uxo_type": {"cluster": "cluster", "dumb": "dumb", "missile": "missile"},
 }
 CANONICAL_WIRE_VALUES = {
     category: set(contract) for category, contract in WIRE_VALUE_CONTRACT.items()

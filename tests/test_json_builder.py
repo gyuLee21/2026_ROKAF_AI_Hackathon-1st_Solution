@@ -112,7 +112,7 @@ def test_schema_rejects_noncanonical_enum_spellings():
             "uxo_detect.json",
             {
                 "mission_code": "TEST1234",
-                "uxo_detect": [{"zone": "RW-01", "type": "missile"}],
+                "uxo_detect": [{"zone": "RW-01", "type": "misile"}],
             },
         )
 
@@ -146,7 +146,7 @@ def test_json_builder_rejects_noncanonical_wire_alias():
         builder.build_uxo_detect(result)
 
 
-def test_official_wire_contract_uses_facility_zone_and_misile_typo():
+def test_official_wire_contract_uses_facility_zone_and_correct_missile_spelling():
     mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     builder = MissionJsonBuilder(mapper, load_yaml("configs/class_map.yaml"))
     result = MissionResult(
@@ -186,7 +186,7 @@ def test_official_wire_contract_uses_facility_zone_and_misile_typo():
 
     assert facilities[0] == {"zone": "FA-01", "status": "fire"}
     assert all("id" not in item for item in facilities)
-    assert uxos == [{"zone": "RW-01", "type": "misile"}]
+    assert uxos == [{"zone": "RW-01", "type": "missile"}]
 
 
 def test_uxo_json_caps_false_positive_burst_at_competition_maximum():

@@ -42,7 +42,7 @@ wire_format:
     uxo_type:
       cluster: "cluster"
       dumb: "dumb"
-      missile: "misile"
+      missile: "missile"
 paths:
   local_inbox: "data/local_inbox"
   ai_outbox: "data/ai_outbox"

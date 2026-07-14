@@ -15,7 +15,7 @@
         "additionalProperties": false,
         "properties": {
           "zone": {"type": "string", "pattern": "^(RW-(0[1-9]|10)|TW-[AB][1-5])$"},
-          "type": {"type": "string", "enum": ["cluster", "dumb", "misile"]}
+          "type": {"type": "string", "enum": ["cluster", "dumb", "missile"]}
         }
       }
     }

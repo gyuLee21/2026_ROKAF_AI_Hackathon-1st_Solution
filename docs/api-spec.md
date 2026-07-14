@@ -103,7 +103,7 @@ file name: 대회 지정 JSON 파일명
 file content type: application/json
 ```
 
-설정에는 `{mission_code}` 또는 `<MISSION_CODE>` placeholder를 둘 수 있고 전송 전에 활성 임무코드로 치환합니다. 현재 `ZTK6YTZL`의 실제 URL은 `http://192.168.250.2:8080/ZTK6YTZL`입니다. `facility_status`는 `zone` key를 사용하고 내부 UXO 값 `missile`은 공식 wire 값 `misile`로 변환합니다.
+설정에는 `{mission_code}` 또는 `<MISSION_CODE>` placeholder를 둘 수 있고 전송 전에 활성 임무코드로 치환합니다. 현재 `ZTK6YTZL`의 실제 URL은 `http://192.168.250.2:8080/ZTK6YTZL`입니다. `facility_status`는 `zone` key를 사용하고 UXO 미사일 값은 내부와 공식 wire 모두 `missile`을 사용합니다.
 
 Python wire 형태:
 
