@@ -466,6 +466,21 @@ Copy-Item configs/venue.example.yaml configs/venue.yaml
 
 수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. 저고도 모델 클래스와 공식 대시보드 전송값은 모두 `missile`을 사용합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
 
+### 수동 JSON 생성 및 전송
+
+공식 템플릿과 필드 설명은 `docs/json-report-templates.txt`에 정리돼 있습니다. 대화형으로 전송 정보를 입력해 8개 JSON을 생성하려면 다음 명령을 사용합니다.
+
+```powershell
+python -m bda_pipeline.app.send_manual_report
+```
+
+검증을 통과한 JSON을 팀 코드별 테스트 주소로 전송하려면 `--send`를 추가합니다. 실제 POST 직전에 한 번 더 확인하며, 자동 실행에서는 `--yes`로 확인을 생략할 수 있습니다.
+
+```powershell
+python -m bda_pipeline.app.send_manual_report --send
+python -m bda_pipeline.app.send_manual_report --input manual_input.json --send --yes
+```
+
 실제 전송 전에 서버 TCP를 포함한 사전 점검을 실행합니다. TCP 점검은 서버까지 연결 가능한지만 확인하고 JSON을 전송하지 않습니다.
 
 ```powershell
@@ -543,6 +558,17 @@ runs/<timestamp>/json/
 - `configs/samples/`: 정식 key/enum을 사용하는 8개 검증용 JSON 예시
 
 ## Troubleshooting
+
+## Overview fire parity note
+
+Mission startup permanently loads the four-marker image at
+`data/reference/overview/DJI_20260714155146_0073_D.JPG` for geometry and SIFT
+features only. Its historical fire state is ignored. A current top view with
+four markers uses ArUco, while one with at least three expected markers uses
+overview SIFT recovery and the same six-crop fire classifier. Fewer than three
+markers never trigger this recovery path. Dataset preparation, timed inference,
+and event-mode inference share `configs/mission.yaml`, `FacilityRoiCropper`,
+`OverviewFireClassifier`, and `overview_recovery.py`.
 
 - ADB 없음: `adb`가 PATH에 있는지 확인하고, local source로도 실행 가능하게 준비합니다.
 - batch dry-run에서 입력 이미지가 전혀 없음: 명시적으로 synthetic dummy image를 생성합니다.

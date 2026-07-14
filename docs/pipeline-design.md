@@ -1,5 +1,30 @@
 # BDA Pipeline Design Tracking
 
+## Current overview-fire registration policy (2026-07-14)
+
+This section supersedes older routing diagrams below when they conflict.
+
+1. The permanent reference is
+   `data/reference/overview/DJI_20260714155146_0073_D.JPG` and requires all four
+   expected ArUco markers.
+2. Mission startup uses it to create the 5000x4000 BEV and global SIFT feature
+   cache before processing current observations.
+3. A later image with all four markers uses ArUco homography directly.
+4. A later image with at least three expected markers is treated as an overview
+   and recovered against the authoritative BEV by SIFT/MAGSAC.
+5. A later image with fewer than three expected markers is not eligible for
+   overview fire classification and follows the normal close-up/geolocation
+   routing rules.
+6. Both paths use the same six `FacilityRoiCropper` crops and the same resident
+   `OverviewFireClassifier`. `fire1` and `fire2` become `fire`; `nonfire`
+   becomes `normal`; threshold failures do not update a later observation.
+7. The permanent image supplies geometry only. Its old fire classification is
+   never applied to `MissionState`; the first current overview initializes
+   facility status.
+
+The shared implementation is `bda_pipeline/vision/overview_recovery.py`, with
+thresholds under `event_pipeline.overview` in `configs/mission.yaml`.
+
 이 문서는 현재 코드 구조, 파이프라인 방식, 좌표계/영상 처리 결정사항을 계속 추적하기 위한 설계 노트입니다. README는 실행 방법 중심으로 유지하고, 세부 설계 판단과 현장 튜닝 포인트는 이 파일에 누적합니다.
 
 폴더별 역할, 사전 준비 데이터 경로, calibration/labeling/dataset 경계는 `docs/project-structure.md`를 기준으로 관리합니다.
@@ -121,17 +146,18 @@ BEV map은 실제로 평면화하고 resampling한 NumPy/OpenCV 이미지이며,
 고고도 학습 모델 `overview_fire`는 건물 종류와 zone을 학습하지 않고 두 상태만 분류합니다.
 
 ```text
-class 0: fire
-class 1: non_fire
+class 0: fire1
+class 1: fire2
+class 2: nonfire
 ```
 
 - crop은 생성 시점부터 `FA-01~FA-06` zone metadata를 가지며 모델 결과와 zone을 bbox 위치로 다시 추정하지 않습니다.
-- `fire`는 해당 zone의 상태를 `fire`, `non_fire`는 `normal` 관측으로 변환합니다. confidence 0.60 미만은 uncertain이며 첫 overview에서는 전체 촬영을 거부하고, 후속 overview에서는 해당 zone을 갱신하지 않습니다.
+- `fire1`과 `fire2`는 해당 zone의 상태를 `fire`, `nonfire`는 `normal` 관측으로 변환합니다. confidence 0.60 미만은 uncertain이며 첫 overview에서는 전체 촬영을 거부하고, 후속 overview에서는 해당 zone을 갱신하지 않습니다.
 - 건물 외벽 `destroy`는 이 모델이 아니라 별도의 2장 촬영 `facility_closeup` flow에서 판정합니다.
 
 고고도 overview에는 SAHI나 tile inference를 사용하지 않으며 5000x4000 BEV에서 80x80cm ROI 여섯 장을 추출해 `imgsz=512`, batch 6으로 한 번 분류합니다. 이 흐름은 기준 map 생성과 시설 화재 상태만 담당하고 폭파구 상태나 활주로 길이를 갱신하지 않습니다.
 
-classification threshold는 `configs/model_paths.yaml`의 `fire`, `non_fire` 값으로 각각 적용합니다. Top-1 label의 confidence가 해당 threshold보다 낮으면 정상으로 강제하지 않고 uncertain으로 남깁니다.
+classification threshold는 `configs/model_paths.yaml`의 `fire1`, `fire2`, `nonfire` 값으로 각각 적용합니다. Top-1 label의 confidence가 해당 threshold보다 낮으면 정상으로 강제하지 않고 uncertain으로 남깁니다.
 
 ### 5. 저고도 위치 정합과 UXO/폭파구 통합 Flow
 
@@ -556,7 +582,7 @@ bda_pipeline/
 │  ├─ image_classifier.py
 │  │  - YOLO classification batch 결과와 클래스별 threshold 공통 해석
 │  ├─ overview_fire_classifier.py
-│  │  - BEV의 FA ROI 6개를 fire/non_fire로 한 번에 분류
+│  │  - BEV의 FA ROI 6개를 fire1/fire2/nonfire로 한 번에 분류
 │  │  - crop zone metadata를 시설 상태에 연결
 │  ├─ crater_sizing.py
 │  │  - bbox 모서리의 world cm 변환 및 크기 규칙
@@ -754,7 +780,7 @@ image
 
 규정: "파손과 화재가 동시에 발생한 시설물은 화재 상태로 최종 판정" (rules-summary.md). `configs/class_map.yaml`의 `facility.status_priority`(fire=3 > destroy=2 > normal=1)로 이를 구현했고, `MissionState.apply_facility_closeup()`은 이미 이 우선순위로 다운그레이드를 막는다.
 
-`MissionState.update_overview_fire_classifications()`는 accepted 고고도 결과를 crop의 zone 단위로 기존 시설 상태와 병합합니다. `fire`는 상태를 올리고 `non_fire`는 `normal` 관측으로 취급하며, `apply_facility_closeup`과 `_facility_status_priority()`가 같은 `fire > destroy > normal` 우선순위를 사용하므로 후속 overview가 기존 fire나 근접 촬영의 destroy를 낮추지 않습니다. uncertain은 후속 overview에서 갱신하지 않으며, 폭파구는 이 메서드에서 취급하지 않고 저고도 `update_craters()`만 갱신합니다.
+`MissionState.update_overview_fire_classifications()`는 accepted 고고도 결과를 crop의 zone 단위로 기존 시설 상태와 병합합니다. `fire1`과 `fire2`는 상태를 `fire`로 올리고 `nonfire`는 `normal` 관측으로 취급하며, `apply_facility_closeup`과 `_facility_status_priority()`가 같은 `fire > destroy > normal` 우선순위를 사용하므로 후속 overview가 기존 fire나 근접 촬영의 destroy를 낮추지 않습니다. uncertain은 후속 overview에서 갱신하지 않으며, 폭파구는 이 메서드에서 취급하지 않고 저고도 `update_craters()`만 갱신합니다.
 
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
@@ -882,7 +908,7 @@ new image
 -> 단, 작은 UXO는 저고도 SAHI flow가 기본
 ```
 
-당시 구현 상태는 현재 권위 있는 설계가 아닙니다. 현행 구현은 문서 상단 흐름처럼 첫 overview에서 reference map과 SIFT cache를 만들고, 5000x4000 BEV의 FA ROI 6개를 `fire/non_fire` classifier에 batch로 입력합니다. UXO와 폭파구는 overview에서 처리하지 않고 정합된 저고도 사진의 통합 SAHI detector만 사용합니다.
+당시 구현 상태는 현재 권위 있는 설계가 아닙니다. 현행 구현은 문서 상단 흐름처럼 첫 overview에서 reference map과 SIFT cache를 만들고, 5000x4000 BEV의 FA ROI 6개를 `fire1/fire2/nonfire` classifier에 batch로 입력합니다. `fire1`과 `fire2`는 최종 `fire` 상태로 통합합니다. UXO와 폭파구는 overview에서 처리하지 않고 정합된 저고도 사진의 통합 SAHI detector만 사용합니다.
 
 ### 2. Low-Alt UXO Flow
 
@@ -1043,7 +1069,7 @@ Facility:
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
 | 전체 BEV SIFT cache | 구현 | map 갱신 시 descriptor/FLANN index 1회 생성 |
 | 단일 global map 정합 | 구현 | 저고도 사진마다 FLANN/MAGSAC 각 1회 |
-| overview 화재 YOLO | 구현 | BEV FA ROI 6-crop `fire/non_fire` batch classification, zone metadata로 반영 |
+| overview 화재 YOLO | 구현 | BEV FA ROI 6-crop `fire1/fire2/nonfire` batch classification, 두 fire subtype을 최종 fire로 통합 |
 | low-alt UXO/폭파구 YOLO + SAHI | 구현 | `SahiLowAltHazardsDetector` 6클래스 단일 pass |
 | low-alt SIFT + USAC_MAGSAC | 구현 | `LowAltRegistrar` |
 | bbox map 좌표 변환 | 구현 | UXO 중심과 폭파구 중심/네 모서리에 `H_low_to_world_cm` 사용 |

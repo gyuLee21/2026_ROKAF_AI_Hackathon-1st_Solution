@@ -255,7 +255,7 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
-라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도는 원본/BEV에서 FA ROI 6개를 crop해 `fire/non_fire`로 분류하고, 저고도에는 UXO 3종과 폭파구 3종을 bbox 라벨링합니다. 시설은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 별도 근접 원본 crop을 사람이 `normal/damage`로 분류합니다.
+라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도는 원본/BEV에서 FA ROI 6개를 crop해 `fire1/fire2/nonfire`로 분류하고 두 화재 subtype을 최종 `fire` 상태로 통합합니다. 저고도에는 UXO 3종과 폭파구 3종을 bbox 라벨링합니다. 시설은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 별도 근접 원본 crop을 사람이 `normal/damage`로 분류합니다.
 
 ### `data/datasets/`
 
@@ -287,11 +287,13 @@ task_dataset/
 ```text
 overview_fire/
 ├─ train/
-│  ├─ fire/
-│  └─ non_fire/
+│  ├─ fire1/
+│  ├─ fire2/
+│  └─ nonfire/
 ├─ val/
-│  ├─ fire/
-│  └─ non_fire/
+│  ├─ fire1/
+│  ├─ fire2/
+│  └─ nonfire/
 └─ crop_manifest.json
 ```
 
@@ -321,7 +323,7 @@ models/
 
 역할:
 
-- `models/overview_fire/best.pt`: 고고도 BEV의 FA ROI crop을 `fire/non_fire`로 분류하는 YOLO26n-cls 모델
+- `models/overview_fire/best.pt`: 고고도 BEV의 FA ROI crop을 `fire1/fire2/nonfire`로 분류하고 두 화재 subtype을 최종 `fire`로 통합하는 YOLO26n-cls 모델
 - `models/low_alt_hazards/best.pt`: 저고도 UXO 3종과 폭파구 3종 통합 SAHI 모델
 - `models/facility_building/best.pt`: 단일 클래스 building detection 모델
 - `models/facility_condition/best.pt`: normal/damage YOLO classification 모델
