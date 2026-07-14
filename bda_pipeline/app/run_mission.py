@@ -16,8 +16,7 @@ from bda_pipeline.core.execution_settings import ExecutionSettings
 from bda_pipeline.core.logging_utils import setup_logging
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.core.runtime_preflight import assert_operational_ready
-from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
-from bda_pipeline.detectors.uxo_detector import UXODetector
+from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
 from bda_pipeline.io.dashboard_client import DashboardClient
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
@@ -71,29 +70,19 @@ def _make_detectors(config: dict[str, Any], logger: logging.Logger):
     class_map = config.get("class_map", {})
     model_paths = config.get("model_paths", {}).get("models", {})
     dummy = bool(config.get("pipeline", {}).get("dummy_if_model_missing", False))
-    overview_cfg = model_paths.get("overview_damage", {})
-    uxo_cfg = model_paths.get("uxo", {})
+    overview_cfg = model_paths.get("overview_fire", {})
     return [
-        OverviewDamageDetector(
-            Path(overview_cfg.get("path", "models/overview_damage/best.pt")),
+        OverviewFireDetector(
+            Path(overview_cfg.get("path", "models/overview_fire/best.pt")),
             int(overview_cfg.get("imgsz", 1280)),
             float(overview_cfg.get("conf", 0.25)),
             class_map,
             device=str(overview_cfg.get("device", "cuda")),
             precision=str(overview_cfg.get("precision", "fp32")),
+            class_thresholds=overview_cfg.get("class_thresholds", {}),
             dummy_if_missing=dummy,
             logger=logger,
-        ),
-        UXODetector(
-            Path(uxo_cfg.get("path", "models/uxo/best.pt")),
-            int(uxo_cfg.get("imgsz", 960)),
-            float(uxo_cfg.get("conf", 0.20)),
-            class_map,
-            device=str(uxo_cfg.get("device", "cuda")),
-            precision=str(uxo_cfg.get("precision", "fp32")),
-            dummy_if_missing=dummy,
-            logger=logger,
-        ),
+        )
     ]
 
 
@@ -183,6 +172,10 @@ def run_pipeline(args: argparse.Namespace) -> int:
         settings.send,
         settings.max_images,
     )
+    if not settings.event_mode:
+        logger.warning(
+            "batch mode is schema/offline smoke only; staged overview/low-alt state policy requires event mode"
+        )
     _state(logger, "IDLE")
 
     if settings.send:
