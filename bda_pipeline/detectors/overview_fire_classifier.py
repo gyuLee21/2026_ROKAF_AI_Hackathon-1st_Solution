@@ -100,7 +100,7 @@ class OverviewFireClassifier:
             if not prediction.accepted:
                 uncertain.append(crop.zone)
                 continue
-            if prediction.label not in {"fire", "non_fire"}:
+            if prediction.label not in {"fire1", "fire2", "nonfire"}:
                 raise RuntimeError(f"unsupported overview fire class: {prediction.label}")
             left, top, right, bottom = crop.bev_bbox_xyxy
             center_px = ((left + right) / 2.0, (top + bottom) / 2.0)
@@ -116,7 +116,7 @@ class OverviewFireClassifier:
                     center_world=center_world,
                     zone=crop.zone,
                     size=None,
-                    status="fire" if prediction.label == "fire" else "normal",
+                    status="fire" if prediction.label in {"fire1", "fire2"} else "normal",
                     image_name=image_name,
                     metadata={
                         "source": "overview_fire_classification",

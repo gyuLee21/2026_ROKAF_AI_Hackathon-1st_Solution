@@ -34,6 +34,9 @@ def test_workbench_cli_exposes_independent_commands():
         "model-check",
         "model-val",
         "overview-check",
+        "overview-fire-prepare",
+        "overview-fire-finalize",
+        "overview-fire-infer",
         "registration-check",
         "low-alt-hazards-map-check",
         "routing-check",
@@ -90,6 +93,31 @@ def test_model_check_records_real_inference_strategy():
     assert facility["mode"] == "building_detect_largest_crop_classify"
     assert facility["bbox_margin_ratio"] == 0.10
     assert facility["fallback_center_crop_ratio"] == 0.60
+
+
+def test_overview_fire_classification_breakdown_collapses_both_fire_types():
+    metrics = model_tools.classification_breakdown(
+        ["fire1", "fire2", "nonfire"],
+        ["fire1", "fire2", "nonfire", "nonfire"],
+        ["fire1", "fire2", "nonfire", "fire1"],
+        [0.9, 0.8, 0.95, 0.6],
+    )
+
+    assert metrics["confusion_matrix"]["rows_truth_columns_prediction"] == [
+        [1, 0, 0],
+        [0, 1, 0],
+        [1, 0, 1],
+    ]
+    assert metrics["per_class"]["fire2"]["accuracy"] == 1.0
+    assert metrics["collapsed_fire_status"] == {
+        "true_positive": 2,
+        "true_negative": 1,
+        "false_positive": 1,
+        "false_negative": 0,
+        "precision": 2 / 3,
+        "recall": 1.0,
+        "f1": 0.8,
+    }
 
 
 def test_sahi_model_check_saves_tile_grid_but_full_frame_does_not(tmp_path: Path):

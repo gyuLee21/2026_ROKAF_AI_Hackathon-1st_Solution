@@ -20,6 +20,88 @@ ARUCO_DICTS = {
 }
 
 
+def _marker_area(marker: ArucoMarker) -> float:
+    import cv2
+
+    return abs(float(cv2.contourArea(np.asarray(marker.corners_px, dtype=np.float32))))
+
+
+def _marker_from_corners(marker_corners: np.ndarray, marker_id: int) -> ArucoMarker:
+    points = [(float(x), float(y)) for x, y in marker_corners.reshape(-1, 2)]
+    center = (
+        sum(point[0] for point in points) / len(points),
+        sum(point[1] for point in points) / len(points),
+    )
+    return ArucoMarker(marker_id=marker_id, corners_px=points, center_px=center)
+
+
+def detect_expected_markers(
+    image: np.ndarray,
+    estimator: "ArucoHomographyEstimator",
+    expected_ids: list[int],
+    *,
+    minimum_expected: int,
+    retry_if_detected_at_least: int = 2,
+) -> list[ArucoMarker]:
+    """Detect expected markers, retrying glare-prone top views only."""
+    expected = {int(value) for value in expected_ids}
+    required = int(minimum_expected)
+    if required < 1 or required > len(expected):
+        raise ValueError("minimum_expected must be within the expected marker count")
+    selected = {
+        marker.marker_id: marker
+        for marker in estimator.detect_markers(image)
+        if marker.marker_id in expected
+    }
+    if len(selected) >= required or len(selected) < retry_if_detected_at_least:
+        return [selected[marker_id] for marker_id in sorted(selected)]
+
+    import cv2
+
+    aruco = cv2.aruco
+    dictionary_attr = getattr(aruco, ARUCO_DICTS.get(estimator.dictionary_name, "DICT_4X4_50"))
+    dictionary = aruco.getPredefinedDictionary(dictionary_attr)
+    parameters = aruco.DetectorParameters()
+    parameters.adaptiveThreshWinSizeMin = 3
+    parameters.adaptiveThreshWinSizeMax = 53
+    parameters.adaptiveThreshWinSizeStep = 10
+    parameters.minMarkerPerimeterRate = 0.005
+    parameters.maxMarkerPerimeterRate = 4.0
+    parameters.polygonalApproxAccuracyRate = 0.08
+    parameters.minCornerDistanceRate = 0.01
+    parameters.errorCorrectionRate = 0.9
+    parameters.cornerRefinementMethod = aruco.CORNER_REFINE_SUBPIX
+    detector = (
+        aruco.ArucoDetector(dictionary, parameters)
+        if hasattr(aruco, "ArucoDetector")
+        else None
+    )
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+    variants = (
+        gray,
+        cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(gray),
+        cv2.convertScaleAbs(gray, alpha=1.7, beta=-55),
+    )
+    for variant in variants:
+        if detector is not None:
+            corners, ids, _ = detector.detectMarkers(variant)
+        else:
+            corners, ids, _ = aruco.detectMarkers(variant, dictionary, parameters=parameters)
+        if ids is None:
+            continue
+        for marker_corners, raw_id in zip(corners, ids.flatten(), strict=True):
+            marker_id = int(raw_id)
+            if marker_id not in expected:
+                continue
+            candidate = _marker_from_corners(marker_corners, marker_id)
+            current = selected.get(marker_id)
+            if current is None or _marker_area(candidate) > _marker_area(current):
+                selected[marker_id] = candidate
+        if len(selected) >= required:
+            break
+    return [selected[marker_id] for marker_id in sorted(selected)]
+
+
 def marker_reference_points(
     markers: list[ArucoMarker],
     *,

@@ -40,12 +40,65 @@ def _homography() -> HomographyResult:
     )
 
 
+def test_permanent_reference_preloads_geometry_without_fire_inference(monkeypatch, tmp_path):
+    reference = tmp_path / "reference.jpg"
+    reference.write_bytes(b"image")
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.event_cfg = {
+        "overview": {
+            "preload_reference": True,
+            "reference_image": str(reference),
+        }
+    }
+    pipeline.preprocessor = SimpleNamespace(process=lambda image: image)
+    pipeline.aruco_estimator = SimpleNamespace()
+    pipeline.overview_builder = SimpleNamespace(
+        expected_aruco_ids=[1, 2, 3, 4],
+        min_expected_markers=4,
+        is_overview=lambda markers: True,
+        build=lambda **kwargs: (
+            _overview(kwargs["image_id"]),
+            np.zeros((100, 100, 3), dtype=np.uint8),
+        ),
+    )
+    features = SimpleNamespace(feature_count=321, map_version=1)
+    pipeline.map_feature_builder = SimpleNamespace(build=lambda bev, version: features)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.map_feature_cache = None
+    pipeline.archive = SimpleNamespace(warped_dir=tmp_path)
+    pipeline.timings = {}
+    pipeline.logger = logging.getLogger("test_permanent_reference")
+    pipeline._save_overview_debug = lambda *args: None
+    monkeypatch.setattr(
+        event_module,
+        "load_image",
+        lambda path: np.zeros((100, 100, 3), dtype=np.uint8),
+    )
+    monkeypatch.setattr(
+        event_module,
+        "detect_expected_markers",
+        lambda *args, **kwargs: [SimpleNamespace(marker_id=value) for value in (1, 2, 3, 4)],
+    )
+
+    pipeline._preload_reference_overview()
+
+    assert pipeline.state.map_state is not None
+    assert pipeline.state.map_state.source_image_id.startswith("preloaded_reference_")
+    assert pipeline.map_feature_cache is features
+    assert pipeline.state.facilities == []
+    assert pipeline.timings["reference_image"] == str(reference.resolve())
+
+
 def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     calls = {"build": 0, "observe": 0, "features": 0}
     worker_threads: dict[str, str] = {}
     sent: list[set[str]] = []
 
     class _OverviewBuilder:
+        def is_overview(self, markers):
+            return True
+
         def build(self, **kwargs):
             calls["build"] += 1
             return _overview(kwargs["image_id"]), np.zeros((100, 100, 3), dtype=np.uint8)

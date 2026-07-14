@@ -31,7 +31,7 @@ from bda_pipeline.vision.zone_mapper import ZoneMapper
 MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
 MODEL_NAMES = ("overview_fire", "low_alt_hazards", "facility_building", "facility_condition")
 EXPECTED_CLASSES = {
-    "overview_fire": ["fire", "non_fire"],
+    "overview_fire": ["fire1", "fire2", "nonfire"],
     "low_alt_hazards": [
         "cluster",
         "dumb",
@@ -217,9 +217,33 @@ def _check_configuration(
         report.errors.append("overview_fire.pad_value must be between zero and 255")
     overview_fire_cfg = config.get("event_pipeline", {}).get("overview_fire", {})
     overview_geometry_cfg = config.get("event_pipeline", {}).get("overview", {})
+    if bool(overview_geometry_cfg.get("preload_reference", False)):
+        raw_reference = str(overview_geometry_cfg.get("reference_image", "")).strip()
+        if not raw_reference:
+            report.errors.append(
+                "event_pipeline.overview.reference_image is required when preload_reference is true"
+            )
+        elif not _resolve(root, raw_reference).is_file():
+            report.errors.append(
+                f"overview reference image not found: {_resolve(root, raw_reference)}"
+            )
+        else:
+            report.checks.append("overview_reference_image")
     if overview_geometry_cfg.get("use_marker_corners") is not True:
         report.errors.append(
             "event_pipeline.overview.use_marker_corners must be true because ArUco markers are inside the map boundary"
+        )
+    expected_marker_count = len(overview_geometry_cfg.get("expected_aruco_ids", [1, 2, 3, 4]))
+    full_marker_count = int(overview_geometry_cfg.get("min_expected_markers", 4))
+    recovery_marker_count = int(
+        overview_geometry_cfg.get("sift_recovery_min_expected_markers", 3)
+    )
+    if bool(overview_geometry_cfg.get("sift_recovery_enabled", True)) and not (
+        1 <= recovery_marker_count < full_marker_count <= expected_marker_count
+    ):
+        report.errors.append(
+            "overview SIFT recovery marker counts must satisfy "
+            "1 <= recovery_min < min_expected <= expected marker count"
         )
     if int(overview_fire_cfg.get("batch_size", 6)) != 6:
         report.errors.append("event_pipeline.overview_fire.batch_size must be exactly 6")

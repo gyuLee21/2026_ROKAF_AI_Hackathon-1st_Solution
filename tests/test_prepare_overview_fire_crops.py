@@ -40,13 +40,13 @@ def test_overview_fire_crop_preparer_splits_by_group_and_labels_zones(tmp_path: 
                 "images": [
                     {
                         "image": first.name,
-                        "fire_zones": ["FA-01"],
+                        "fire_labels": {"FA-01": "fire1", "FA-02": "fire2"},
                         "group_id": "capture-a",
                         "input_space": "bev",
                     },
                     {
                         "image": second.name,
-                        "fire_zones": ["FA-02"],
+                        "fire_labels": {"FA-01": "fire1", "FA-02": "fire2"},
                         "group_id": "capture-b",
                         "input_space": "bev",
                     },
@@ -64,7 +64,7 @@ def test_overview_fire_crop_preparer_splits_by_group_and_labels_zones(tmp_path: 
     )
 
     payload = json.loads(output_manifest.read_text(encoding="utf-8"))
-    assert payload["classes"] == ["fire", "non_fire"]
+    assert payload["classes"] == ["fire1", "fire2", "nonfire"]
     assert payload["crop_count"] == 12
     assert set(payload["group_splits"].values()) == {"train", "val"}
     for group_id in ("capture-a", "capture-b"):
@@ -74,9 +74,14 @@ def test_overview_fire_crop_preparer_splits_by_group_and_labels_zones(tmp_path: 
             if record["group_id"] == group_id
         }
         assert len(splits) == 1
-    fire_records = [record for record in payload["records"] if record["label"] == "fire"]
-    assert {(record["source"], record["zone"]) for record in fire_records} == {
+    fire1_records = [record for record in payload["records"] if record["label"] == "fire1"]
+    fire2_records = [record for record in payload["records"] if record["label"] == "fire2"]
+    assert {(record["source"], record["zone"]) for record in fire1_records} == {
         (str(first.resolve()), "FA-01"),
+        (str(second.resolve()), "FA-01"),
+    }
+    assert {(record["source"], record["zone"]) for record in fire2_records} == {
+        (str(first.resolve()), "FA-02"),
         (str(second.resolve()), "FA-02"),
     }
     assert all(Path(record["output"]).is_file() for record in payload["records"])
@@ -94,7 +99,7 @@ def test_overview_fire_empty_scene_creates_six_non_fire_crops(tmp_path: Path):
                 "images": [
                     {
                         "image": positive.name,
-                        "fire_zones": ["FA-01"],
+                        "fire_labels": {"FA-01": "fire1", "FA-02": "fire2"},
                         "group_id": "positive",
                         "input_space": "bev",
                     },
@@ -121,7 +126,7 @@ def test_overview_fire_empty_scene_creates_six_non_fire_crops(tmp_path: Path):
     ]
 
     assert len(empty_records) == 6
-    assert {record["label"] for record in empty_records} == {"non_fire"}
+    assert {record["label"] for record in empty_records} == {"nonfire"}
 
 
 def test_overview_fire_unlabeled_mode_keeps_zone_metadata_without_labels(tmp_path: Path):

@@ -5,14 +5,15 @@ models:
   overview_fire:
     path: "models/overview_fire/best.pt"
     imgsz: 512
-    # Both labels must clear their own threshold; lower-confidence crops are uncertain.
+    # Each visual subtype has its own threshold; lower-confidence crops are uncertain.
     input_mode: "square_pad"
     pad_value: 114
     device: "cuda"
     precision: "fp16"
     class_thresholds:
-      fire: 0.60
-      non_fire: 0.60
+      fire1: 0.60
+      fire2: 0.60
+      nonfire: 0.60
   facility_building:
     path: "models/facility_building/best.pt"
     imgsz: 640

@@ -48,7 +48,10 @@ from bda_pipeline.reporting.json_builder import JSON_FILENAMES, MissionJsonBuild
 from bda_pipeline.reporting.report_service import MissionReportGenerator
 from bda_pipeline.reporting.report_builder import report_facts_for_result
 from bda_pipeline.reporting.schema_validator import SchemaValidator
-from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
+from bda_pipeline.vision.aruco_homography import (
+    ArucoHomographyEstimator,
+    detect_expected_markers,
+)
 from bda_pipeline.vision.debug_draw import (
     draw_facility_closeup_selection,
     draw_homography_debug,
@@ -60,6 +63,14 @@ from bda_pipeline.vision.map_geometry import transform_point
 from bda_pipeline.vision.overview_map import (
     OverviewMapBuilder,
     homography_result_from_overview,
+)
+from bda_pipeline.vision.overview_recovery import (
+    homography_from_recovery,
+    is_recoverable_overview,
+    make_overview_recovery_registrar,
+    recover_overview_bev,
+    recovery_enabled,
+    recovery_min_expected_markers,
 )
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image, undistort_if_configured
 from bda_pipeline.vision.zone_mapper import ZoneMapper
@@ -160,6 +171,7 @@ class EventMissionPipeline:
             logger=logger,
         )
         self.registrar = LowAltRegistrar(registration_cfg, logger=logger)
+        self.overview_recovery_registrar = make_overview_recovery_registrar(config, logger)
         self.image_router = ImageRouter()
         self.map_feature_cache = None
         self.overview_fire_classifier = self._make_overview_fire_classifier()
@@ -177,6 +189,8 @@ class EventMissionPipeline:
         self._report_version = 0
         self._latest_report_requested = 0
         self._mission_clock_started: float | None = None
+        self._overview_fire_observed = False
+        self._preload_reference_overview()
 
     def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
         started = time.perf_counter()
@@ -375,20 +389,45 @@ class EventMissionPipeline:
         )
         stages["undistort_sec"] = time.perf_counter() - stage_started
         stage_started = time.perf_counter()
-        markers = self.aruco_estimator.detect_markers(image)
+        overview_cfg = self.event_cfg.get("overview", {})
+        full_marker_count = int(overview_cfg.get("min_expected_markers", 4))
+        marker_requirement = (
+            recovery_min_expected_markers(self.config)
+            if self.state.has_valid_map() and recovery_enabled(self.config)
+            else full_marker_count
+        )
+        markers = detect_expected_markers(
+            image,
+            self.aruco_estimator,
+            self.overview_builder.expected_aruco_ids,
+            minimum_expected=marker_requirement,
+        )
         stages["aruco_sec"] = time.perf_counter() - stage_started
         self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
         is_overview = self.overview_builder.is_overview(markers)
+        is_recovered_overview = (
+            self.state.has_valid_map()
+            and not is_overview
+            and is_recoverable_overview(
+                markers,
+                self.overview_builder.expected_aruco_ids,
+                self.config,
+            )
+        )
         if not self.state.has_valid_map() and not is_overview:
             raise InitialOverviewRequiredError(
                 f"initial overview required before other images: image_id={image_id}"
             )
         route = self.image_router.route(
-            is_overview=is_overview,
+            is_overview=is_overview or is_recovered_overview,
             facility_closeup_pending=self.state.pending_facility_closeup is not None,
         )
         self.logger.info("image_id=%s route=%s", image_id, route.value)
         stages["route"] = route.value
+        if route is ImageRoute.OVERVIEW:
+            stages["overview_registration"] = (
+                "aruco_4" if is_overview else "sift_reference"
+            )
         stage_started = time.perf_counter()
         self._active_image_stages = stages
         try:
@@ -412,6 +451,7 @@ class EventMissionPipeline:
         update_policy = str(overview_cfg.get("update_policy", "first_valid"))
         reference_updated = self.state.map_state is None or update_policy == "latest"
         reference_created = self.state.map_state is None
+        initial_fire_observation = not getattr(self, "_overview_fire_observed", False)
         feature_executor: ThreadPoolExecutor | None = None
         feature_future = None
         candidate_overview = None
@@ -445,7 +485,7 @@ class EventMissionPipeline:
                 )
                 detection_image = bev
                 detection_map = candidate_overview
-            else:
+            elif self.overview_builder.is_overview(markers):
                 image_homography = self.overview_builder.estimate_observation_homography(
                     markers,
                     tuple(image.shape[:2]),
@@ -460,6 +500,35 @@ class EventMissionPipeline:
                 self._save_overview_observation_debug(image_id, image_homography)
                 assert self.state.map_state is not None
                 detection_map = self.state.map_state
+            else:
+                assert self.state.map_state is not None
+                recovery_started = time.perf_counter()
+                match, detection_image = recover_overview_bev(
+                    image_id,
+                    image,
+                    self.map_feature_cache,
+                    self.state.map_state,
+                    self.overview_recovery_registrar,
+                )
+                self._record_active_stage(
+                    "overview_sift_recovery_sec",
+                    time.perf_counter() - recovery_started,
+                )
+                if detection_image is None:
+                    self.logger.warning(
+                        "overview SIFT recovery failed image_id=%s reason=%s debug=%s",
+                        image_id,
+                        match.reason,
+                        match.debug,
+                    )
+                    return
+                image_homography = homography_from_recovery(
+                    match,
+                    markers,
+                    tuple(image.shape[:2]),
+                )
+                detection_map = self.state.map_state
+                self._save_overview_observation_debug(image_id, image_homography)
 
             self._queue_debug_artifact(
                 f"{image_id}:overview_homography",
@@ -491,9 +560,9 @@ class EventMissionPipeline:
                     crop.image,
                 )
             self._save_overview_fire_debug(image_id, overview_result)
-            if reference_created and not overview_result.complete:
+            if initial_fire_observation and not overview_result.complete:
                 self.logger.warning(
-                    "initial overview rejected: uncertain fire zones=%s image_id=%s",
+                    "initial current overview rejected: uncertain fire zones=%s image_id=%s",
                     overview_result.uncertain_zones,
                     image_id,
                 )
@@ -518,7 +587,8 @@ class EventMissionPipeline:
         assert overview_result is not None
         facility_results = list(overview_result.detections)
         changed = self.state.update_overview_fire_classifications(facility_results)
-        if reference_created:
+        self._overview_fire_observed = True
+        if initial_fire_observation:
             changed |= FACILITY_CHANGED_JSONS
         # Queue scoring-critical deterministic JSON immediately. Gemini report
         # generation may take tens of seconds and must not delay these files.
@@ -546,6 +616,55 @@ class EventMissionPipeline:
         started = time.perf_counter()
         cache = self.map_feature_builder.build(bev, map_version)
         return cache, time.perf_counter() - started
+
+    def _preload_reference_overview(self) -> None:
+        overview_cfg = self.event_cfg.get("overview", {})
+        if not bool(overview_cfg.get("preload_reference", False)):
+            return
+        raw_path = str(overview_cfg.get("reference_image", "")).strip()
+        if not raw_path:
+            raise ValueError("overview.reference_image is required when preload_reference is true")
+        path = Path(raw_path).resolve()
+        if not path.is_file():
+            raise FileNotFoundError(f"overview reference image not found: {path}")
+
+        started = time.perf_counter()
+        image = self.preprocessor.process(load_image(path))
+        markers = detect_expected_markers(
+            image,
+            self.aruco_estimator,
+            self.overview_builder.expected_aruco_ids,
+            minimum_expected=self.overview_builder.min_expected_markers,
+        )
+        if not self.overview_builder.is_overview(markers):
+            raise RuntimeError(
+                "permanent overview reference requires all expected ArUco markers: "
+                f"path={path}, detected={sorted(marker.marker_id for marker in markers)}"
+            )
+        map_state, bev = self.overview_builder.build(
+            image_id=f"preloaded_reference_{path.stem}",
+            image=image,
+            markers=markers,
+            out_dir=self.archive.warped_dir,
+            map_version=1,
+        )
+        if map_state is None or bev is None:
+            raise RuntimeError(f"failed to build permanent overview reference: {path}")
+        features = self.map_feature_builder.build(bev, map_state.map_version)
+        if features is None:
+            raise RuntimeError(f"permanent overview reference has no SIFT features: {path}")
+        self.state.update_map(map_state)
+        self.map_feature_cache = features
+        self.timings["reference_preload_sec"] = time.perf_counter() - started
+        self.timings["reference_image"] = str(path)
+        self._save_overview_debug(map_state.source_image_id, map_state)
+        self.logger.info(
+            "permanent overview reference loaded path=%s markers=%s features=%s time=%.3fs",
+            path,
+            sorted(marker.marker_id for marker in markers),
+            features.feature_count,
+            self.timings["reference_preload_sec"],
+        )
 
     def _refresh_report(self) -> None:
         self._refresh_report_if_changed(force=True)

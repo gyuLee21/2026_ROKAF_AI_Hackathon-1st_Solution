@@ -29,7 +29,7 @@ def _classifier() -> OverviewFireClassifier:
         class_map=load_yaml("configs/class_map.yaml"),
         field_map=load_yaml("configs/field_map.yaml"),
         scale_px_per_cm=10,
-        class_thresholds={"fire": 0.60, "non_fire": 0.60},
+        class_thresholds={"fire1": 0.60, "fire2": 0.60, "nonfire": 0.60},
         batch_size=6,
     )
 
@@ -58,12 +58,12 @@ def test_facility_roi_cropper_uses_exact_80cm_world_boxes_at_10px_per_cm():
 def test_overview_fire_classification_keeps_crop_zone_identity_and_uncertain_policy():
     classifier = _classifier()
     predictions = [
-        ClassificationPrediction("non_fire", 0.91, {"fire": 0.09, "non_fire": 0.91}, True),
-        ClassificationPrediction("fire", 0.88, {"fire": 0.88, "non_fire": 0.12}, True),
-        ClassificationPrediction("non_fire", 0.90, {"fire": 0.10, "non_fire": 0.90}, True),
-        ClassificationPrediction("fire", 0.58, {"fire": 0.58, "non_fire": 0.42}, False),
-        ClassificationPrediction("non_fire", 0.93, {"fire": 0.07, "non_fire": 0.93}, True),
-        ClassificationPrediction("fire", 0.81, {"fire": 0.81, "non_fire": 0.19}, True),
+        ClassificationPrediction("nonfire", 0.91, {"fire1": 0.04, "fire2": 0.05, "nonfire": 0.91}, True),
+        ClassificationPrediction("fire1", 0.88, {"fire1": 0.88, "fire2": 0.08, "nonfire": 0.04}, True),
+        ClassificationPrediction("nonfire", 0.90, {"fire1": 0.05, "fire2": 0.05, "nonfire": 0.90}, True),
+        ClassificationPrediction("fire2", 0.58, {"fire1": 0.10, "fire2": 0.58, "nonfire": 0.32}, False),
+        ClassificationPrediction("nonfire", 0.93, {"fire1": 0.03, "fire2": 0.04, "nonfire": 0.93}, True),
+        ClassificationPrediction("fire2", 0.81, {"fire1": 0.10, "fire2": 0.81, "nonfire": 0.09}, True),
     ]
     captured_names: list[str] = []
 
@@ -96,10 +96,14 @@ def test_overview_fire_classification_keeps_crop_zone_identity_and_uncertain_pol
     assert result.crops[1].map_version == 3
     assert fa2.metadata["crop_index"] == 2
     assert fa2.metadata["map_version"] == 3
+    assert fa2.metadata["classification_label"] == "fire1"
+    fa6 = next(item for item in result.detections if item.zone == "FA-06")
+    assert fa6.metadata["classification_label"] == "fire2"
 
 
-def test_overview_fire_class_map_has_two_classification_labels():
+def test_overview_fire_class_map_has_three_classification_labels():
     assert load_yaml("configs/class_map.yaml")["overview_fire"]["classes"] == {
-        0: "fire",
-        1: "non_fire",
+        0: "fire1",
+        1: "fire2",
+        2: "nonfire",
     }

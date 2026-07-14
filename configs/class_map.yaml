@@ -6,8 +6,10 @@ crater:
     medium_max_bbox_area_cm2: 300
 overview_fire:
   classes:
-    0: "fire"
-    1: "non_fire"
+    # Ultralytics classification uses alphabetical ImageFolder ordering.
+    0: "fire1"
+    1: "fire2"
+    2: "nonfire"
 low_alt_hazards:
   classes:
     0: "cluster"

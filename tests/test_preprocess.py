@@ -5,7 +5,7 @@ import pytest
 
 from bda_pipeline.calibration.camera_profile import CameraProfile, save_camera_profile
 from bda_pipeline.core.exceptions import ImageLoadError
-from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image
+from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
 
 
 def test_unreadable_mission_image_raises_instead_of_using_synthetic(tmp_path):
@@ -14,6 +14,16 @@ def test_unreadable_mission_image_raises_instead_of_using_synthetic(tmp_path):
 
     with pytest.raises(ImageLoadError, match="failed to read mission image"):
         load_image(Path(path))
+
+
+def test_image_io_supports_unicode_windows_paths(tmp_path):
+    path = tmp_path / "한글 경로" / "화재.png"
+    image = np.full((12, 16, 3), 73, dtype=np.uint8)
+
+    assert save_image(path, image)
+    loaded = load_image(path)
+
+    assert np.array_equal(loaded, image)
 
 
 def _profile(path: Path) -> Path:

@@ -87,7 +87,7 @@ def test_facility_condition_uses_classification_dataset_contract(tmp_path):
 
 
 def test_overview_fire_uses_classification_dataset_contract(tmp_path):
-    _write_classification_dataset(tmp_path, ("fire", "non_fire"))
+    _write_classification_dataset(tmp_path, ("fire1", "fire2", "nonfire"))
     pipeline = YoloTrainingPipeline("configs/training.yaml")
     job = pipeline.build_job("overview_fire", data_path=tmp_path)
 

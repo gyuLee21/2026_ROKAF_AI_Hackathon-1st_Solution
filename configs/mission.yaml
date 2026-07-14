@@ -70,14 +70,25 @@ event_pipeline:
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
     min_expected_markers: 4
+    # Permanent geometry-only reference. Its historical fire state is never used.
+    preload_reference: true
+    reference_image: "data/reference/overview/DJI_20260714155146_0073_D.JPG"
     # Markers are inside the map; use each marker's outward-facing corner as the map edge.
     use_marker_corners: true
     # The first valid overview remains the SIFT/world-coordinate reference.
     # Later overview images are warped transiently for fire reclassification only.
     update_policy: "first_valid"
     save_bev: true
+    # The initial reference still requires all four markers. Later top views
+    # with at least three expected markers are aligned to that reference by SIFT.
+    sift_recovery_enabled: true
+    sift_recovery_min_expected_markers: 3
+    sift_recovery_registration:
+      low_sift_nfeatures: 10000
+      lowe_ratio: 0.72
+      footprint_margin_px: 1500
   overview_fire:
-    # Crop identity is carried by FA zone metadata; the model predicts only fire/non_fire.
+    # The model separates two visual fire types; both map to the final fire status.
     roi_size_cm: [80, 80]
     # Venue-measured building windows. All use the same 120x80 cm field of view
     # so large/off-center buildings are not clipped by the default center crop.

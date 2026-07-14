@@ -9,7 +9,7 @@ training:
   workers: 4
 
 tasks:
-  # Per-facility 80 cm crops are classified as fire/non_fire.
+  # Per-facility crops are classified as fire1/fire2/nonfire.
   overview_fire:
     task_type: "classify"
     data: "data/datasets/overview_fire"

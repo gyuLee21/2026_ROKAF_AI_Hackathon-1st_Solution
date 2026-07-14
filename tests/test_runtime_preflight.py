@@ -83,7 +83,7 @@ def test_preflight_rejects_unknown_class_threshold_label(tmp_path: Path):
 
 def test_preflight_rejects_missing_overview_class_threshold_and_invalid_roi(tmp_path: Path):
     config = _ready_config(tmp_path)
-    del config["model_paths"]["models"]["overview_fire"]["class_thresholds"]["non_fire"]
+    del config["model_paths"]["models"]["overview_fire"]["class_thresholds"]["nonfire"]
     config["event_pipeline"]["overview_fire"]["roi_overrides"] = {
         "FA-01": [-1, 0, 79, 80]
     }
@@ -91,7 +91,7 @@ def test_preflight_rejects_missing_overview_class_threshold_and_invalid_roi(tmp_
     report = run_preflight(config, root=Path.cwd(), check_environment=False)
 
     assert not report.ok
-    assert any("missing labels" in error and "non_fire" in error for error in report.errors)
+    assert any("missing labels" in error and "nonfire" in error for error in report.errors)
     assert any("outside the field" in error for error in report.errors)
 
 
@@ -103,6 +103,28 @@ def test_preflight_requires_outer_aruco_corner_map_boundary(tmp_path: Path):
 
     assert not report.ok
     assert any("use_marker_corners must be true" in error for error in report.errors)
+
+
+def test_preflight_rejects_recovery_threshold_equal_to_full_overview(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["event_pipeline"]["overview"]["sift_recovery_min_expected_markers"] = 4
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("recovery marker counts" in error for error in report.errors)
+
+
+def test_preflight_rejects_missing_permanent_overview_reference(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["event_pipeline"]["overview"]["reference_image"] = str(
+        tmp_path / "missing-reference.jpg"
+    )
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("overview reference image not found" in error for error in report.errors)
 
 
 def test_preflight_requires_gemini_api_key_when_gemini_is_mandatory(tmp_path: Path, monkeypatch):

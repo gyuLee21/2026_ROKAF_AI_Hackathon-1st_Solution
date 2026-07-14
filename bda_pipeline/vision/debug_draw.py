@@ -45,17 +45,19 @@ def draw_overview_fire_classifications(
         prediction = crop.classification
         accepted = bool(prediction and prediction.accepted)
         color = (0, 255, 0) if accepted else (0, 165, 255)
-        if prediction and prediction.accepted and prediction.label == "fire":
+        if prediction and prediction.accepted and prediction.label in {"fire1", "fire2"}:
             color = (0, 0, 255)
         cv2.rectangle(canvas, (left, top), (right - 1, bottom - 1), color, 4)
         if prediction is None:
             text = f"{crop.zone} no-result"
         else:
-            fire_probability = prediction.probabilities.get("fire", 0.0)
-            non_fire_probability = prediction.probabilities.get("non_fire", 0.0)
+            fire1_probability = prediction.probabilities.get("fire1", 0.0)
+            fire2_probability = prediction.probabilities.get("fire2", 0.0)
+            nonfire_probability = prediction.probabilities.get("nonfire", 0.0)
             text = (
                 f"{crop.zone} {prediction.label} {prediction.confidence:.2f} "
-                f"F={fire_probability:.2f} N={non_fire_probability:.2f} "
+                f"F1={fire1_probability:.2f} F2={fire2_probability:.2f} "
+                f"N={nonfire_probability:.2f} "
                 f"accepted={prediction.accepted}"
             )
         text_y = max(25, min(canvas.shape[0] - 8, top + 28))

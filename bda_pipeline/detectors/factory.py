@@ -40,7 +40,7 @@ def make_overview_fire_classifier(
         field_map=config.get("field_map", {}),
         scale_px_per_cm=float(config.get("event_pipeline", {}).get("map_scale_px_per_cm", 10)),
         class_thresholds=model_cfg.get(
-            "class_thresholds", {"fire": 0.60, "non_fire": 0.60}
+            "class_thresholds", {"fire1": 0.60, "fire2": 0.60, "nonfire": 0.60}
         ),
         roi_size_cm=(float(raw_roi_size[0]), float(raw_roi_size[1])),
         roi_overrides=overview_cfg.get("roi_overrides", {}),

@@ -18,7 +18,12 @@ def load_image(path: Path) -> np.ndarray:
     except Exception as exc:
         raise ImageLoadError(f"OpenCV is required to load mission image: {path}: {exc}") from exc
 
-    image = cv2.imread(str(path))
+    path = Path(path)
+    try:
+        encoded = np.fromfile(path, dtype=np.uint8)
+        image = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
+    except (OSError, ValueError):
+        image = None
     if image is None:
         raise ImageLoadError(f"failed to read mission image: {path}")
     return image
@@ -37,8 +42,14 @@ def save_image(path: Path, image: np.ndarray) -> bool:
     try:
         import cv2
 
+        path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        return bool(cv2.imwrite(str(path), image))
+        suffix = path.suffix or ".png"
+        ok, encoded = cv2.imencode(suffix, image)
+        if not ok:
+            return False
+        encoded.tofile(path)
+        return True
     except Exception:
         return False
 

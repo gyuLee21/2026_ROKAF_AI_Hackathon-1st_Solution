@@ -12,7 +12,10 @@ from typing import Any
 
 from bda_pipeline.core.config_loader import load_all_configs
 from bda_pipeline.io.json_store import atomic_write_json
-from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
+from bda_pipeline.vision.aruco_homography import (
+    ArucoHomographyEstimator,
+    detect_expected_markers,
+)
 from bda_pipeline.vision.facility_roi import FacilityRoiCropper
 from bda_pipeline.vision.overview_map import OverviewMapBuilder
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
@@ -92,20 +95,39 @@ class OverviewFireCropDatasetPreparer:
             image = image.resolve()
             if not image.is_file():
                 raise FileNotFoundError(f"overview fire source image not found: {image}")
+            raw_fire_labels = item.get("fire_labels")
             raw_fire_zones = item.get("fire_zones")
-            if labeled and not isinstance(raw_fire_zones, list):
-                raise ValueError(f"images[{index}].fire_zones must be a list in labeled mode")
-            if raw_fire_zones is not None and (
-                not isinstance(raw_fire_zones, list)
-                or not all(isinstance(zone, str) for zone in raw_fire_zones)
-            ):
-                raise ValueError(f"images[{index}].fire_zones must be a string list")
+            if raw_fire_labels is None:
+                if labeled and not isinstance(raw_fire_zones, list):
+                    raise ValueError(
+                        f"images[{index}] requires fire_labels or legacy fire_zones"
+                    )
+                if raw_fire_zones is not None and (
+                    not isinstance(raw_fire_zones, list)
+                    or not all(isinstance(zone, str) for zone in raw_fire_zones)
+                ):
+                    raise ValueError(f"images[{index}].fire_zones must be a string list")
+                fire_labels = {str(zone): "fire1" for zone in (raw_fire_zones or [])}
+            else:
+                if not isinstance(raw_fire_labels, dict):
+                    raise ValueError(f"images[{index}].fire_labels must be an object")
+                fire_labels = {
+                    str(zone): str(label).strip().lower()
+                    for zone, label in raw_fire_labels.items()
+                }
+                invalid_labels = sorted(
+                    label for label in fire_labels.values() if label not in {"fire1", "fire2"}
+                )
+                if invalid_labels:
+                    raise ValueError(
+                        f"images[{index}].fire_labels has invalid values: {invalid_labels}"
+                    )
             normalized.append(
                 {
                     "image": image,
                     "group_id": group_id,
                     "input_space": input_space,
-                    "fire_zones": set(raw_fire_zones or []),
+                    "fire_labels": fire_labels,
                 }
             )
         return normalized
@@ -139,7 +161,12 @@ class OverviewFireCropDatasetPreparer:
         if entry["input_space"] == "bev":
             return image
         image = self.preprocessor.process(image)
-        markers = self.aruco.detect_markers(image)
+        markers = detect_expected_markers(
+            image,
+            self.aruco,
+            self.overview_builder.expected_aruco_ids,
+            minimum_expected=self.overview_builder.min_expected_markers,
+        )
         if not self.overview_builder.is_overview(markers):
             raise RuntimeError(
                 f"raw overview requires all configured ArUco markers: {entry['image']}"
@@ -170,7 +197,7 @@ class OverviewFireCropDatasetPreparer:
         entries = self._load_entries(manifest_path, labeled=labeled)
         valid_zones = set(self.cropper.facility_zones)
         for entry in entries:
-            unexpected = set(entry["fire_zones"]) - valid_zones
+            unexpected = set(entry["fire_labels"]) - valid_zones
             if unexpected:
                 raise ValueError(
                     f"unknown fire zones for {entry['image']}: {sorted(unexpected)}"
@@ -184,8 +211,8 @@ class OverviewFireCropDatasetPreparer:
         records: list[dict[str, Any]] = []
         hashes_by_split: dict[str, set[str]] = {"train": set(), "val": set()}
         class_counts: dict[str, dict[str, int]] = {
-            "train": {"fire": 0, "non_fire": 0},
-            "val": {"fire": 0, "non_fire": 0},
+            "train": {"fire1": 0, "fire2": 0, "nonfire": 0},
+            "val": {"fire1": 0, "fire2": 0, "nonfire": 0},
         }
         for image_index, entry in enumerate(entries, start=1):
             bev = self._to_bev(entry)
@@ -196,7 +223,7 @@ class OverviewFireCropDatasetPreparer:
             )
             split = group_splits[str(entry["group_id"])]
             for crop in crops:
-                label = "fire" if crop.zone in entry["fire_zones"] else "non_fire"
+                label = entry["fire_labels"].get(crop.zone, "nonfire")
                 stem = f"{image_index:06d}_{entry['image'].stem}__{crop.zone}.png"
                 relative = (
                     Path("unlabeled") / stem
@@ -249,7 +276,7 @@ class OverviewFireCropDatasetPreparer:
             "mode": "labeled" if labeled else "unlabeled",
             "source_manifest": str(manifest_path),
             "output": str(out_dir),
-            "classes": ["fire", "non_fire"],
+            "classes": ["fire1", "fire2", "nonfire"],
             "roi_size_cm": list(self.cropper.roi_size_cm),
             "scale_px_per_cm": self.cropper.scale_px_per_cm,
             "input_mode": self.cropper.input_mode,

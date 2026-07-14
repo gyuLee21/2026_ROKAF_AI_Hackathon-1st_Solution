@@ -12,8 +12,9 @@ from bda_pipeline.core.event_models import (
     FacilityConditionPrediction,
     GeoMatchResult,
     RawDetection,
+    OverviewMap,
 )
-from bda_pipeline.core.models import Detection
+from bda_pipeline.core.models import ArucoMarker, Detection
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
 from bda_pipeline.core.mission_state import MissionState
 from bda_pipeline.pipeline.event_pipeline import EventMissionPipeline
@@ -160,7 +161,10 @@ def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_pa
     pipeline.processed_count = 0
     pipeline.archive = SimpleNamespace(copy_input=lambda path: None)
     pipeline.aruco_estimator = SimpleNamespace(detect_markers=lambda image: [])
-    pipeline.overview_builder = SimpleNamespace(is_overview=lambda markers: False)
+    pipeline.overview_builder = SimpleNamespace(
+        expected_aruco_ids=[1, 2, 3, 4],
+        is_overview=lambda markers: False,
+    )
     pipeline.image_router = ImageRouter()
     pipeline.logger = logging.getLogger("test_initial_overview")
     monkeypatch.setattr(
@@ -171,6 +175,62 @@ def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_pa
 
     with pytest.raises(InitialOverviewRequiredError, match="initial overview required"):
         pipeline.process_image(tmp_path / "low_alt.jpg")
+
+
+def test_three_marker_topview_routes_to_overview_recovery(monkeypatch, tmp_path):
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.state.map_state = OverviewMap(
+        map_version=1,
+        source_image_id="reference",
+        bev_image_path=None,
+        width_px=5000,
+        height_px=4000,
+        scale_px_per_cm=10.0,
+        h_overview_to_world_cm=np.eye(3).tolist(),
+        h_overview_to_bev_px=np.eye(3).tolist(),
+        aruco_ids=[1, 2, 3, 4],
+    )
+    pipeline.config = {
+        "event_pipeline": {
+            "overview": {
+                "expected_aruco_ids": [1, 2, 3, 4],
+                "sift_recovery_enabled": True,
+                "sift_recovery_min_expected_markers": 3,
+            }
+        }
+    }
+    pipeline.event_cfg = pipeline.config["event_pipeline"]
+    pipeline.processed_count = 0
+    pipeline.save_input_images = False
+    pipeline.timings = {}
+    pipeline.image_timings = []
+    pipeline.aruco_estimator = SimpleNamespace(
+        detect_markers=lambda image: [
+            ArucoMarker(marker_id, [], (0.0, 0.0)) for marker_id in (1, 3, 4)
+        ]
+    )
+    pipeline.overview_builder = SimpleNamespace(
+        expected_aruco_ids=[1, 2, 3, 4],
+        is_overview=lambda markers: False,
+    )
+    pipeline.image_router = ImageRouter()
+    pipeline.logger = logging.getLogger("test_three_marker_overview")
+    routes: list[str] = []
+    pipeline._process_overview = lambda *args: routes.append("overview")
+    pipeline._process_low_alt = lambda *args: routes.append("low_alt")
+    pipeline._process_facility_closeup = lambda *args: routes.append("closeup")
+    monkeypatch.setattr(
+        event_module,
+        "load_image",
+        lambda path: np.zeros((100, 100, 3), dtype=np.uint8),
+    )
+
+    pipeline.process_image(tmp_path / "partial_overview.jpg")
+
+    assert routes == ["overview"]
+    assert pipeline.image_timings[0]["overview_registration"] == "sift_reference"
 
 
 def test_processing_deadline_reserves_final_upload_time():

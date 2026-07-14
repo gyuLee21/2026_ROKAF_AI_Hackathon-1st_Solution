@@ -164,6 +164,108 @@ def _expected_names(config: dict[str, Any], task: str) -> list[str]:
     return [str(value) for value in values]
 
 
+def classification_breakdown(
+    class_names: list[str],
+    truths: list[str],
+    predictions: list[str],
+    confidences: list[float],
+) -> dict[str, Any]:
+    if not (len(truths) == len(predictions) == len(confidences)):
+        raise ValueError("classification metric inputs must have equal lengths")
+    indices = {name: index for index, name in enumerate(class_names)}
+    matrix = [[0 for _ in class_names] for _ in class_names]
+    per_class = {
+        name: {
+            "support": 0,
+            "correct": 0,
+            "accuracy": 0.0,
+            "mean_top1_confidence": 0.0,
+            "min_top1_confidence": 0.0,
+            "_confidence_sum": 0.0,
+            "_confidence_min": None,
+        }
+        for name in class_names
+    }
+    for truth, prediction, confidence in zip(truths, predictions, confidences, strict=True):
+        if truth not in indices or prediction not in indices:
+            raise ValueError(f"unknown classification label: truth={truth}, prediction={prediction}")
+        matrix[indices[truth]][indices[prediction]] += 1
+        per_class[truth]["support"] += 1
+        per_class[truth]["_confidence_sum"] += confidence
+        current_min = per_class[truth]["_confidence_min"]
+        per_class[truth]["_confidence_min"] = (
+            confidence if current_min is None else min(current_min, confidence)
+        )
+        if truth == prediction:
+            per_class[truth]["correct"] += 1
+    for item in per_class.values():
+        item["accuracy"] = item["correct"] / item["support"] if item["support"] else 0.0
+        item["mean_top1_confidence"] = (
+            item.pop("_confidence_sum") / item["support"] if item["support"] else 0.0
+        )
+        item["min_top1_confidence"] = item.pop("_confidence_min") or 0.0
+    correct = sum(truth == prediction for truth, prediction in zip(truths, predictions, strict=True))
+    payload: dict[str, Any] = {
+        "sample_count": len(truths),
+        "accuracy": correct / len(truths) if truths else 0.0,
+        "mean_top1_confidence": sum(confidences) / len(confidences) if confidences else 0.0,
+        "min_top1_confidence": min(confidences) if confidences else 0.0,
+        "confusion_matrix": {
+            "labels": class_names,
+            "rows_truth_columns_prediction": matrix,
+        },
+        "per_class": per_class,
+    }
+    if class_names == ["fire1", "fire2", "nonfire"]:
+        truth_fire = [label in {"fire1", "fire2"} for label in truths]
+        prediction_fire = [label in {"fire1", "fire2"} for label in predictions]
+        true_positive = sum(t and p for t, p in zip(truth_fire, prediction_fire, strict=True))
+        true_negative = sum(not t and not p for t, p in zip(truth_fire, prediction_fire, strict=True))
+        false_positive = sum(not t and p for t, p in zip(truth_fire, prediction_fire, strict=True))
+        false_negative = sum(t and not p for t, p in zip(truth_fire, prediction_fire, strict=True))
+        precision = true_positive / (true_positive + false_positive) if true_positive + false_positive else 0.0
+        recall = true_positive / (true_positive + false_negative) if true_positive + false_negative else 0.0
+        payload["collapsed_fire_status"] = {
+            "true_positive": true_positive,
+            "true_negative": true_negative,
+            "false_positive": false_positive,
+            "false_negative": false_negative,
+            "precision": precision,
+            "recall": recall,
+            "f1": 2 * precision * recall / (precision + recall) if precision + recall else 0.0,
+        }
+    return payload
+
+
+def _classification_predictions(
+    model,
+    val_root: Path,
+    class_names: list[str],
+    model_cfg: dict[str, Any],
+) -> dict[str, Any]:
+    paths: list[Path] = []
+    truths: list[str] = []
+    for class_name in class_names:
+        class_images = collect_images(val_root / class_name)
+        paths.extend(class_images)
+        truths.extend([class_name] * len(class_images))
+    results = model.predict(
+        source=[str(path) for path in paths],
+        imgsz=int(model_cfg.get("imgsz", 640)),
+        device=str(model_cfg.get("device", "cuda")),
+        half=str(model_cfg.get("precision", "fp32")).lower() == "fp16",
+        verbose=False,
+    )
+    predictions: list[str] = []
+    confidences: list[float] = []
+    for result in results:
+        if result.probs is None:
+            raise RuntimeError("classification validation returned no probabilities")
+        predictions.append(class_names[int(result.probs.top1)])
+        confidences.append(float(result.probs.top1conf))
+    return classification_breakdown(class_names, truths, predictions, confidences)
+
+
 def run_model_val(args: argparse.Namespace) -> int:
     config = load_all_configs(args.config)
     if args.task in {"overview_fire", "facility_condition"}:
@@ -212,6 +314,14 @@ def run_model_val(args: argparse.Namespace) -> int:
         plots=True,
     )
     metrics = json_safe(getattr(result, "results_dict", {}))
+    classification_metrics = None
+    if args.task in {"overview_fire", "facility_condition"}:
+        classification_metrics = _classification_predictions(
+            model,
+            args.data / "val",
+            expected,
+            model_cfg,
+        )
     payload = {
         "tool": "field_workbench.model_val",
         "task": args.task,
@@ -224,6 +334,7 @@ def run_model_val(args: argparse.Namespace) -> int:
         ),
         "mission_inference_strategy": inference_strategy(config, args.task),
         "metrics": metrics,
+        "classification_breakdown": classification_metrics,
         "save_dir": str(getattr(result, "save_dir", out_dir / "ultralytics_val")),
         "note": "SAHI/full-frame mission behavior is visually checked with model-check; model-val measures the base YOLO model.",
     }
