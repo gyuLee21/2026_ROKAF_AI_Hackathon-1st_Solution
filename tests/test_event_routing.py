@@ -11,6 +11,7 @@ from bda_pipeline.core.event_models import (
     FacilityCloseupResult,
     FacilityConditionPrediction,
     GeoMatchResult,
+    RawDetection,
 )
 from bda_pipeline.core.models import Detection
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
@@ -38,15 +39,17 @@ def _pipeline(geo: GeoMatchResult, events: list[str]) -> EventMissionPipeline:
     pipeline.registrar = SimpleNamespace(
         estimate=lambda *args: events.append("sift") or geo,
     )
-    pipeline.uxo_detector = SimpleNamespace(
-        predict_raw=lambda *args: events.append("uxo_sahi") or [],
+    pipeline.low_alt_hazards_detector = SimpleNamespace(
+        predict_raw=lambda *args: events.append("low_alt_hazards_sahi") or [],
     )
     pipeline.changed_sender = _Sender()
     pipeline.event_cfg = {}
+    pipeline.config = {"class_map": load_yaml("configs/class_map.yaml")}
     pipeline.timings = {}
     pipeline.logger = logging.getLogger("test_event_routing")
     pipeline._save_low_alt_debug = lambda *args: None
     pipeline._save_facility_target_debug = lambda *args: None
+    pipeline._refresh_report_if_changed = lambda **kwargs: True
     return pipeline
 
 
@@ -70,7 +73,7 @@ def test_geo_failure_does_not_run_any_gpu_detector():
     assert events == ["sift"]
 
 
-def test_fa_position_arms_next_image_without_running_uxo():
+def test_fa_position_arms_next_image_without_running_low_alt_hazards():
     events: list[str] = []
     pipeline = _pipeline(_geo_with_translation(0.0), events)
 
@@ -81,15 +84,70 @@ def test_fa_position_arms_next_image_without_running_uxo():
     assert pipeline.state.pending_facility_closeup.zone == "FA-01"
 
 
-def test_rw_tw_route_runs_uxo_sahi_only_after_sift():
+def test_rw_tw_route_runs_one_combined_sahi_pass_only_after_sift():
     events: list[str] = []
     pipeline = _pipeline(_geo_with_translation(150.0), events)
 
     pipeline._process_low_alt("low_rw", Path("rw.jpg"), np.zeros((100, 100, 3), dtype=np.uint8))
 
-    assert events == ["sift", "uxo_sahi"]
+    assert events == ["sift", "low_alt_hazards_sahi"]
     assert pipeline.state.pending_facility_closeup is None
-    assert pipeline.changed_sender.calls[-1] == {"uxo_detect.json", "uxo_count.json"}
+    assert pipeline.changed_sender.calls[-1] == {
+        "crater_detect.json",
+        "crater_count.json",
+        "runway_status.json",
+        "uxo_detect.json",
+        "uxo_count.json",
+        "report.json",
+    }
+
+
+def test_combined_low_alt_pass_maps_uxo_and_crater_with_same_homography():
+    events: list[str] = []
+    pipeline = _pipeline(_geo_with_translation(150.0), events)
+    pipeline.low_alt_hazards_detector = SimpleNamespace(
+        predict_raw=lambda *args: [
+            RawDetection("missile", 0.81, (20.0, 20.0, 30.0, 30.0)),
+            RawDetection("crater_small", 0.88, (60.0, 40.0, 80.0, 60.0)),
+        ]
+    )
+
+    pipeline._process_low_alt(
+        "low_mixed",
+        Path("mixed.jpg"),
+        np.zeros((100, 100, 3), dtype=np.uint8),
+    )
+
+    result = pipeline.state.to_mission_result()
+    assert [(detection.label, detection.zone) for detection in result.uxos] == [
+        ("missile", "RW-01")
+    ]
+    assert [(detection.size, detection.zone) for detection in result.craters] == [
+        ("small", "RW-02")
+    ]
+    crater = result.craters[0]
+    assert crater.metadata["source_class"] == "crater_small"
+    assert crater.metadata["size_source"] == "model_class"
+    assert "bbox_world_area_cm2" in crater.metadata
+
+
+def test_low_alt_crater_outside_rw_tw_is_rejected():
+    events: list[str] = []
+    pipeline = _pipeline(_geo_with_translation(150.0), events)
+    pipeline.low_alt_hazards_detector = SimpleNamespace(
+        predict_raw=lambda *args: [
+            RawDetection("crater_big", 0.92, (580.0, 20.0, 620.0, 60.0))
+        ]
+    )
+
+    pipeline._process_low_alt(
+        "low_outside",
+        Path("outside.jpg"),
+        np.zeros((100, 100, 3), dtype=np.uint8),
+    )
+
+    assert pipeline.state.craters == []
+    assert pipeline.state.low_alt_hazards_observed is True
 
 
 def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_path):

@@ -63,7 +63,11 @@ class ChangedJsonSender:
             if not filenames and not self.pending_filenames:
                 return []
             targets = set(filenames) | self.pending_filenames
-        if self.send_report_on_change and any(name != "start.json" for name in targets):
+        if (
+            self.send_report_on_change
+            and self.state.low_alt_hazards_observed
+            and any(name != "start.json" for name in targets)
+        ):
             targets.add("report.json")
         payloads = self.builder.build_all(self.state.to_mission_result())
         written: list[Path] = []

@@ -11,8 +11,8 @@ from bda_pipeline.detectors.facility_closeup_detector import (
     FacilityCloseupDetector,
     FacilityConditionClassifier,
 )
-from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
-from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
+from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
+from bda_pipeline.detectors.sahi_low_alt_hazards_detector import SahiLowAltHazardsDetector
 
 
 def _merged_inference_config(model_cfg: dict[str, Any], strategy_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -24,10 +24,10 @@ def _merged_inference_config(model_cfg: dict[str, Any], strategy_cfg: dict[str, 
     return merged
 
 
-def make_overview_damage_detector(config: dict[str, Any], logger: logging.Logger) -> OverviewDamageDetector:
-    model_cfg = config.get("model_paths", {}).get("models", {}).get("overview_damage", {})
-    return OverviewDamageDetector(
-        Path(model_cfg.get("path", "models/overview_damage/best.pt")),
+def make_overview_fire_detector(config: dict[str, Any], logger: logging.Logger) -> OverviewFireDetector:
+    model_cfg = config.get("model_paths", {}).get("models", {}).get("overview_fire", {})
+    return OverviewFireDetector(
+        Path(model_cfg.get("path", "models/overview_fire/best.pt")),
         int(model_cfg.get("imgsz", 1280)),
         float(model_cfg.get("conf", 0.25)),
         config.get("class_map", {}),
@@ -39,14 +39,17 @@ def make_overview_damage_detector(config: dict[str, Any], logger: logging.Logger
     )
 
 
-def make_uxo_detector(config: dict[str, Any], logger: logging.Logger) -> SahiUXODetector:
-    model_cfg = config.get("model_paths", {}).get("models", {}).get("uxo", {})
-    return SahiUXODetector(
-        model_path=Path(model_cfg.get("path", "models/uxo/best.pt")),
+def make_low_alt_hazards_detector(
+    config: dict[str, Any],
+    logger: logging.Logger,
+) -> SahiLowAltHazardsDetector:
+    model_cfg = config.get("model_paths", {}).get("models", {}).get("low_alt_hazards", {})
+    return SahiLowAltHazardsDetector(
+        model_path=Path(model_cfg.get("path", "models/low_alt_hazards/best.pt")),
         class_map=config.get("class_map", {}),
         config=_merged_inference_config(
             model_cfg,
-            config.get("event_pipeline", {}).get("sahi_uxo", {}),
+            config.get("event_pipeline", {}).get("sahi_low_alt_hazards", {}),
         ),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,

@@ -56,27 +56,27 @@ def test_preflight_rejects_placeholder_code_and_noncanonical_wire_value(tmp_path
 
 def test_preflight_rejects_invalid_model_precision(tmp_path: Path):
     config = _ready_config(tmp_path)
-    config["model_paths"]["models"]["uxo"]["precision"] = "int4"
+    config["model_paths"]["models"]["low_alt_hazards"]["precision"] = "int4"
 
     report = run_preflight(config, root=Path.cwd(), check_environment=False)
 
     assert not report.ok
-    assert any("invalid inference precision for uxo" in error for error in report.errors)
+    assert any("invalid inference precision for low_alt_hazards" in error for error in report.errors)
 
 
 def test_preflight_rejects_invalid_class_threshold(tmp_path: Path):
     config = _ready_config(tmp_path)
-    config["model_paths"]["models"]["uxo"]["class_thresholds"]["missile"] = 1.1
+    config["model_paths"]["models"]["low_alt_hazards"]["class_thresholds"]["missile"] = 1.1
 
     report = run_preflight(config, root=Path.cwd(), check_environment=False)
 
     assert not report.ok
-    assert any("invalid class_thresholds for uxo" in error for error in report.errors)
+    assert any("invalid class_thresholds for low_alt_hazards" in error for error in report.errors)
 
 
 def test_preflight_rejects_unknown_class_threshold_label(tmp_path: Path):
     config = _ready_config(tmp_path)
-    config["model_paths"]["models"]["overview_damage"]["class_thresholds"]["smoke"] = 0.9
+    config["model_paths"]["models"]["overview_fire"]["class_thresholds"]["smoke"] = 0.9
 
     report = run_preflight(config, root=Path.cwd(), check_environment=False)
 

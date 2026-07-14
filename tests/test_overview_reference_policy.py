@@ -73,7 +73,7 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
 
     pipeline.map_feature_builder = SimpleNamespace(build=_build_features)
     pipeline.map_feature_cache = None
-    pipeline.overview_damage_detector = SimpleNamespace(predict=_detect)
+    pipeline.overview_fire_detector = SimpleNamespace(predict=_detect)
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.json_builder = SimpleNamespace()
     pipeline.report_generator = SimpleNamespace(
@@ -104,13 +104,11 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"
-    # Deterministic scoring JSON is queued before report generation so a slow
-    # Gemini/network path cannot delay crater/facility results.
-    assert "facility_status.json" in sent[0]
-    assert {"crater_detect.json", "crater_count.json", "runway_status.json"} <= sent[0]
-    assert any("report.json" in filenames for filenames in sent)
-    assert sum("report.json" in filenames for filenames in sent) == 1
-    assert "report.json" not in sent[-1]
+    # Overview publishes only facility state. Crater/runway/report remain
+    # unknown until the first valid low-altitude RW/TW observation.
+    assert sent == [{"facility_status.json"}, {"facility_status.json"}]
+    assert pipeline.state.runway_available_length_m is None
+    assert pipeline.state.craters == []
 
 
 def test_report_refreshes_only_when_report_facts_change():

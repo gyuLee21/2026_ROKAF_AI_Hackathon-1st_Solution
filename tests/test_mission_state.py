@@ -81,8 +81,20 @@ def test_mission_state_keeps_one_uxo_per_zone_even_when_positions_and_types_diff
         ]
     )
 
+    result = state.to_mission_result()
+    assert len(result.uxos) == 1
+    assert result.uxos[0].label == "missile"
+    assert result.uxos[0].metadata["source_images"] == ["low_001", "low_002"]
 
-def _crater_det(zone: str, size: str, confidence: float) -> Detection:
+
+def _crater_det(
+    zone: str,
+    size: str,
+    confidence: float,
+    *,
+    inlier_count: int = 40,
+    reprojection_error: float = 2.0,
+) -> Detection:
     return Detection(
         task="crater",
         label="crater",
@@ -93,13 +105,13 @@ def _crater_det(zone: str, size: str, confidence: float) -> Detection:
         zone=zone,
         size=size,
         status=None,
-        image_name="overview.jpg",
+        image_name="low_alt.jpg",
+        metadata={
+            "source": "low_alt_hazards",
+            "inlier_count": inlier_count,
+            "reprojection_error": reprojection_error,
+        },
     )
-
-    result = state.to_mission_result()
-    assert len(result.uxos) == 1
-    assert result.uxos[0].label == "missile"
-    assert result.uxos[0].metadata["source_images"] == ["low_001", "low_002"]
 
 
 def test_uxo_miss_on_overlapping_image_does_not_delete_positive_state():
@@ -156,7 +168,7 @@ def test_overview_update_does_not_downgrade_closeup_damage():
         image_name="overview.jpg",
     )
 
-    changed = state.update_overview_detections([], [overview_normal])
+    changed = state.update_overview_fire_detections([overview_normal])
 
     assert changed == set()
     assert state.facilities[0].status == "destroy"
@@ -172,12 +184,12 @@ def test_overview_refresh_does_not_erase_higher_priority_closeup_status():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
 
-    state.update_overview_detections(craters=[], facilities=[_facility_det("FA-02", "normal")])
+    state.update_overview_fire_detections([_facility_det("FA-02", "normal")])
     state.apply_facility_closeup("FA-02", "fire")
     assert next(f for f in state.facilities if f.zone == "FA-02").status == "fire"
 
     # a later overview pass sees the (still standing) building and reports "normal" again
-    changed = state.update_overview_detections(craters=[], facilities=[_facility_det("FA-02", "normal")])
+    changed = state.update_overview_fire_detections([_facility_det("FA-02", "normal")])
 
     assert next(f for f in state.facilities if f.zone == "FA-02").status == "fire"
     assert changed == set()  # nothing actually changed from the dashboard's perspective
@@ -187,32 +199,86 @@ def test_overview_refresh_can_upgrade_status_when_it_detects_worse():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
 
-    state.update_overview_detections(craters=[], facilities=[_facility_det("FA-03", "normal")])
-    changed = state.update_overview_detections(craters=[], facilities=[_facility_det("FA-03", "fire")])
+    state.update_overview_fire_detections([_facility_det("FA-03", "normal")])
+    changed = state.update_overview_fire_detections([_facility_det("FA-03", "fire")])
 
     assert next(f for f in state.facilities if f.zone == "FA-03").status == "fire"
     assert changed == {"facility_status.json"}
 
 
-def test_overview_miss_does_not_delete_confirmed_crater():
+def test_low_alt_miss_does_not_delete_confirmed_crater():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
-    state.update_overview_detections([_crater_det("RW-02", "small", 0.80)], [])
+    state.update_craters([_crater_det("RW-02", "small", 0.80)])
 
-    changed = state.update_overview_detections([], [])
+    changed = state.update_craters([])
 
     assert changed == set()
     assert [(det.zone, det.size) for det in state.craters] == [("RW-02", "small")]
 
 
-def test_stronger_crater_observation_replaces_same_zone_size():
+def test_better_registered_crater_observation_replaces_same_zone_size():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
-    state.update_overview_detections([_crater_det("RW-02", "small", 0.70)], [])
+    state.update_craters([_crater_det("RW-02", "small", 0.95, inlier_count=30)])
 
-    changed = state.update_overview_detections([_crater_det("RW-02", "big", 0.90)], [])
+    changed = state.update_craters(
+        [_crater_det("RW-02", "big", 0.90, inlier_count=60)]
+    )
 
     assert changed == {"crater_detect.json", "crater_count.json", "runway_status.json"}
     assert [(det.zone, det.size, det.confidence) for det in state.craters] == [
         ("RW-02", "big", 0.90)
     ]
+
+
+def test_crater_conflict_uses_confidence_then_lower_reprojection_error():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+    state.update_craters(
+        [_crater_det("RW-02", "small", 0.80, inlier_count=50, reprojection_error=1.0)]
+    )
+
+    state.update_craters(
+        [_crater_det("RW-02", "medium", 0.90, inlier_count=50, reprojection_error=3.0)]
+    )
+    assert state.craters[0].size == "medium"
+
+    state.update_craters(
+        [_crater_det("RW-02", "big", 0.90, inlier_count=50, reprojection_error=0.5)]
+    )
+    assert state.craters[0].size == "big"
+
+
+def test_crater_state_keeps_one_per_zone_and_at_most_five():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+    detections = [
+        _crater_det(f"RW-{index:02d}", "small", 0.50 + index / 100, inlier_count=40 + index)
+        for index in range(1, 7)
+    ]
+    detections.append(_crater_det("RW-06", "big", 0.99, inlier_count=100))
+
+    state.update_craters(detections)
+
+    assert len(state.craters) == 5
+    assert len({detection.zone for detection in state.craters}) == 5
+    assert next(detection for detection in state.craters if detection.zone == "RW-06").size == "big"
+
+
+def test_first_valid_low_alt_observation_publishes_empty_baselines_and_full_runway():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+
+    changed = state.begin_low_alt_hazards_observation()
+
+    assert state.low_alt_hazards_observed is True
+    assert state.runway_available_length_m == 3000
+    assert changed == {
+        "crater_detect.json",
+        "crater_count.json",
+        "runway_status.json",
+        "uxo_detect.json",
+        "uxo_count.json",
+    }
+    assert state.begin_low_alt_hazards_observation() == set()

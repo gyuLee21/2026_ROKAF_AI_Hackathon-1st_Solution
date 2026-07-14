@@ -11,12 +11,20 @@ def world_bbox_geometry(
     bbox: tuple[float, float, float, float],
     homography: HomographyResult,
 ) -> tuple[float, list[list[float]]] | None:
+    return world_bbox_geometry_from_matrix(bbox, homography.matrix)
+
+
+def world_bbox_geometry_from_matrix(
+    bbox: tuple[float, float, float, float],
+    matrix: list[list[float]],
+) -> tuple[float, list[list[float]]] | None:
+    """Project a pixel bbox into world coordinates and return area and polygon."""
     x1, y1, x2, y2 = bbox
     corners = np.array(
         [[x1, y1, 1.0], [x2, y1, 1.0], [x2, y2, 1.0], [x1, y2, 1.0]],
         dtype=float,
     )
-    projected = (np.array(homography.matrix, dtype=float) @ corners.T).T
+    projected = (np.array(matrix, dtype=float) @ corners.T).T
     if not bool((np.abs(projected[:, 2]) > 1e-12).all()):
         return None
     polygon = projected[:, :2] / projected[:, 2:3]

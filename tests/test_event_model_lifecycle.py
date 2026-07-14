@@ -37,6 +37,9 @@ def test_offline_event_rehearsal_preloads_real_models(tmp_path):
     pipeline.changed_sender = _Sender()
     pipeline.state = SimpleNamespace(
         map_state=None,
+        low_alt_hazards_observed=False,
+        warnings=[],
+        has_valid_map=lambda: False,
         to_mission_result=lambda: SimpleNamespace(to_dict=lambda: {}),
     )
     pipeline.archive = SimpleNamespace(
@@ -50,7 +53,7 @@ def test_offline_event_rehearsal_preloads_real_models(tmp_path):
     pipeline._preload_models = lambda: calls.append("preload")
     pipeline._collect_once = lambda *args: []
 
-    assert pipeline.run("local", max_images=0, latest_only=False, watch=False) == 0
+    assert pipeline.run("local", max_images=0, latest_only=False, watch=False) == 1
     assert calls == ["preload"]
 
 
@@ -65,6 +68,9 @@ def test_explicit_dummy_event_rehearsal_skips_model_preload(tmp_path):
     pipeline.changed_sender = _Sender()
     pipeline.state = SimpleNamespace(
         map_state=None,
+        low_alt_hazards_observed=False,
+        warnings=[],
+        has_valid_map=lambda: False,
         to_mission_result=lambda: SimpleNamespace(to_dict=lambda: {}),
     )
     pipeline.archive = SimpleNamespace(root=tmp_path, save_json=lambda *args: None)
@@ -75,5 +81,5 @@ def test_explicit_dummy_event_rehearsal_skips_model_preload(tmp_path):
     pipeline._preload_models = lambda: calls.append("preload")
     pipeline._collect_once = lambda *args: []
 
-    assert pipeline.run("local", max_images=0, latest_only=False, watch=False) == 0
+    assert pipeline.run("local", max_images=0, latest_only=False, watch=False) == 1
     assert calls == []

@@ -47,6 +47,7 @@ class MissionState:
     uxo_one_per_zone: bool = True
     map_state: OverviewMap | None = None
     pending_low_alt: list[Path] = field(default_factory=list)
+    low_alt_hazards_observed: bool = False
     craters: list[Detection] = field(default_factory=list)
     facilities: list[Detection] = field(default_factory=list)
     uxo_clusters: list[UxoCluster] = field(default_factory=list)
@@ -159,27 +160,60 @@ class MissionState:
         unzoned = [det for det in new_facilities if not det.zone]
         return list(merged.values()) + unzoned
 
-    def update_overview_detections(
-        self,
-        craters: list[Detection],
-        facilities: list[Detection],
-    ) -> set[str]:
-        changed: set[str] = set()
-        old_craters = {_det_key(det) for det in self.craters}
-        old_facilities = {_det_key(det) for det in self.facilities}
-
-        # Confirmed positives are monotonic during a mission: a later empty or
-        # weaker overview must not erase an earlier high-confidence crater.
-        # Dedupe still enforces one strongest observation per zone and max five.
-        self.craters = CraterAnalyzer().dedupe([*self.craters, *craters])
+    def update_overview_fire_detections(self, facilities: list[Detection]) -> set[str]:
+        """Merge only high-altitude fire observations into facility state."""
+        old_facilities = {_det_key(detection) for detection in self.facilities}
         self.facilities = self._merge_facility_detections(facilities)
+        if {_det_key(detection) for detection in self.facilities} != old_facilities:
+            return set(FACILITY_CHANGED_JSONS)
+        return set()
+
+    def begin_low_alt_hazards_observation(self) -> set[str]:
+        """Publish zero-result baselines only after a valid RW/TW observation."""
+        if self.low_alt_hazards_observed:
+            return set()
+        self.low_alt_hazards_observed = True
+        self.runway_available_length_m = RunwayAnalyzer(self.zone_mapper).available_length_m(self.craters)
+        return set(CRATER_CHANGED_JSONS | UXO_CHANGED_JSONS)
+
+    @staticmethod
+    def _crater_observation_score(detection: Detection) -> tuple[int, float, float]:
+        metadata = detection.metadata
+        inliers = int(metadata.get("inlier_count", 0))
+        reprojection_error = metadata.get("reprojection_error")
+        error_score = -float(reprojection_error if reprojection_error is not None else 999.0)
+        return inliers, float(detection.confidence), error_score
+
+    def update_craters(self, detections: list[Detection]) -> set[str]:
+        """Monotonically merge geolocated low-altitude crater observations."""
+        old_craters = {_det_key(detection) for detection in self.craters}
+        old_runway = self.runway_available_length_m
+        merged: dict[str, Detection] = {
+            detection.zone: detection
+            for detection in self.craters
+            if detection.zone and detection.zone.startswith(("RW-", "TW-"))
+        }
+        for detection in detections:
+            zone = detection.zone or ""
+            if not zone.startswith(("RW-", "TW-")) or detection.size not in {"small", "medium", "big"}:
+                continue
+            current = merged.get(zone)
+            if current is None or self._crater_observation_score(detection) > self._crater_observation_score(current):
+                merged[zone] = detection
+
+        selected = sorted(
+            merged.values(),
+            key=self._crater_observation_score,
+            reverse=True,
+        )[: CraterAnalyzer.max_detections]
+        self.craters = sorted(selected, key=lambda detection: detection.zone or "")
         self.runway_available_length_m = RunwayAnalyzer(self.zone_mapper).available_length_m(self.craters)
 
-        if {_det_key(det) for det in self.craters} != old_craters:
-            changed |= CRATER_CHANGED_JSONS
-        if {_det_key(det) for det in self.facilities} != old_facilities:
-            changed |= FACILITY_CHANGED_JSONS
-        return changed
+        if {_det_key(detection) for detection in self.craters} != old_craters:
+            return set(CRATER_CHANGED_JSONS)
+        if self.runway_available_length_m != old_runway:
+            return set(CRATER_CHANGED_JSONS)
+        return set()
 
     def update_uxos(self, observations: list[UxoObservation]) -> set[str]:
         changed = False

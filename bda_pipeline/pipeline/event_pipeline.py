@@ -11,21 +11,29 @@ from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
+from bda_pipeline.core.models import Detection
 from bda_pipeline.core.mission_state import (
     CRATER_CHANGED_JSONS,
     FACILITY_CHANGED_JSONS,
-    UXO_CHANGED_JSONS,
     MissionState,
 )
 from bda_pipeline.core.time_utils import timestamp_for_path
 from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDetector
 from bda_pipeline.detectors.factory import (
     make_facility_closeup_detector,
-    make_overview_damage_detector,
-    make_uxo_detector,
+    make_low_alt_hazards_detector,
+    make_overview_fire_detector,
 )
-from bda_pipeline.detectors.overview_damage_detector import OverviewDamageDetector
-from bda_pipeline.detectors.sahi_uxo_detector import SahiUXODetector
+from bda_pipeline.detectors.crater_sizing import (
+    crater_size_from_world_area,
+    world_bbox_geometry_from_matrix,
+)
+from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
+from bda_pipeline.detectors.sahi_low_alt_hazards_detector import (
+    CRATER_SIZE_BY_LABEL,
+    UXO_LABELS,
+    SahiLowAltHazardsDetector,
+)
 from bda_pipeline.io.dashboard_client import DashboardClient
 from bda_pipeline.io.async_artifacts import AsyncArtifactWriter
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
@@ -149,8 +157,8 @@ class EventMissionPipeline:
         self.registrar = LowAltRegistrar(registration_cfg, logger=logger)
         self.image_router = ImageRouter()
         self.map_feature_cache = None
-        self.overview_damage_detector = self._make_overview_damage_detector()
-        self.uxo_detector = self._make_sahi_uxo_detector()
+        self.overview_fire_detector = self._make_overview_fire_detector()
+        self.low_alt_hazards_detector = self._make_low_alt_hazards_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.report_coordinator = (
             AsyncReportCoordinator(self.report_generator, logger)
@@ -171,6 +179,7 @@ class EventMissionPipeline:
         mission_clock_started: float | None = None
         prepared_source = None
         uploads_flushed = True
+        mission_incomplete = False
         try:
             dummy_mode = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
             if not dummy_mode:
@@ -203,9 +212,17 @@ class EventMissionPipeline:
             report_flushed = self._finalize_async_report()
             self.timings["gemini_report_flushed"] = report_flushed
             if mission_started:
-                # A zero detection is still a competition result. Guarantee all
-                # seven post-start payloads are represented at least once.
-                self.changed_sender.send_changed(set(JSON_FILENAMES) - {"start.json"})
+                if self.state.low_alt_hazards_observed:
+                    # A valid low-altitude zero detection is still a result.
+                    self.changed_sender.send_changed(set(JSON_FILENAMES) - {"start.json"})
+                else:
+                    mission_incomplete = True
+                    warning = "mission incomplete: no valid low-altitude RW/TW hazard observation"
+                    if warning not in self.state.warnings:
+                        self.state.warnings.append(warning)
+                    self.logger.error(warning)
+                    if self.state.has_valid_map():
+                        self.changed_sender.send_changed(set(FACILITY_CHANGED_JSONS))
                 self.changed_sender.retry_pending()
                 uploads_flushed = self.changed_sender.flush(
                     float(self.config.get("server", {}).get("async_flush_timeout_sec", 5.0))
@@ -237,7 +254,7 @@ class EventMissionPipeline:
             uploads_flushed,
             self.archive.root,
         )
-        return 0
+        return 1 if mission_incomplete else 0
 
     def _processing_deadline(self, mission_clock_started: float) -> float | None:
         execution_cfg = self.config.get("execution", {})
@@ -268,8 +285,8 @@ class EventMissionPipeline:
     def _preload_models(self) -> None:
         started = time.perf_counter()
         detectors = (
-            ("overview_damage", self.overview_damage_detector),
-            ("uxo", self.uxo_detector),
+            ("overview_fire", self.overview_fire_detector),
+            ("low_alt_hazards", self.low_alt_hazards_detector),
             ("facility_building", self.facility_closeup_detector.building_detector),
             ("facility_condition", self.facility_closeup_detector.condition_classifier),
         )
@@ -448,7 +465,7 @@ class EventMissionPipeline:
 
             inference_started = time.perf_counter()
             bev_homography = homography_result_from_bev(detection_map)
-            overview_results = self.overview_damage_detector.predict(
+            overview_results = self.overview_fire_detector.predict(
                 detection_image,
                 image_path.name,
                 bev_homography,
@@ -475,7 +492,6 @@ class EventMissionPipeline:
             if feature_executor is not None:
                 feature_executor.shutdown(wait=True)
 
-        crater_results = [result for result in overview_results if result.task == "crater"]
         facility_results = [result for result in overview_results if result.task == "facility"]
         self._queue_debug_artifact(
             f"{image_id}:overview_detections",
@@ -484,15 +500,15 @@ class EventMissionPipeline:
             overview_results,
             self.archive.debug_dir / f"{image_id}_overview_bev_detections.jpg",
         )
-        changed = self.state.update_overview_detections(crater_results, facility_results)
+        changed = self.state.update_overview_fire_detections(facility_results)
         if reference_created:
-            changed |= CRATER_CHANGED_JSONS | FACILITY_CHANGED_JSONS
+            changed |= FACILITY_CHANGED_JSONS
         elif not facility_results:
             changed |= FACILITY_CHANGED_JSONS
         # Queue scoring-critical deterministic JSON immediately. Gemini report
         # generation may take tens of seconds and must not delay these files.
         self.changed_sender.send_changed(changed)
-        if self._refresh_report_if_changed(force=reference_created):
+        if self.state.low_alt_hazards_observed and changed and self._refresh_report_if_changed(force=True):
             self.changed_sender.send_changed({"report.json"})
         self.timings["last_overview_time"] = time.perf_counter() - started
         mission_clock = getattr(self, "_mission_clock_started", None)
@@ -598,7 +614,7 @@ class EventMissionPipeline:
         geo = self.registrar.estimate(image_id, image, self.map_feature_cache, self.state.map_state)
         self._record_active_stage("registration_sec", time.perf_counter() - registration_started)
         if not geo.ok:
-            self._save_low_alt_debug(image_id, geo, [], [], 0)
+            self._save_low_alt_debug(image_id, geo, [], [], [], 0, 0)
             self.logger.warning("low-alt geo failed image_id=%s reason=%s", image_id, geo.reason)
             self.timings["last_low_alt_time"] = time.perf_counter() - started
             return
@@ -619,29 +635,44 @@ class EventMissionPipeline:
             )
             return
         if zone is None or not zone.startswith(("RW-", "TW-")):
-            self._save_low_alt_debug(image_id, geo, [], [], 0)
+            self._save_low_alt_debug(image_id, geo, [], [], [], 0, 0)
             self.timings["last_low_alt_time"] = time.perf_counter() - started
             self.logger.info("low-alt ignored image_id=%s center_zone=%s", image_id, zone)
             return
 
         inference_started = time.perf_counter()
-        raw_uxos = self.uxo_detector.predict_raw(image, image_path.name)
-        self._record_active_stage("uxo_inference_sec", time.perf_counter() - inference_started)
-        accepted, rejected = self._map_and_filter_uxos(image_id, raw_uxos, geo)
-        changed = self.state.update_uxos(accepted)
-        # The first valid zero-result RW/TW observation must still publish
-        # uxo_detect=[] and uxo_count=0. Hashing suppresses later duplicates.
-        changed |= UXO_CHANGED_JSONS
+        raw_hazards = self.low_alt_hazards_detector.predict_raw(image, image_path.name)
+        self._record_active_stage("low_alt_hazards_inference_sec", time.perf_counter() - inference_started)
+        raw_uxos = [detection for detection in raw_hazards if detection.label in UXO_LABELS]
+        raw_craters = [detection for detection in raw_hazards if detection.label in CRATER_SIZE_BY_LABEL]
+        accepted_uxos, rejected_uxos = self._map_and_filter_uxos(image_id, raw_uxos, geo)
+        accepted_craters, rejected_craters = self._map_and_filter_craters(image_id, raw_craters, geo)
+        changed = self.state.begin_low_alt_hazards_observation()
+        changed |= self.state.update_uxos(accepted_uxos)
+        changed |= self.state.update_craters(accepted_craters)
+        if changed & CRATER_CHANGED_JSONS and self._refresh_report_if_changed(force=True):
+            changed.add("report.json")
         self.changed_sender.send_changed(changed)
-        self._save_low_alt_debug(image_id, geo, raw_uxos, accepted, rejected)
+        self._save_low_alt_debug(
+            image_id,
+            geo,
+            raw_hazards,
+            accepted_uxos,
+            accepted_craters,
+            rejected_uxos,
+            rejected_craters,
+        )
         self.timings["last_low_alt_time"] = time.perf_counter() - started
         self.logger.info(
-            "low-alt processed image_id=%s geo_ok=%s registration_source=%s accepted_uxo=%s rejected_uxo=%s",
+            "low-alt processed image_id=%s geo_ok=%s registration_source=%s "
+            "accepted_uxo=%s rejected_uxo=%s accepted_crater=%s rejected_crater=%s",
             image_id,
             geo.ok,
             geo.registration_source,
-            len(accepted),
-            rejected,
+            len(accepted_uxos),
+            rejected_uxos,
+            len(accepted_craters),
+            rejected_craters,
         )
 
     def _image_center_position(
@@ -738,6 +769,69 @@ class EventMissionPipeline:
                     inlier_count=geo.inlier_count,
                     inlier_ratio=geo.inlier_ratio,
                     reprojection_error=geo.reprojection_error,
+                )
+            )
+        return accepted, rejected
+
+    def _map_and_filter_craters(
+        self,
+        image_id: str,
+        raw_craters: list[RawDetection],
+        geo: GeoMatchResult,
+    ) -> tuple[list[Detection], int]:
+        if not geo.ok or geo.h_low_to_world_cm is None or self.state.map_state is None:
+            return [], len(raw_craters)
+        accepted: list[Detection] = []
+        rejected = 0
+        size_config = self.config.get("class_map", {}).get("crater", {}).get("size_by_area", {})
+        for raw in raw_craters:
+            size = CRATER_SIZE_BY_LABEL.get(raw.label)
+            if size is None:
+                rejected += 1
+                continue
+            x1, y1, x2, y2 = raw.bbox_xyxy
+            center_low = ((x1 + x2) / 2.0, (y1 + y2) / 2.0)
+            center_world = transform_point(geo.h_low_to_world_cm, center_low)
+            zone = self.zone_mapper.point_to_zone(*center_world)
+            if zone is None or not zone.startswith(("RW-", "TW-")):
+                rejected += 1
+                continue
+            metadata: dict[str, Any] = {
+                "mode": raw.metadata.get("mode", "sahi"),
+                "source": "low_alt_hazards",
+                "source_class": raw.label,
+                "size_source": "model_class",
+                "map_version": self.state.map_version,
+                "registration_source": geo.registration_source,
+                "inlier_count": geo.inlier_count,
+                "inlier_ratio": geo.inlier_ratio,
+                "reprojection_error": geo.reprojection_error,
+            }
+            geometry = world_bbox_geometry_from_matrix(raw.bbox_xyxy, geo.h_low_to_world_cm)
+            if geometry is not None:
+                world_area, polygon = geometry
+                geometry_size = crater_size_from_world_area(world_area, size_config)
+                metadata.update(
+                    {
+                        "bbox_world_area_cm2": world_area,
+                        "bbox_world_polygon_cm": polygon,
+                        "bbox_geometry_size_estimate": geometry_size,
+                        "size_geometry_agrees": size == geometry_size,
+                    }
+                )
+            accepted.append(
+                Detection(
+                    task="crater",
+                    label="crater",
+                    confidence=raw.confidence,
+                    bbox_xyxy=raw.bbox_xyxy,
+                    center_px=(float(center_low[0]), float(center_low[1])),
+                    center_world=center_world,
+                    zone=zone,
+                    size=size,
+                    status=None,
+                    image_name=image_id,
+                    metadata=metadata,
                 )
             )
         return accepted, rejected
@@ -860,9 +954,11 @@ class EventMissionPipeline:
         self,
         image_id: str,
         geo: GeoMatchResult,
-        raw_uxos: list[RawDetection],
-        accepted: list[UxoObservation],
-        rejected: int,
+        raw_hazards: list[RawDetection],
+        accepted_uxos: list[UxoObservation],
+        accepted_craters: list[Detection],
+        rejected_uxos: int,
+        rejected_craters: int,
     ) -> None:
         if not getattr(self, "save_debug_images", False):
             return
@@ -871,10 +967,15 @@ class EventMissionPipeline:
             {
                 "image_id": image_id,
                 "geo": geo.to_dict(),
-                "raw_uxo_count": len(raw_uxos),
-                "accepted_uxo_count": len(accepted),
-                "rejected_uxo_count": rejected,
-                "accepted_uxos": [obs.to_dict() for obs in accepted],
+                "raw_hazard_count": len(raw_hazards),
+                "raw_uxo_count": sum(detection.label in UXO_LABELS for detection in raw_hazards),
+                "raw_crater_count": sum(detection.label in CRATER_SIZE_BY_LABEL for detection in raw_hazards),
+                "accepted_uxo_count": len(accepted_uxos),
+                "accepted_crater_count": len(accepted_craters),
+                "rejected_uxo_count": rejected_uxos,
+                "rejected_crater_count": rejected_craters,
+                "accepted_uxos": [observation.to_dict() for observation in accepted_uxos],
+                "accepted_craters": [detection.to_dict() for detection in accepted_craters],
             },
         )
 
@@ -942,11 +1043,11 @@ class EventMissionPipeline:
         safe_stem = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in path.stem)
         return f"{timestamp_for_path()}_{self.processed_count + 1:04d}_{safe_stem}"
 
-    def _make_overview_damage_detector(self) -> OverviewDamageDetector:
-        return make_overview_damage_detector(self.config, self.logger)
+    def _make_overview_fire_detector(self) -> OverviewFireDetector:
+        return make_overview_fire_detector(self.config, self.logger)
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
         return make_facility_closeup_detector(self.config, self.logger)
 
-    def _make_sahi_uxo_detector(self) -> SahiUXODetector:
-        return make_uxo_detector(self.config, self.logger)
+    def _make_low_alt_hazards_detector(self) -> SahiLowAltHazardsDetector:
+        return make_low_alt_hazards_detector(self.config, self.logger)

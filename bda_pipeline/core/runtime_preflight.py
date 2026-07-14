@@ -27,10 +27,17 @@ from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
-MODEL_NAMES = ("overview_damage", "uxo", "facility_building", "facility_condition")
+MODEL_NAMES = ("overview_fire", "low_alt_hazards", "facility_building", "facility_condition")
 EXPECTED_CLASSES = {
-    "overview_damage": ["crater_small", "crater_medium", "crater_big", "fire"],
-    "uxo": ["cluster", "dumb", "missile"],
+    "overview_fire": ["fire"],
+    "low_alt_hazards": [
+        "cluster",
+        "dumb",
+        "missile",
+        "crater_small",
+        "crater_medium",
+        "crater_big",
+    ],
     "facility_building": ["building"],
     "facility_condition": ["damage", "normal"],
 }
@@ -227,12 +234,14 @@ def _check_configuration(
             report.checks.append("model_files")
 
         event_cfg = config.get("event_pipeline", {})
-        legacy_configs = {"uxo": event_cfg.get("sahi_uxo", {})}
-        for name, legacy in legacy_configs.items():
+        strategy_configs = {
+            "low_alt_hazards": event_cfg.get("sahi_low_alt_hazards", {})
+        }
+        for name, strategy in strategy_configs.items():
             for key in ("imgsz", "conf", "device", "precision"):
-                if key in legacy and key in models.get(name, {}) and legacy[key] != models[name][key]:
+                if key in strategy and key in models.get(name, {}) and strategy[key] != models[name][key]:
                     report.warnings.append(
-                        f"legacy event_pipeline {name}.{key}={legacy[key]!r} is ignored; "
+                        f"event_pipeline strategy {name}.{key}={strategy[key]!r} is ignored; "
                         f"model_paths value {models[name][key]!r} is authoritative"
                     )
 

@@ -20,10 +20,10 @@ paths:
 
 model_paths:
   models:
-    overview_damage:
-      path: "models/overview_damage/best.pt"
-    uxo:
-      path: "models/uxo/best.pt"
+    overview_fire:
+      path: "models/overview_fire/best.pt"
+    low_alt_hazards:
+      path: "models/low_alt_hazards/best.pt"
     facility_building:
       path: "models/facility_building/best.pt"
     facility_condition:

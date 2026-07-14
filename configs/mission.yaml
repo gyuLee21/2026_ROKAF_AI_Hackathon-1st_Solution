@@ -1,5 +1,5 @@
 mission:
-  mission_code: "TEST1234"
+  mission_code: "ZTK6YTZL"
 execution:
   mode: "event"  # event: incoming image routing, batch: one-shot analysis
   source: "local"  # local or adb
@@ -19,7 +19,8 @@ execution:
   # Used only when deadline_policy is explicitly changed to "start_json".
   finalize_reserve_sec: 8
 server:
-  dashboard_json_url: "http://58.229.150.23:5000/dashboard_json"
+  leaderboard_url: "http://192.168.250.2:8080/main/"
+  dashboard_json_url: "http://192.168.250.2:8080/dashboard_json"
   multipart_field: "file"
   timeout_sec: 10
   retry_count: 3
@@ -100,7 +101,7 @@ event_pipeline:
     fallback_mode: "center_crop"
     fallback_center_crop_ratio: 0.60
     uncertain_policy: "no_update"
-  sahi_uxo:
+  sahi_low_alt_hazards:
     slice_height: 1024
     slice_width: 1024
     overlap_height_ratio: 0.20
@@ -110,8 +111,8 @@ event_pipeline:
     batch_size: 4
     min_batch_size: 1
     retry_on_cuda_oom: true
-    # UXO is intentionally detected from high-resolution tiles. Skip the extra
-    # downscaled full-frame pass to reduce duplicate compute and VRAM pressure.
+    # Low-altitude hazards are detected from high-resolution tiles. Skip the
+    # extra downscaled full-frame pass to reduce duplicate compute and VRAM.
     perform_standard_pred: false
     fallback_to_full_frame: true
   state:

@@ -1,21 +1,26 @@
 crater:
   size_by_area:
-    # Diagnostic estimate only. Final event-mode size comes from the
+    # Diagnostic estimate only. Final low-altitude size comes from the
     # crater_small/crater_medium/crater_big model class.
     small_max_bbox_area_cm2: 170
     medium_max_bbox_area_cm2: 300
-overview_damage:
+overview_fire:
   classes:
-    0: "crater_small"
-    1: "crater_medium"
-    2: "crater_big"
-    3: "fire"
+    0: "fire"
+low_alt_hazards:
+  classes:
+    0: "cluster"
+    1: "dumb"
+    2: "missile"
+    3: "crater_small"
+    4: "crater_medium"
+    5: "crater_big"
   crater_sizes:
     crater_small: "small"
     crater_medium: "medium"
     crater_big: "big"
 facility:
-  # State values. Overview fire comes from overview_damage; destroy comes from
+  # State values. Overview fire comes from overview_fire; destroy comes from
   # the two-image facility_closeup flow; missing facilities default to normal.
   status_priority:
     fire: 3
@@ -31,8 +36,3 @@ facility_condition:
   classes:
     0: "damage"
     1: "normal"
-uxo:
-  classes:
-    0: "cluster"
-    1: "dumb"
-    2: "missile"
