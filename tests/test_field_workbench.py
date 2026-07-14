@@ -247,3 +247,4 @@ def test_overview_check_writes_marker_bev_and_before_after_artifacts(tmp_path: P
     report = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))
     assert report["ok"] is True
     assert report["detected_marker_ids"] == [1, 2, 3, 4]
+    assert report["map_boundary_reference"] == "marker_outer_corners"

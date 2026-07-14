@@ -831,7 +831,7 @@ image
 
 - 실제 드론 calibration 값 K, D 확보
 - raw vs undistort UXO 학습/추론 성능 비교
-- overview ArUco center 4점 방식과 marker corner 16점 방식 비교
+- overview MAP 경계는 네 ArUco 중심이 아니라 각 마커의 바깥 방향 모서리 4점을 사용하며, `event_pipeline.overview.use_marker_corners: true`로 고정
 - 실제 대회장 BEV map에서 전체-map SIFT 특징 수와 정합 threshold 튜닝
 - SIFT/MAGSAC threshold 현장 이미지 기준으로 조정
 - low-alt geo 실패 이미지 재처리/리포트 강화

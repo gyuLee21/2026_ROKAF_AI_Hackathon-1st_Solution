@@ -70,7 +70,8 @@ event_pipeline:
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
     min_expected_markers: 4
-    use_marker_corners: false
+    # Markers are inside the map; use each marker's outward-facing corner as the map edge.
+    use_marker_corners: true
     # The first valid overview remains the SIFT/world-coordinate reference.
     # Later overview images are warped transiently for fire reclassification only.
     update_policy: "first_valid"

@@ -135,19 +135,22 @@ class EventMissionPipeline:
             async_send=not dry_run,
             logger=logger,
         )
+        overview_cfg = self.event_cfg.get("overview", {})
+        use_marker_corners = bool(overview_cfg.get("use_marker_corners", True))
         self.aruco_estimator = ArucoHomographyEstimator(
             field_map=config["field_map"],
             dictionary_name=config.get("homography", {}).get("aruco_dictionary", "DICT_4X4_50"),
             min_markers=int(config.get("homography", {}).get("min_markers", 4)),
             cache_file=Path(config.get("homography", {}).get("cache_file", "data/archive/homography_cache.json")),
+            use_marker_corners=use_marker_corners,
             logger=logger,
         )
-        overview_cfg = self.event_cfg.get("overview", {})
         self.overview_builder = OverviewMapBuilder(
             field_map=config["field_map"],
             scale_px_per_cm=float(self.event_cfg.get("map_scale_px_per_cm", 10)),
             expected_aruco_ids=list(overview_cfg.get("expected_aruco_ids", [1, 2, 3, 4])),
             min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
+            use_marker_corners=use_marker_corners,
             image_writer=self._queue_bev_image if bool(overview_cfg.get("save_bev", True)) else None,
             logger=logger,
         )

@@ -51,6 +51,9 @@ def run(args: argparse.Namespace) -> int:
         "detected_marker_ids": detected,
         "missing_marker_ids": missing,
         "marker_count": len(markers),
+        "map_boundary_reference": (
+            "marker_outer_corners" if builder.use_marker_corners else "marker_centers"
+        ),
         "artifacts": {
             "original": str(original_path),
             "undistorted": str(undistorted_path),

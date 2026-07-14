@@ -46,11 +46,13 @@ class OverviewFireCropDatasetPreparer:
             logger=self.logger,
         )
         overview_cfg = event_cfg.get("overview", {})
+        use_marker_corners = bool(overview_cfg.get("use_marker_corners", True))
         self.overview_builder = OverviewMapBuilder(
             field_map=config["field_map"],
             scale_px_per_cm=float(event_cfg.get("map_scale_px_per_cm", 10)),
             expected_aruco_ids=list(overview_cfg.get("expected_aruco_ids", [1, 2, 3, 4])),
             min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
+            use_marker_corners=use_marker_corners,
             logger=self.logger,
         )
         homography_cfg = config.get("homography", {})
@@ -59,6 +61,7 @@ class OverviewFireCropDatasetPreparer:
             dictionary_name=homography_cfg.get("aruco_dictionary", "DICT_4X4_50"),
             min_markers=int(homography_cfg.get("min_markers", 4)),
             cache_file=Path(homography_cfg.get("cache_file", "data/archive/homography_cache.json")),
+            use_marker_corners=use_marker_corners,
             logger=self.logger,
         )
 

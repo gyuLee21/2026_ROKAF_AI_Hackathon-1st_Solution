@@ -108,6 +108,16 @@ def test_preflight_rejects_missing_overview_class_threshold_and_invalid_roi(tmp_
     assert any("outside the field" in error for error in report.errors)
 
 
+def test_preflight_requires_outer_aruco_corner_map_boundary(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["event_pipeline"]["overview"]["use_marker_corners"] = False
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("use_marker_corners must be true" in error for error in report.errors)
+
+
 def test_preflight_requires_gemini_api_key_when_gemini_is_mandatory(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 

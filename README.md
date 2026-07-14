@@ -257,7 +257,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 
 중요한 구분:
 
-- overview 이미지는 ArUco Homography로 실제 BEV map을 만듭니다.
+- overview 이미지는 MAP 안쪽 네 귀퉁이의 ArUco를 검출하고, 각 마커의 중심이 아니라 전체 마커 중심에서 바깥 방향인 모서리를 MAP 경계로 사용해 실제 BEV map을 만듭니다.
 - DJI Neo 2 원본 사진은 최대 4000x3000이고, overview flow는 기본 scale 10에서 실제 5000x4000(width x height) 배열로 warp/resample합니다. 좌표만 가상으로 붙이는 방식이 아니며, 확대된 픽셀이 새로운 원본 디테일을 만들지는 않습니다.
 - low-alt 이미지는 통합 hazard YOLO 전에 BEV로 펴지 않습니다. 작은 객체가 보간으로 흐려질 수 있기 때문입니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.

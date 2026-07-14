@@ -88,12 +88,14 @@ def create_context(
 
 def make_aruco_estimator(context: WorkbenchContext) -> ArucoHomographyEstimator:
     cfg = context.config.get("homography", {})
+    overview_cfg = context.config.get("event_pipeline", {}).get("overview", {})
     return ArucoHomographyEstimator(
         field_map=context.config["field_map"],
         dictionary_name=str(cfg.get("aruco_dictionary", "DICT_4X4_50")),
         min_markers=int(cfg.get("min_markers", 4)),
         cache_file=None,
         allow_manual_fallback=False,
+        use_marker_corners=bool(overview_cfg.get("use_marker_corners", True)),
         logger=context.logger,
     )
 
@@ -106,6 +108,7 @@ def make_overview_builder(context: WorkbenchContext) -> OverviewMapBuilder:
         scale_px_per_cm=float(event_cfg.get("map_scale_px_per_cm", 8)),
         expected_aruco_ids=list(overview_cfg.get("expected_aruco_ids", [1, 2, 3, 4])),
         min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
+        use_marker_corners=bool(overview_cfg.get("use_marker_corners", True)),
         logger=context.logger,
     )
 

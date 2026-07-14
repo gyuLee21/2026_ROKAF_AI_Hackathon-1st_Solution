@@ -12,6 +12,7 @@ import numpy as np
 from bda_pipeline.core.event_models import OverviewMap
 from bda_pipeline.core.models import ArucoMarker, HomographyResult
 from bda_pipeline.core.time_utils import iso_timestamp
+from bda_pipeline.vision.aruco_homography import marker_reference_points
 from bda_pipeline.vision.map_geometry import (
     invert_homography,
     matrix_to_list,
@@ -72,6 +73,7 @@ class OverviewMapBuilder:
         scale_px_per_cm: float,
         expected_aruco_ids: list[int],
         min_expected_markers: int = 4,
+        use_marker_corners: bool = False,
         image_writer: Callable[[Path, np.ndarray], None] | None = None,
         logger: logging.Logger | None = None,
     ):
@@ -79,6 +81,7 @@ class OverviewMapBuilder:
         self.scale_px_per_cm = float(scale_px_per_cm)
         self.expected_aruco_ids = [int(v) for v in expected_aruco_ids]
         self.min_expected_markers = int(min_expected_markers)
+        self.use_marker_corners = bool(use_marker_corners)
         self.image_writer = image_writer
         self.logger = logger or logging.getLogger("bda_pipeline")
         field = field_map.get("field", {})
@@ -192,7 +195,10 @@ class OverviewMapBuilder:
         try:
             import cv2
 
-            src = np.array([marker.center_px for marker, _ in pairs], dtype=np.float32)
+            src = marker_reference_points(
+                [marker for marker, _ in pairs],
+                use_marker_corners=self.use_marker_corners,
+            )
             dst_world = np.array([world for _, world in pairs], dtype=np.float32)
             h_overview_to_world, _ = cv2.findHomography(src, dst_world, method=0)
             if h_overview_to_world is None:

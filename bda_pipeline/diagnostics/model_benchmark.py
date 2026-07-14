@@ -162,16 +162,19 @@ class ModelBenchmark:
             scale_px_per_cm=float(event_cfg.get("map_scale_px_per_cm", 10)),
             expected_aruco_ids=list(overview_cfg.get("expected_aruco_ids", [1, 2, 3, 4])),
             min_expected_markers=int(overview_cfg.get("min_expected_markers", 4)),
+            use_marker_corners=bool(overview_cfg.get("use_marker_corners", True)),
             logger=self.logger,
         )
 
     def _make_aruco(self) -> ArucoHomographyEstimator:
         cfg = self.config.get("homography", {})
+        overview_cfg = self.config.get("event_pipeline", {}).get("overview", {})
         return ArucoHomographyEstimator(
             field_map=self.config["field_map"],
             dictionary_name=cfg.get("aruco_dictionary", "DICT_4X4_50"),
             min_markers=int(cfg.get("min_markers", 4)),
             cache_file=Path(cfg.get("cache_file", "data/archive/homography_cache.json")),
+            use_marker_corners=bool(overview_cfg.get("use_marker_corners", True)),
             logger=self.logger,
         )
 

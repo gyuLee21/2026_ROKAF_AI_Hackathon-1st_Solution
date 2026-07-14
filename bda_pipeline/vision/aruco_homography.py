@@ -20,6 +20,42 @@ ARUCO_DICTS = {
 }
 
 
+def marker_reference_points(
+    markers: list[ArucoMarker],
+    *,
+    use_marker_corners: bool,
+) -> np.ndarray:
+    """Return marker centers or the corner facing away from the marker group.
+
+    The competition markers sit inside the four map corners.  When corner mode
+    is enabled, the map boundary is therefore the outermost corner of each
+    marker, not its center.  The outward direction is derived geometrically
+    from all detected marker centers so camera rotation does not change which
+    corner is selected.
+    """
+    if not markers:
+        return np.empty((0, 2), dtype=np.float32)
+    centers = np.asarray([marker.center_px for marker in markers], dtype=np.float32)
+    if not use_marker_corners:
+        return centers
+    group_center = centers.mean(axis=0)
+    selected: list[np.ndarray] = []
+    for marker, center in zip(markers, centers, strict=True):
+        corners = np.asarray(marker.corners_px, dtype=np.float32)
+        if corners.shape != (4, 2):
+            raise ValueError(
+                f"ArUco marker {marker.marker_id} must contain exactly four corners"
+            )
+        outward = center - group_center
+        if float(np.linalg.norm(outward)) <= 1e-6:
+            raise ValueError(
+                f"cannot determine outer corner for ArUco marker {marker.marker_id}"
+            )
+        scores = (corners - center) @ outward
+        selected.append(corners[int(np.argmax(scores))])
+    return np.asarray(selected, dtype=np.float32)
+
+
 def _identity_result(
     image_shape: tuple[int, int] | None,
     field_width_cm: float,
@@ -56,6 +92,7 @@ class ArucoHomographyEstimator:
         min_markers: int = 4,
         cache_file: Path | None = None,
         allow_manual_fallback: bool = True,
+        use_marker_corners: bool = False,
         logger: logging.Logger | None = None,
     ):
         self.field_map = field_map
@@ -63,6 +100,7 @@ class ArucoHomographyEstimator:
         self.min_markers = min_markers
         self.cache_file = cache_file
         self.allow_manual_fallback = allow_manual_fallback
+        self.use_marker_corners = bool(use_marker_corners)
         self.logger = logger or logging.getLogger("bda_pipeline")
         field = field_map.get("field", {})
         self.field_width_cm = float(field.get("width_cm", 500))
@@ -111,7 +149,10 @@ class ArucoHomographyEstimator:
             try:
                 import cv2
 
-                src = np.array([m.center_px for m, _ in pairs], dtype=np.float32)
+                src = marker_reference_points(
+                    [marker for marker, _ in pairs],
+                    use_marker_corners=self.use_marker_corners,
+                )
                 dst = np.array([pt for _, pt in pairs], dtype=np.float32)
                 matrix, _ = cv2.findHomography(src, dst, method=0)
                 inverse = np.linalg.inv(matrix)

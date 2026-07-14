@@ -99,6 +99,10 @@ python -m field_workbench registration-check `
 ArUco ID/모서리와 BEV를 확인한 뒤 SIFT inlier, reprojection error, 저고도 footprint와
 중심 zone을 확인합니다.
 
+`overview-check`는 운영 설정과 동일하게 네 마커 중심의 바깥 방향 모서리를 MAP의
+좌상단·우상단·우하단·좌하단 경계에 대응시킵니다. 결과 이미지에서 마커 중심이 아니라
+마커 외곽 끝까지 BEV에 포함되는지 확인해야 합니다.
+
 ## 6. 저고도 UXO/폭파구 좌표 확인
 
 ```powershell

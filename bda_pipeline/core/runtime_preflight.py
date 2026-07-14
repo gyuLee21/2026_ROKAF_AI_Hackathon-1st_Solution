@@ -216,6 +216,11 @@ def _check_configuration(
     if not 0 <= overview_pad_value <= 255:
         report.errors.append("overview_fire.pad_value must be between zero and 255")
     overview_fire_cfg = config.get("event_pipeline", {}).get("overview_fire", {})
+    overview_geometry_cfg = config.get("event_pipeline", {}).get("overview", {})
+    if overview_geometry_cfg.get("use_marker_corners") is not True:
+        report.errors.append(
+            "event_pipeline.overview.use_marker_corners must be true because ArUco markers are inside the map boundary"
+        )
     if int(overview_fire_cfg.get("batch_size", 6)) != 6:
         report.errors.append("event_pipeline.overview_fire.batch_size must be exactly 6")
     if str(overview_fire_cfg.get("initial_uncertain_policy", "reject_overview")) != "reject_overview":
@@ -242,7 +247,12 @@ def _check_configuration(
         )
     except Exception as exc:
         report.errors.append(f"invalid overview fire ROI configuration: {exc}")
-    if not any("overview_fire" in error or "overview fire" in error for error in report.errors):
+    if not any(
+        "overview_fire" in error
+        or "overview fire" in error
+        or "use_marker_corners" in error
+        for error in report.errors
+    ):
         report.checks.append("overview_fire_classification_policy")
 
     condition_confidence = float(models.get("facility_condition", {}).get("min_confidence", 0.70))
