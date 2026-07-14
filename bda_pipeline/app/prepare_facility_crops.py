@@ -48,7 +48,7 @@ class FacilityCropDatasetPreparer:
             logger=self.logger,
         )
         closeup_cfg = config.get("event_pipeline", {}).get("facility_closeup", {})
-        self.margin_ratio = float(closeup_cfg.get("bbox_margin_ratio", 0.10))
+        self.margin_ratio = float(closeup_cfg.get("bbox_margin_ratio", 0.0))
         self.fallback_mode = str(closeup_cfg.get("fallback_mode", "center_crop")).strip().lower()
         self.fallback_ratio = float(closeup_cfg.get("fallback_center_crop_ratio", 0.60))
         self.class_names = _ordered_condition_classes(config)
@@ -234,7 +234,7 @@ class FacilityCropDatasetPreparer:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Run mission-equivalent preprocessing, largest-building selection, margin, "
+            "Run mission-equivalent preprocessing, exact largest-building crop, "
             "and square padding before classification labeling."
         )
     )

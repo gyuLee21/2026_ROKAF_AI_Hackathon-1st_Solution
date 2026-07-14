@@ -307,7 +307,7 @@ facility_condition/
    └─ normal/
 ```
 
-이 폴더는 `prepare_facility_crops.py --mode unlabeled`가 원본 이미지에서 최대 면적 building bbox, 10% margin 또는 중앙 60% fallback, 종횡비 보존 정사각형 padding을 적용해 만든 crop을 사람이 분류한 결과입니다. 가변 bbox를 직접 늘이지 않으며 padding 값은 `configs/model_paths.yaml`에서 조절합니다.
+이 폴더는 `prepare_facility_crops.py --mode unlabeled`가 원본 이미지에서 최대 면적 building bbox 그대로 또는 중앙 60% fallback, 종횡비 보존 정사각형 padding을 적용해 만든 crop을 사람이 분류한 결과입니다. 검출 bbox에 offset이나 margin을 추가하지 않으며 padding 값은 `configs/model_paths.yaml`에서 조절합니다.
 
 ## 모델 경로
 

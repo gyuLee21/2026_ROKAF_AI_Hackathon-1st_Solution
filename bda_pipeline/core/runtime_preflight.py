@@ -267,7 +267,7 @@ def _check_configuration(
     if not 0 <= condition_pad_value <= 255:
         report.errors.append("facility_condition.pad_value must be between zero and 255")
     closeup_cfg = config.get("event_pipeline", {}).get("facility_closeup", {})
-    margin_ratio = float(closeup_cfg.get("bbox_margin_ratio", 0.10))
+    margin_ratio = float(closeup_cfg.get("bbox_margin_ratio", 0.0))
     fallback_mode = str(closeup_cfg.get("fallback_mode", "center_crop")).strip().lower()
     center_ratio = float(closeup_cfg.get("fallback_center_crop_ratio", 0.60))
     uncertain_policy = str(closeup_cfg.get("uncertain_policy", "no_update")).strip().lower()

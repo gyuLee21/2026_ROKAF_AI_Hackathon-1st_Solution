@@ -239,7 +239,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
-       -> bbox 면적이 가장 큰 건물 하나를 선택하고 10% margin crop 생성
+       -> bbox 면적이 가장 큰 건물 하나를 선택하고 검출 bbox 그대로 crop 생성
        -> 검출 0개면 이미지 중앙 60% crop 사용
        -> crop을 종횡비 보존 정사각형 padding 처리
        -> padded crop을 YOLO26n-cls normal/damage 2분류에 입력
@@ -433,7 +433,7 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 - `low_alt_hazards`: 원본 이미지 → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
 - `facility_building`: 원본 이미지 → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
-- `facility_closeup`: 원본 이미지 → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → 정사각형 padding → classification
+- `facility_closeup`: 원본 이미지 → building 검출 → 최대 면적 bbox 그대로 crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 

@@ -172,7 +172,7 @@ class FacilityCloseupDetector:
         *,
         building_detector: FacilityBuildingDetector,
         condition_classifier: FacilityConditionClassifier,
-        bbox_margin_ratio: float = 0.10,
+        bbox_margin_ratio: float = 0.0,
         fallback_mode: str = "center_crop",
         fallback_center_crop_ratio: float = 0.60,
         logger: logging.Logger | None = None,

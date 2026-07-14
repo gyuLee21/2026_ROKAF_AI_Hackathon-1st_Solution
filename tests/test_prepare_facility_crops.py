@@ -38,11 +38,13 @@ def test_facility_crop_preparer_matches_largest_bbox_policy(tmp_path: Path):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["image_count"] == 4
     assert manifest["fallback_count"] == 0
+    assert manifest["bbox_margin_ratio"] == 0.0
     assert manifest["records"][0]["selected_bbox"] == [10.0, 20.0, 90.0, 80.0]
+    assert manifest["records"][0]["crop_bbox"] == [10.0, 20.0, 90.0, 80.0]
     crop = cv2.imread(str(output / "train" / "damage" / "train_damage.png"))
-    assert crop.shape[:2] == (96, 96)
+    assert crop.shape[:2] == (80, 80)
     assert manifest["classification_input_mode"] == "square_pad"
-    assert manifest["records"][0]["classification_padding_ltrb"] == [0, 12, 0, 12]
+    assert manifest["records"][0]["classification_padding_ltrb"] == [0, 10, 0, 10]
 
 
 def test_facility_crop_preparer_uses_center_fallback(tmp_path: Path):

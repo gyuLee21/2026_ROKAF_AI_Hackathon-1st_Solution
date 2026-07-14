@@ -71,7 +71,7 @@ def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
         return {
             "mode": "building_detect_largest_crop_classify",
             "sahi": None,
-            "bbox_margin_ratio": facility.get("bbox_margin_ratio", 0.10),
+            "bbox_margin_ratio": facility.get("bbox_margin_ratio", 0.0),
             "fallback_mode": facility.get("fallback_mode", "center_crop"),
             "fallback_center_crop_ratio": facility.get("fallback_center_crop_ratio", 0.60),
         }

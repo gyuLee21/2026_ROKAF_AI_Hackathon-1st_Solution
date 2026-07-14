@@ -226,7 +226,7 @@ DJI Neo 2 초점거리와 화면 구도를 고려해 대상 건물을 중앙에 
 -> pending target이 있으므로 SIFT 없이 FACILITY_CLOSEUP route
 -> full-frame 단일 클래스 building YOLO 실행
 -> 검출 bbox가 여러 개면 면적(width x height)이 가장 큰 건물 하나 선택
--> 선택 bbox 각 방향에 10% margin을 더하고 이미지 경계로 clip
+-> 선택 bbox를 확장하지 않고 이미지 경계로 clip한 그대로 crop
 -> 검출 0개면 이미지 중앙 60% crop을 fallback으로 사용
 -> crop의 종횡비를 유지한 채 짧은 축에 회색 여백을 더해 정사각형화
 -> padded crop을 YOLO26n-cls normal/damage 분류기에 입력
@@ -934,7 +934,7 @@ new image
 3. 수직 확인샷을 먼저 촬영해 last_known_position과 FA zone 확보
 4. 짐벌을 약 30도 정도 기울여 외벽과 파손 부위를 촬영
 5. 다음 비-overview 이미지에서 단일 클래스 building detector 실행
-6. 최대 면적 bbox에 margin을 적용해 crop하고 normal/damage classifier 실행
+6. 최대 면적 bbox를 확장하지 않고 그대로 crop해 normal/damage classifier 실행
 7. damage이면 직전 FA zone 상태를 destroy로 병합하며 기존 fire는 유지
 8. MissionState 갱신 후 변경 JSON 전송
 ```

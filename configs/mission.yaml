@@ -111,9 +111,9 @@ event_pipeline:
     pending_reprocess_on_map_update: true
   facility_closeup:
     # An FA-position confirmation shot arms the next non-overview image.
-    # Detect all buildings, select the largest visible bbox, add margin, then
+    # Detect all buildings, select the largest visible bbox without expansion, then
     # classify the selected crop as normal or damage.
-    bbox_margin_ratio: 0.10
+    bbox_margin_ratio: 0.0
     fallback_mode: "center_crop"
     fallback_center_crop_ratio: 0.60
     uncertain_policy: "no_update"

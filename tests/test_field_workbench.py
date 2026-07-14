@@ -88,7 +88,7 @@ def test_model_check_records_real_inference_strategy():
     assert model_tools.inference_strategy(config, "facility_condition")["mode"] == "classification_crop"
     facility = model_tools.inference_strategy(config, "facility_closeup")
     assert facility["mode"] == "building_detect_largest_crop_classify"
-    assert facility["bbox_margin_ratio"] == 0.10
+    assert facility["bbox_margin_ratio"] == 0.0
     assert facility["fallback_center_crop_ratio"] == 0.60
 
 
