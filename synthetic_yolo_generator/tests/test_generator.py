@@ -77,6 +77,7 @@ def _build_root(tmp_path: Path, task: str, count: int = 5) -> Path:
             "min_slots": 0,
             "max_slots": 6,
             "center_tolerance_px": 0.51,
+            "classification_roi_size_norm": [0.16, 0.20],
             "slots": [
                 {"slot_id": "FA-01", "center_norm": [0.16, 0.10]},
                 {"slot_id": "FA-02", "center_norm": [0.50, 0.10]},
@@ -231,7 +232,18 @@ def test_overview_generator_places_only_fixed_fire_and_balances_empty_images(tmp
     generator = SyntheticDatasetGenerator(config_path, expected_task="overview_fire")
     summary = generator.run()
     assert summary.accepted == 6
-    _assert_yolo_dataset(summary.output_dir, expected_images=6, expected_objects=None)
+    scenes = sorted((summary.output_dir / "scenes").glob("*/*.png"))
+    assert len(scenes) == 6
+    assert not list((summary.output_dir / "labels").glob("*/*.txt"))
+    assert not (summary.output_dir / "data.yaml").exists()
+    scene_manifest = json.loads(
+        (summary.output_dir / "scene_manifest.json").read_text(encoding="utf-8")
+    )
+    assert len(scene_manifest["images"]) == 6
+    assert all(item["input_space"] == "bev" for item in scene_manifest["images"])
+    assert all((summary.output_dir / item["image"]).is_file() for item in scene_manifest["images"])
+    assert any(item["fire_zones"] == [] for item in scene_manifest["images"])
+    assert any(item["fire_zones"] for item in scene_manifest["images"])
     metadata_paths = sorted((summary.output_dir / "metadata").glob("*/*.json"))
     combinations: set[str] = set()
     for path in metadata_paths:
@@ -241,6 +253,10 @@ def test_overview_generator_places_only_fixed_fire_and_balances_empty_images(tmp
         combinations.add(payload["fixed_combination"])
     assert "EMPTY" in combinations
     assert any(value != "EMPTY" for value in combinations)
+    by_background: dict[str, set[str]] = {}
+    for item in scene_manifest["images"]:
+        by_background.setdefault(item["group_id"], set()).add(item["split"])
+    assert all(len(splits) == 1 for splits in by_background.values())
 
 
 def test_alpha_bbox_ignores_transparent_padding():

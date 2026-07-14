@@ -63,25 +63,44 @@ def evaluate_fire_predictions(
     benchmark_report: dict[str, Any],
     *,
     min_recall: float,
+    min_precision: float = 0.95,
+    max_uncertain_rate: float = 0.0,
+    facility_zones: set[str] | None = None,
 ) -> dict[str, Any]:
     """Score image/FA-zone pairs, matching the facility_status submission unit."""
     if not 0.0 <= float(min_recall) <= 1.0:
         raise ValueError("min_recall must be between 0 and 1")
+    if not 0.0 <= float(min_precision) <= 1.0:
+        raise ValueError("min_precision must be between 0 and 1")
+    if not 0.0 <= float(max_uncertain_rate) <= 1.0:
+        raise ValueError("max_uncertain_rate must be between 0 and 1")
+    scored_zones = set(facility_zones or {f"FA-{index:02d}" for index in range(1, 7)})
     records_by_path = {
         Path(str(record.get("image", ""))).resolve(): record
         for record in benchmark_report.get("images", [])
         if isinstance(record, dict) and record.get("image")
     }
-    true_positive = false_negative = false_positive = 0
+    true_positive = true_negative = false_negative = false_positive = 0
+    uncertain_count = 0
     exact = 0
     processed = 0
     records: list[dict[str, Any]] = []
+    per_zone = {
+        zone: {"tp": 0, "tn": 0, "fp": 0, "fn": 0, "uncertain": 0}
+        for zone in sorted(scored_zones)
+    }
     for expectation in expectations:
         benchmark = records_by_path.get(expectation.image.resolve())
         ok = bool(benchmark and benchmark.get("ok"))
         predicted = set()
+        uncertain: set[str] = set()
         if ok and benchmark is not None:
             processed += 1
+            uncertain = {
+                str(zone)
+                for zone in benchmark.get("uncertain_zones", [])
+                if str(zone) in scored_zones
+            }
             for detection in benchmark.get("detections", []):
                 if not isinstance(detection, dict):
                     continue
@@ -95,10 +114,24 @@ def evaluate_fire_predictions(
         tp = expected & predicted
         fn = expected - predicted
         fp = predicted - expected
+        tn = scored_zones - expected - predicted - uncertain
         true_positive += len(tp)
         false_negative += len(fn)
         false_positive += len(fp)
-        if ok and expected == predicted:
+        true_negative += len(tn)
+        uncertain_count += len(uncertain)
+        for zone in scored_zones:
+            if zone in uncertain:
+                per_zone[zone]["uncertain"] += 1
+            if zone in tp:
+                per_zone[zone]["tp"] += 1
+            elif zone in fn:
+                per_zone[zone]["fn"] += 1
+            elif zone in fp:
+                per_zone[zone]["fp"] += 1
+            elif zone in tn:
+                per_zone[zone]["tn"] += 1
+        if ok and not uncertain and expected == predicted:
             exact += 1
         records.append(
             {
@@ -109,6 +142,8 @@ def evaluate_fire_predictions(
                 "true_positive_zones": sorted(tp),
                 "false_negative_zones": sorted(fn),
                 "false_positive_zones": sorted(fp),
+                "true_negative_zones": sorted(tn),
+                "uncertain_zones": sorted(uncertain),
                 "error": None if benchmark is None else benchmark.get("error"),
             }
         )
@@ -116,10 +151,29 @@ def evaluate_fire_predictions(
     recall = true_positive / expected_positive_count if expected_positive_count else 0.0
     precision_denominator = true_positive + false_positive
     precision = true_positive / precision_denominator if precision_denominator else 0.0
+    f1 = (
+        2.0 * precision * recall / (precision + recall)
+        if precision + recall
+        else 0.0
+    )
+    specificity_denominator = true_negative + false_positive
+    specificity = (
+        true_negative / specificity_denominator if specificity_denominator else 0.0
+    )
+    pair_count = len(expectations) * len(scored_zones)
+    uncertain_rate = uncertain_count / pair_count if pair_count else 0.0
     all_processed = processed == len(expectations)
     return {
-        "passed": bool(all_processed and expected_positive_count > 0 and recall >= min_recall),
+        "passed": bool(
+            all_processed
+            and expected_positive_count > 0
+            and recall >= min_recall
+            and precision >= min_precision
+            and uncertain_rate <= max_uncertain_rate
+        ),
         "min_recall": float(min_recall),
+        "min_precision": float(min_precision),
+        "max_uncertain_rate": float(max_uncertain_rate),
         "all_images_processed": all_processed,
         "image_count": len(expectations),
         "processed_image_count": processed,
@@ -127,9 +181,15 @@ def evaluate_fire_predictions(
         "true_positive_zone_count": true_positive,
         "false_negative_zone_count": false_negative,
         "false_positive_zone_count": false_positive,
+        "true_negative_zone_count": true_negative,
+        "uncertain_zone_count": uncertain_count,
         "recall": recall,
         "precision": precision,
+        "f1": f1,
+        "specificity": specificity,
+        "uncertain_rate": uncertain_rate,
         "exact_image_zone_set_accuracy": exact / len(expectations),
+        "per_zone": per_zone,
         "images": records,
     }
 
@@ -140,7 +200,14 @@ class OverviewFireValidator:
         self.out_dir = out_dir
         self.logger = logger
 
-    def run(self, manifest_path: Path, *, min_recall: float = 0.99) -> dict[str, Any]:
+    def run(
+        self,
+        manifest_path: Path,
+        *,
+        min_recall: float = 0.99,
+        min_precision: float = 0.95,
+        max_uncertain_rate: float = 0.0,
+    ) -> dict[str, Any]:
         facility_zones = set(
             self.config.get("field_map", {}).get("zones", {}).get("facility", {})
         )
@@ -158,6 +225,9 @@ class OverviewFireValidator:
             expectations,
             benchmark,
             min_recall=min_recall,
+            min_precision=min_precision,
+            max_uncertain_rate=max_uncertain_rate,
+            facility_zones=facility_zones,
         )
         overview_model = self.config.get("model_paths", {}).get("models", {}).get(
             "overview_fire", {}
@@ -168,11 +238,8 @@ class OverviewFireValidator:
                 "manifest": str(manifest_path.resolve()),
                 "model_path": str(overview_model.get("path", "")),
                 "imgsz": int(overview_model.get("imgsz", 0)),
-                "configured_fire_threshold": float(
-                    overview_model.get("class_thresholds", {}).get(
-                        "fire",
-                        overview_model.get("conf", 0.0),
-                    )
+                "configured_thresholds": dict(
+                    overview_model.get("class_thresholds", {})
                 ),
                 "benchmark_report": str((self.out_dir / "benchmark.json").resolve()),
             }

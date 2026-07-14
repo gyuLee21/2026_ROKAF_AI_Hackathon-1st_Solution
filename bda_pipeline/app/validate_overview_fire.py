@@ -20,6 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="configs/mission.yaml")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--min-recall", type=float, default=0.99)
+    parser.add_argument("--min-precision", type=float, default=0.95)
+    parser.add_argument("--max-uncertain-rate", type=float, default=0.0)
     return parser
 
 
@@ -34,6 +36,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = OverviewFireValidator(config, out_dir, logger).run(
             args.manifest,
             min_recall=args.min_recall,
+            min_precision=args.min_precision,
+            max_uncertain_rate=args.max_uncertain_rate,
         )
     except (FileNotFoundError, ValueError) as exc:
         print(f"fire validation configuration error: {exc}")

@@ -8,7 +8,7 @@ from bda_pipeline.training.yolo_trainer import YoloTrainingPipeline
 @pytest.mark.parametrize(
     ("task", "pretrained", "task_type"),
     (
-        ("overview_fire", "models/pretrained/yolo26s.pt", "detect"),
+        ("overview_fire", "models/pretrained/yolo26n-cls.pt", "classify"),
         ("low_alt_hazards", "models/pretrained/yolo26m.pt", "detect"),
         ("facility_building", "models/pretrained/yolo26n.pt", "detect"),
         ("facility_condition", "models/pretrained/yolo26n-cls.pt", "classify"),
@@ -27,9 +27,9 @@ def test_training_pipeline_builds_task_jobs_without_dataset_check():
     job = pipeline.build_job("overview_fire")
 
     assert job.task == "overview_fire"
-    assert job.data_path == Path("data/datasets/overview_fire/data.yaml")
+    assert job.data_path == Path("data/datasets/overview_fire")
     assert job.output_model == Path("models/overview_fire/best.pt")
-    assert job.task_type == "detect"
+    assert job.task_type == "classify"
 
     result = pipeline.train(job, dry_run=True, require_dataset=False)
     assert result.trained is False
@@ -84,6 +84,19 @@ def test_facility_condition_uses_classification_dataset_contract(tmp_path):
     assert job.pretrained == "models/pretrained/yolo26n-cls.pt"
     assert job.imgsz == 512
     assert job.output_model == Path("models/facility_condition/best.pt")
+
+
+def test_overview_fire_uses_classification_dataset_contract(tmp_path):
+    _write_classification_dataset(tmp_path, ("fire", "non_fire"))
+    pipeline = YoloTrainingPipeline("configs/training.yaml")
+    job = pipeline.build_job("overview_fire", data_path=tmp_path)
+
+    pipeline.validate_job(job)
+
+    assert job.task_type == "classify"
+    assert job.pretrained == "models/pretrained/yolo26n-cls.pt"
+    assert job.imgsz == 512
+    assert job.output_model == Path("models/overview_fire/best.pt")
 
 
 def test_facility_condition_rejects_missing_or_misnamed_class_folder(tmp_path):

@@ -79,7 +79,10 @@ def test_workbench_cli_does_not_import_competition_or_server_orchestration():
 def test_model_check_records_real_inference_strategy():
     config = load_all_configs("configs/mission.yaml")
 
-    assert model_tools.inference_strategy(config, "overview_fire")["mode"] == "full_frame_bev"
+    assert (
+        model_tools.inference_strategy(config, "overview_fire")["mode"]
+        == "bev_facility_roi_batch_classification"
+    )
     assert model_tools.inference_strategy(config, "low_alt_hazards")["mode"] == "sahi"
     assert model_tools.inference_strategy(config, "facility_building")["mode"] == "full_frame_building_detection"
     assert model_tools.inference_strategy(config, "facility_condition")["mode"] == "classification_crop"

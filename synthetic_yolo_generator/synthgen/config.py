@@ -242,6 +242,10 @@ def load_generator_config(path: str | Path, expected_task: str | None = None) ->
 
 def _validate_fixed_slots(value: Any) -> None:
     cfg = _require_mapping(value, "fixed_slots")
+    _unit_pair(
+        cfg.get("classification_roi_size_norm", [0.16, 0.20]),
+        "fixed_slots.classification_roi_size_norm",
+    )
     slots = cfg.get("slots")
     if not isinstance(slots, list) or len(slots) != 6:
         raise ConfigError("fixed_slots.slots must contain exactly six slots")

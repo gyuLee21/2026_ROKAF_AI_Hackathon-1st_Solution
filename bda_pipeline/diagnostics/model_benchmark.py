@@ -17,18 +17,20 @@ from bda_pipeline.core.event_models import (
     FacilityConditionPrediction,
     RawDetection,
 )
-from bda_pipeline.core.models import Detection
 from bda_pipeline.detectors.factory import (
     make_facility_building_detector,
     make_facility_closeup_detector,
     make_facility_condition_classifier,
     make_low_alt_hazards_detector,
-    make_overview_fire_detector,
+    make_overview_fire_classifier,
 )
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.vision.aruco_homography import ArucoHomographyEstimator
-from bda_pipeline.vision.debug_draw import draw_detections, draw_facility_closeup_selection
-from bda_pipeline.vision.overview_map import OverviewMapBuilder, homography_result_from_bev
+from bda_pipeline.vision.debug_draw import (
+    draw_facility_closeup_selection,
+    draw_overview_fire_classifications,
+)
+from bda_pipeline.vision.overview_map import OverviewMapBuilder
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
@@ -143,7 +145,7 @@ class ModelBenchmark:
 
     def _make_detector(self):
         if self.task == "overview_fire":
-            return make_overview_fire_detector(self.config, self.logger)
+            return make_overview_fire_classifier(self.config, self.logger)
         if self.task == "low_alt_hazards":
             return make_low_alt_hazards_detector(self.config, self.logger)
         if self.task == "facility_building":
@@ -209,7 +211,7 @@ class ModelBenchmark:
         preprocess_started = time.perf_counter()
         image = self.preprocessor.process(load_image(path))
         inference_image = image
-        homography = None
+        overview = None
         if self.task == "overview_fire":
             assert self.aruco is not None and self.overview_builder is not None
             markers = self.aruco.detect_markers(image)
@@ -224,16 +226,16 @@ class ModelBenchmark:
             )
             if overview is None or inference_image is None:
                 raise RuntimeError("failed to create overview BEV")
-            homography = homography_result_from_bev(overview)
         preprocess_sec = time.perf_counter() - preprocess_started
 
         _sync_cuda()
         inference_started = time.perf_counter()
         if self.task == "overview_fire":
-            detections: list[Detection] = self.detector.predict(
-                inference_image, path.name, homography, self.zone_mapper
+            assert overview is not None
+            overview_fire_result = self.detector.predict(
+                inference_image, path.name, overview
             )
-            serializable = [item.to_dict() for item in detections]
+            serializable = [item.to_dict() for item in overview_fire_result.detections]
         elif self.task in {"low_alt_hazards", "facility_building"}:
             raw = self.detector.predict_raw(inference_image, path.name)
             serializable = [asdict(item) for item in raw]
@@ -267,7 +269,16 @@ class ModelBenchmark:
                     closeup_result.classification_crop,
                 )
         else:
-            draw_detections(inference_image, detections, self.out_dir / "annotated" / f"{path.stem}.jpg")
+            draw_overview_fire_classifications(
+                inference_image,
+                overview_fire_result,
+                self.out_dir / "annotated" / f"{path.stem}.jpg",
+            )
+            for crop in overview_fire_result.crops:
+                save_image(
+                    self.out_dir / "crops" / f"{path.stem}__{crop.zone}.png",
+                    crop.image,
+                )
         annotation_sec = time.perf_counter() - annotation_started
         detection_count = len(serializable)
         if self.task == "facility_closeup":
@@ -295,6 +306,22 @@ class ModelBenchmark:
                         else None
                     ),
                     "stage_timings": closeup_result.timings,
+                }
+            )
+        elif self.task == "overview_fire":
+            record.update(
+                {
+                    "complete": overview_fire_result.complete,
+                    "uncertain_zones": list(overview_fire_result.uncertain_zones),
+                    "classifications": [
+                        crop.to_dict() for crop in overview_fire_result.crops
+                    ],
+                    "overview_crop_sec": overview_fire_result.timings.get(
+                        "overview_crop_sec", 0.0
+                    ),
+                    "overview_fire_batch_sec": overview_fire_result.timings.get(
+                        "overview_fire_batch_sec", 0.0
+                    ),
                 }
             )
         return record

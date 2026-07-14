@@ -84,7 +84,7 @@ class GenerationSummary:
 
 
 class SyntheticDatasetGenerator:
-    """Generate one task-specific, directly trainable YOLO26 dataset."""
+    """Generate low-alt YOLO labels or overview scenes for shared ROI cropping."""
 
     def __init__(self, config_path: str | Path, expected_task: str | None = None):
         self.config: GeneratorConfig = load_generator_config(config_path, expected_task)
@@ -108,6 +108,7 @@ class SyntheticDatasetGenerator:
         self.background_splits: dict[Path, str] = {}
         self._preflight_report: PreflightReport | None = None
         self._reject_count = 0
+        self.scene_manifest_entries: list[dict[str, Any]] = []
 
     def preflight(self) -> PreflightReport:
         if self._preflight_report is not None:
@@ -256,20 +257,21 @@ class SyntheticDatasetGenerator:
 
     def _prepare_output(self) -> None:
         output = self.config.output_dir
+        image_root = "scenes" if self.config.task == "overview_fire" else "images"
         paths = [
-            output / "images" / "train",
-            output / "images" / "val",
-            output / "labels" / "train",
-            output / "labels" / "val",
+            output / image_root / "train",
+            output / image_root / "val",
             output / "metadata" / "train",
             output / "metadata" / "val",
             output / "previews" / "train",
             output / "previews" / "val",
             output / "rejected",
         ]
+        if self.config.task != "overview_fire":
+            paths.extend((output / "labels" / "train", output / "labels" / "val"))
         for path in paths:
             path.mkdir(parents=True, exist_ok=True)
-        existing = list((output / "images").glob("*/*.png"))
+        existing = list((output / image_root).glob("*/*.png"))
         if existing and not bool(self.output_cfg.get("overwrite", False)):
             raise FileExistsError(
                 f"output already contains generated PNG files. Move or clear it first: {output}"
@@ -647,6 +649,26 @@ class SyntheticDatasetGenerator:
                     raise CandidateRejected(
                         f"fixed center mismatch slot={placement.slot_id}, error=({dx:.3f},{dy:.3f})"
                     )
+                roi_size = self.raw["fixed_slots"].get(
+                    "classification_roi_size_norm", [0.16, 0.20]
+                )
+                roi_width = float(roi_size[0]) * background.width
+                roi_height = float(roi_size[1]) * background.height
+                roi = (
+                    placement.requested_center[0] - roi_width / 2.0,
+                    placement.requested_center[1] - roi_height / 2.0,
+                    placement.requested_center[0] + roi_width / 2.0,
+                    placement.requested_center[1] + roi_height / 2.0,
+                )
+                if not (
+                    placement.bbox[0] < roi[2]
+                    and placement.bbox[2] > roi[0]
+                    and placement.bbox[1] < roi[3]
+                    and placement.bbox[3] > roi[1]
+                ):
+                    raise CandidateRejected(
+                        f"fixed fire does not intersect classification ROI slot={placement.slot_id}"
+                    )
 
         for placement in random_placements:
             x, y = placement.canvas_xy
@@ -669,7 +691,8 @@ class SyntheticDatasetGenerator:
         prefix = str(self.output_cfg["prefix"])
         stem = f"{prefix}_{index:06d}"
         output = self.config.output_dir
-        image_path = output / "images" / split / f"{stem}.png"
+        image_root = "scenes" if self.config.task == "overview_fire" else "images"
+        image_path = output / image_root / split / f"{stem}.png"
         label_path = output / "labels" / split / f"{stem}.txt"
         metadata_path = output / "metadata" / split / f"{stem}.json"
         preview_path = output / "previews" / split / f"{stem}_preview.png"
@@ -708,7 +731,11 @@ class SyntheticDatasetGenerator:
             "schema_version": 1,
             "task": self.config.task,
             "image": str(image_path.relative_to(self.config.root)).replace("\\", "/"),
-            "label": str(label_path.relative_to(self.config.root)).replace("\\", "/"),
+            "label": (
+                None
+                if self.config.task == "overview_fire"
+                else str(label_path.relative_to(self.config.root)).replace("\\", "/")
+            ),
             "split": split,
             "background": str(background.path.relative_to(self.config.root)).replace("\\", "/"),
             "allowed_mask": (
@@ -730,10 +757,11 @@ class SyntheticDatasetGenerator:
 
         temp_paths = {
             "image": image_path.with_name(image_path.name + ".tmp"),
-            "label": label_path.with_name(label_path.name + ".tmp"),
             "metadata": metadata_path.with_name(metadata_path.name + ".tmp"),
             "preview": preview_path.with_name(preview_path.name + ".tmp"),
         }
+        if self.config.task != "overview_fire":
+            temp_paths["label"] = label_path.with_name(label_path.name + ".tmp")
         try:
             save_png(
                 temp_paths["image"],
@@ -745,7 +773,8 @@ class SyntheticDatasetGenerator:
                 restored = np.asarray(verify_image.convert("RGB"), dtype=np.uint8)
             if restored.shape != composite.shape or not np.array_equal(restored, composite):
                 raise CandidateRejected("saved PNG failed lossless pixel round-trip validation")
-            temp_paths["label"].write_text("\n".join(label_lines) + "\n", encoding="utf-8")
+            if self.config.task != "overview_fire":
+                temp_paths["label"].write_text("\n".join(label_lines) + "\n", encoding="utf-8")
             if bool(self.output_cfg.get("save_metadata", True)):
                 temp_paths["metadata"].write_text(
                     json.dumps(metadata, ensure_ascii=False, indent=2) + "\n",
@@ -760,11 +789,28 @@ class SyntheticDatasetGenerator:
                 )
 
             os.replace(temp_paths["image"], image_path)
-            os.replace(temp_paths["label"], label_path)
+            if self.config.task != "overview_fire":
+                os.replace(temp_paths["label"], label_path)
             if bool(self.output_cfg.get("save_metadata", True)):
                 os.replace(temp_paths["metadata"], metadata_path)
             if bool(self.output_cfg.get("save_preview", True)):
                 os.replace(temp_paths["preview"], preview_path)
+            if self.config.task == "overview_fire":
+                self.scene_manifest_entries.append(
+                    {
+                        "image": str(image_path.relative_to(output)).replace("\\", "/"),
+                        "fire_zones": sorted(
+                            placement.slot_id
+                            for placement in placements
+                            if placement.slot_id is not None
+                        ),
+                        "group_id": str(background.path.relative_to(self.config.root)).replace(
+                            "\\", "/"
+                        ),
+                        "input_space": "bev",
+                        "split": split,
+                    }
+                )
         finally:
             for temp_path in temp_paths.values():
                 if temp_path.exists():
@@ -798,6 +844,22 @@ class SyntheticDatasetGenerator:
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def _write_data_yaml(self) -> None:
+        if self.config.task == "overview_fire":
+            path = self.config.output_dir / "scene_manifest.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "task": "overview_fire",
+                        "images": self.scene_manifest_entries,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            return
         payload = {
             "path": self.config.output_dir.as_posix(),
             "train": "images/train",
@@ -841,11 +903,14 @@ class SyntheticDatasetGenerator:
     def _final_audit(self, target: int, train: int, val: int) -> None:
         output = self.config.output_dir
         expected = {"train": train, "val": val}
+        image_root = "scenes" if self.config.task == "overview_fire" else "images"
         for split, expected_count in expected.items():
-            images = sorted((output / "images" / split).glob("*.png"))
-            labels = sorted((output / "labels" / split).glob("*.txt"))
+            images = sorted((output / image_root / split).glob("*.png"))
             metadata = sorted((output / "metadata" / split).glob("*.json"))
-            if len(images) != expected_count or len(labels) != expected_count:
+            labels = sorted((output / "labels" / split).glob("*.txt"))
+            if len(images) != expected_count or (
+                self.config.task != "overview_fire" and len(labels) != expected_count
+            ):
                 raise RuntimeError(
                     f"final pair count mismatch split={split}: images={len(images)}, "
                     f"labels={len(labels)}, expected={expected_count}"
@@ -854,8 +919,17 @@ class SyntheticDatasetGenerator:
                 raise RuntimeError(
                     f"final metadata count mismatch split={split}: {len(metadata)} != {expected_count}"
                 )
-            if {path.stem for path in images} != {path.stem for path in labels}:
+            if self.config.task != "overview_fire" and (
+                {path.stem for path in images} != {path.stem for path in labels}
+            ):
                 raise RuntimeError(f"image/label stems do not match for split={split}")
-        total = sum(len(list((output / "images" / split).glob("*.png"))) for split in ("train", "val"))
+        total = sum(
+            len(list((output / image_root / split).glob("*.png")))
+            for split in ("train", "val")
+        )
         if total != target:
             raise RuntimeError(f"final accepted image count mismatch: {total} != {target}")
+        if self.config.task == "overview_fire":
+            manifest = self.config.output_dir / "scene_manifest.json"
+            if not manifest.is_file() or len(self.scene_manifest_entries) != target:
+                raise RuntimeError("overview fire scene manifest count mismatch")

@@ -28,7 +28,7 @@ variants:
 paths:
   backgrounds: datasets/source/overview_fire/backgrounds
   masks: datasets/source/overview_fire/masks
-  output: datasets/yolo26/overview_fire
+  output: datasets/scenes/overview_fire
 
 backgrounds:
   extensions: [png, jpg, jpeg]
@@ -47,6 +47,8 @@ fixed_slots:
   min_slots: 0
   max_slots: 6
   center_tolerance_px: 0.51
+  # Runtime uses 80x80 cm crops on a 500x400 cm BEV.
+  classification_roi_size_norm: [0.16, 0.20]
   slots:
     - {slot_id: FA-01, center_norm: [0.16, 0.10]}
     - {slot_id: FA-02, center_norm: [0.50, 0.10]}

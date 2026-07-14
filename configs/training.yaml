@@ -9,16 +9,24 @@ training:
   workers: 4
 
 tasks:
-  # Competition baseline: s for small fire objects on the full overview BEV.
+  # Per-facility 80 cm crops are classified as fire/non_fire.
   overview_fire:
-    task_type: "detect"
-    data: "data/datasets/overview_fire/data.yaml"
+    task_type: "classify"
+    data: "data/datasets/overview_fire"
     output_model: "models/overview_fire/best.pt"
-    pretrained: "models/pretrained/yolo26s.pt"
+    pretrained: "models/pretrained/yolo26n-cls.pt"
     epochs: 50
-    imgsz: 1280
-    batch: 4
+    imgsz: 512
+    batch: 16
     patience: 20
+    augmentations:
+      scale: 0.10
+      fliplr: 0.50
+      flipud: 0.50
+      erasing: 0.00
+      hsv_h: 0.01
+      hsv_s: 0.20
+      hsv_v: 0.20
 
   # Competition baseline: m for 2.8 cm UXO plus low-altitude crater classes.
   low_alt_hazards:

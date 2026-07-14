@@ -57,6 +57,34 @@ def test_fire_validation_requires_every_image_to_process(tmp_path: Path):
     assert result["passed"] is False
 
 
+def test_fire_validation_requires_precision_and_zero_uncertain_zones(tmp_path: Path):
+    image = (tmp_path / "fire.jpg").resolve()
+    expectations = [FireExpectation(image, frozenset({"FA-01"}))]
+    benchmark = {
+        "images": [
+            {
+                "image": str(image),
+                "ok": True,
+                "detections": [_facility_fire("FA-01")],
+                "uncertain_zones": ["FA-03"],
+            }
+        ]
+    }
+
+    result = evaluate_fire_predictions(
+        expectations,
+        benchmark,
+        min_recall=0.99,
+        min_precision=0.95,
+        max_uncertain_rate=0.0,
+    )
+
+    assert result["recall"] == 1.0
+    assert result["precision"] == 1.0
+    assert result["uncertain_zone_count"] == 1
+    assert result["passed"] is False
+
+
 def test_fire_manifest_resolves_relative_images_and_validates_zones(tmp_path: Path):
     image = tmp_path / "overview.jpg"
     image.write_bytes(b"image")

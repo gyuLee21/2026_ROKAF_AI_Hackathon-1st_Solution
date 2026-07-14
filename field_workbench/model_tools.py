@@ -2,15 +2,15 @@
 
 입력 경로:
 - ``model-check --config configs/venue.yaml --task ... --images <사진/폴더>``
-- ``model-val --config configs/venue.yaml --task ... --data <YOLO data.yaml>``
+- ``model-val --config configs/venue.yaml --task ... --data <dataset root or YOLO data.yaml>``
 
 출력 경로:
 - ``model-check``: annotated 사진과 ``benchmark.json``을 ``--out`` 아래 저장한다.
 - ``model-val``: Ultralytics validation plot과 ``result.json``을 ``--out`` 아래 저장한다.
 
 확인 목적:
-- model-check는 실전 추론 방식 그대로 실행한다. overview=full-frame BEV,
-  UXO=SAHI, facility=설정된 full_frame/SAHI를 결과 JSON에 명시한다.
+- model-check는 실전 추론 방식 그대로 실행한다. overview=BEV FA ROI 6-crop batch
+  classification, UXO=SAHI, facility=설정된 full_frame/SAHI를 결과 JSON에 명시한다.
 - model-val은 base YOLO 자체의 precision/recall/mAP를 확인하며 SAHI를 사용하지 않는다.
 """
 
@@ -75,7 +75,15 @@ def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
             "fallback_mode": facility.get("fallback_mode", "center_crop"),
             "fallback_center_crop_ratio": facility.get("fallback_center_crop_ratio", 0.60),
         }
-    return {"mode": "full_frame_bev", "sahi": None}
+    if task == "overview_fire":
+        overview_fire = event.get("overview_fire", {})
+        return {
+            "mode": "bev_facility_roi_batch_classification",
+            "sahi": None,
+            "roi_size_cm": overview_fire.get("roi_size_cm", [80, 80]),
+            "batch_size": overview_fire.get("batch_size", 6),
+        }
+    return {"mode": "full_frame", "sahi": None}
 
 
 def _default_out(command: str, task: str) -> Path:
@@ -158,7 +166,7 @@ def _expected_names(config: dict[str, Any], task: str) -> list[str]:
 
 def run_model_val(args: argparse.Namespace) -> int:
     config = load_all_configs(args.config)
-    if args.task == "facility_condition":
+    if args.task in {"overview_fire", "facility_condition"}:
         if not args.data.is_dir():
             raise FileNotFoundError(f"classification dataset root not found: {args.data}")
         val_root = args.data / "val"
@@ -209,7 +217,11 @@ def run_model_val(args: argparse.Namespace) -> int:
         "task": args.task,
         "model": str(model_path),
         "data": str(args.data),
-        "validation_strategy": "ultralytics_full_frame_dataset_validation_no_sahi",
+        "validation_strategy": (
+            "ultralytics_classification_dataset_validation"
+            if args.task in {"overview_fire", "facility_condition"}
+            else "ultralytics_full_frame_dataset_validation_no_sahi"
+        ),
         "mission_inference_strategy": inference_strategy(config, args.task),
         "metrics": metrics,
         "save_dir": str(getattr(result, "save_dir", out_dir / "ultralytics_val")),
