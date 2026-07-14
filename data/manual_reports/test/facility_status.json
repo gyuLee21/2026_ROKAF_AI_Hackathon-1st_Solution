@@ -1,0 +1,29 @@
+{
+  "mission_code": "ZTK6YTZL",
+  "facility_status": [
+    {
+      "zone": "FA-01",
+      "status": "normal"
+    },
+    {
+      "zone": "FA-02",
+      "status": "normal"
+    },
+    {
+      "zone": "FA-03",
+      "status": "destroy"
+    },
+    {
+      "zone": "FA-04",
+      "status": "destroy"
+    },
+    {
+      "zone": "FA-05",
+      "status": "fire"
+    },
+    {
+      "zone": "FA-06",
+      "status": "fire"
+    }
+  ]
+}

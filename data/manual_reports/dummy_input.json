@@ -1,0 +1,18 @@
+{
+  "mission_code": "ZTK6YTZL",
+  "craters": [
+    {"zone": "TW-A1", "size": "small"}
+  ],
+  "facilities": {
+    "FA-01": "normal",
+    "FA-02": "normal",
+    "FA-03": "normal",
+    "FA-04": "normal",
+    "FA-05": "normal",
+    "FA-06": "normal"
+  },
+  "uxos": [
+    {"zone": "TW-B1", "type": "cluster"}
+  ],
+  "report": ""
+}
