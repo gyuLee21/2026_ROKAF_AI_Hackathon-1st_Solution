@@ -4,6 +4,7 @@ PyYAML==6.0.3
 requests==2.34.2
 jsonschema==4.26.0
 python-dotenv==1.2.2
+tzdata==2026.3
 ultralytics==8.4.90
 torch==2.12.1
 torchvision==0.27.1
