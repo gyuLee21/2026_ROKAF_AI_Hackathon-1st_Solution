@@ -1,0 +1,29 @@
+{
+  "updated_at": "2026-07-15",
+  "models": {
+    "facility_building": {
+      "task": "detect",
+      "classes": [
+        "building"
+      ],
+      "path": "models/facility_building/best.pt",
+      "size_bytes": 5368965,
+      "sha256": "35eaf3582e43986f162633ef4b845ade9f1f33675055219bc278e5dae243d3f3",
+      "dataset_manifest": "data/datasets/facility_building/dataset_manifest.json",
+      "imgsz": 640
+    },
+    "facility_condition": {
+      "task": "classify",
+      "classes": [
+        "damage",
+        "normal"
+      ],
+      "path": "models/facility_condition/best.pt",
+      "size_bytes": 3186754,
+      "sha256": "5a2fdbfa18a2d7655b161514e8dde8f7a9abf984918d6adc4f0fd4b2163cfcbd",
+      "dataset_manifest": "data/datasets/facility_condition/dataset_manifest.json",
+      "imgsz": 512,
+      "test_accuracy_top1": 1.0
+    }
+  }
+}
