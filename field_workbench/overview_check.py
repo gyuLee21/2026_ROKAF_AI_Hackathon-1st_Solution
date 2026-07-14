@@ -16,10 +16,32 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 from pathlib import Path
 
 from field_workbench.common import create_context, load_processed_image, make_aruco_estimator, make_overview_builder, save_result
 from field_workbench.visualization import annotate_aruco, overlay_zones, save, side_by_side
+
+
+_GENERATED_FILES = (
+    "01_original.jpg",
+    "02_preprocessed.jpg",
+    "03_aruco_markers.jpg",
+    "04_bev_zones.jpg",
+    "05_before_after.jpg",
+    "result.json",
+)
+
+
+def _clear_previous_outputs(out_dir: Path) -> None:
+    """Remove only artifacts owned by overview-check from a prior run."""
+    for name in _GENERATED_FILES:
+        (out_dir / name).unlink(missing_ok=True)
+    bev_dir = out_dir / "bev"
+    if bev_dir.is_symlink():
+        bev_dir.unlink()
+    elif bev_dir.is_dir():
+        shutil.rmtree(bev_dir)
 
 
 def register(subparsers) -> None:
@@ -32,6 +54,7 @@ def register(subparsers) -> None:
 
 def run(args: argparse.Namespace) -> int:
     context = create_context("overview_check", args.config, args.out)
+    _clear_previous_outputs(context.out_dir)
     raw, image = load_processed_image(context, args.image)
     estimator = make_aruco_estimator(context)
     builder = make_overview_builder(context)

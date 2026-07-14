@@ -90,3 +90,15 @@ def test_standalone_aruco_estimator_uses_same_outer_corner_policy(monkeypatch):
 def test_mission_config_enables_outer_corner_mode():
     config = load_all_configs("configs/mission.yaml")
     assert config["event_pipeline"]["overview"]["use_marker_corners"] is True
+
+
+def test_mission_field_map_matches_venue_marker_layout():
+    config = load_all_configs("configs/mission.yaml")
+    points = config["field_map"]["aruco_world_points"]
+
+    assert points == {
+        1: [0, 0],
+        2: [500, 0],
+        3: [0, 400],
+        4: [500, 400],
+    }

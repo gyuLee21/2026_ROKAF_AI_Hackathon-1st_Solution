@@ -214,8 +214,8 @@ def test_overview_check_writes_marker_bev_and_before_after_artifacts(tmp_path: P
     placements = {
         1: (60, 60),
         2: (860, 60),
-        3: (860, 660),
-        4: (60, 660),
+        3: (60, 660),
+        4: (860, 660),
     }
     for marker_id, (x, y) in placements.items():
         marker = cv2.aruco.generateImageMarker(dictionary, marker_id, 80)
@@ -237,6 +237,11 @@ def test_overview_check_writes_marker_bev_and_before_after_artifacts(tmp_path: P
         encoding="utf-8",
     )
     out_dir = tmp_path / "overview_result"
+    out_dir.mkdir()
+    (out_dir / "04_bev_zones.jpg").write_bytes(b"stale")
+    stale_bev_dir = out_dir / "bev"
+    stale_bev_dir.mkdir()
+    (stale_bev_dir / "stale.jpg").write_bytes(b"stale")
     args = argparse.Namespace(image=image_path, config=str(config_path), out=out_dir)
 
     assert overview_check.run(args) == 0
@@ -244,6 +249,7 @@ def test_overview_check_writes_marker_bev_and_before_after_artifacts(tmp_path: P
     assert (out_dir / "03_aruco_markers.jpg").is_file()
     assert (out_dir / "04_bev_zones.jpg").is_file()
     assert (out_dir / "05_before_after.jpg").is_file()
+    assert not (stale_bev_dir / "stale.jpg").exists()
     report = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))
     assert report["ok"] is True
     assert report["detected_marker_ids"] == [1, 2, 3, 4]
