@@ -36,13 +36,22 @@ def test_facility_crop_preparer_matches_largest_bbox_policy(tmp_path: Path):
     manifest_path = FacilityCropDatasetPreparer(config, detector).prepare(source, output)
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["image_count"] == 4
+    assert manifest["source_image_count"] == 4
+    assert manifest["crop_count"] == 8
+    assert manifest["image_count"] == 8
     assert manifest["fallback_count"] == 0
+    assert manifest["bbox_margin_ratio"] == 0.0
+    assert manifest["additional_crop_confidence"] == 0.95
+    assert manifest["max_crops_per_image"] == 2
     assert manifest["records"][0]["selected_bbox"] == [10.0, 20.0, 90.0, 80.0]
-    crop = cv2.imread(str(output / "train" / "damage" / "train_damage.png"))
-    assert crop.shape[:2] == (96, 96)
+    assert manifest["records"][0]["crop_bbox"] == [10.0, 20.0, 90.0, 80.0]
+    assert manifest["records"][0]["selection_reason"] == "largest_area"
+    assert manifest["records"][1]["selected_bbox"] == [50.0, 40.0, 70.0, 60.0]
+    assert manifest["records"][1]["selection_reason"] == "additional_high_confidence"
+    crop = cv2.imread(str(output / "train" / "damage" / "train_damage__crop01.png"))
+    assert crop.shape[:2] == (80, 80)
     assert manifest["classification_input_mode"] == "square_pad"
-    assert manifest["records"][0]["classification_padding_ltrb"] == [0, 12, 0, 12]
+    assert manifest["records"][0]["classification_padding_ltrb"] == [0, 10, 0, 10]
 
 
 def test_facility_crop_preparer_uses_center_fallback(tmp_path: Path):
@@ -57,7 +66,7 @@ def test_facility_crop_preparer_uses_center_fallback(tmp_path: Path):
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["fallback_count"] == 4
-    crop = cv2.imread(str(output / "val" / "normal" / "val_normal.png"))
+    crop = cv2.imread(str(output / "val" / "normal" / "val_normal__crop01.png"))
     assert crop.shape[:2] == (72, 72)
 
 
@@ -83,6 +92,46 @@ def test_facility_crop_preparer_supports_unlabeled_two_stage_workflow(tmp_path: 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["mode"] == "unlabeled"
     assert manifest["image_count"] == 1
-    assert (output / "unlabeled" / "closeup_01.png").is_file()
+    assert manifest["source_image_count"] == 1
+    assert manifest["crop_count"] == 1
+    assert (output / "raw" / "closeup_01__crop01.png").is_file()
+    assert not (output / "train").exists()
+    assert not (output / "val").exists()
+    assert not (output / "test").exists()
     assert manifest["records"][0]["class_name"] is None
     assert manifest["records"][0]["split"] is None
+
+
+def test_unlabeled_output_flattens_source_splits_into_one_raw_folder(tmp_path: Path):
+    source = tmp_path / "detector_dataset"
+    for split in ("train", "valid", "test"):
+        image_path = source / split / "images" / f"{split}.jpg"
+        image_path.parent.mkdir(parents=True, exist_ok=True)
+        assert cv2.imwrite(str(image_path), np.zeros((100, 120, 3), dtype=np.uint8))
+    output = tmp_path / "dataset3_damage_only"
+    config = load_all_configs("configs/mission.yaml")
+    config["event_pipeline"]["preprocessing"]["undistort_enabled"] = False
+    detector = SimpleNamespace(
+        predict_raw=lambda image, name: [
+            RawDetection("building", 0.80, (0.0, 0.0, 100.0, 90.0)),
+            RawDetection("building", 0.97, (10.0, 10.0, 50.0, 50.0)),
+        ]
+    )
+
+    manifest_path = FacilityCropDatasetPreparer(config, detector).prepare_unlabeled(
+        source,
+        output,
+    )
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["source_image_count"] == 3
+    assert manifest["crop_count"] == 6
+    outputs = sorted(path.relative_to(output).as_posix() for path in (output / "raw").glob("*.png"))
+    assert outputs == [
+        "raw/test__images__test__crop01.png",
+        "raw/test__images__test__crop02.png",
+        "raw/train__images__train__crop01.png",
+        "raw/train__images__train__crop02.png",
+        "raw/valid__images__valid__crop01.png",
+        "raw/valid__images__valid__crop02.png",
+    ]

@@ -7,6 +7,8 @@ from bda_pipeline.detectors.facility_crop import (
     expand_bbox_with_margin,
     make_center_crop_bbox,
     pad_image_to_square,
+    select_building_bboxes_for_condition_dataset,
+    select_center_nearest_building_bbox,
     select_largest_building_bbox,
 )
 
@@ -37,6 +39,70 @@ def test_bbox_tie_uses_confidence_then_original_order():
     assert selected[0] is detections[1]
 
 
+def test_center_containing_bbox_wins_over_larger_off_center_bbox():
+    detections = [
+        RawDetection("building", 0.70, (40.0, 40.0, 60.0, 60.0)),
+        RawDetection("building", 0.99, (0.0, 0.0, 35.0, 95.0)),
+    ]
+
+    selected = select_center_nearest_building_bbox(detections, 100, 100)
+
+    assert selected is not None
+    assert selected[0] is detections[0]
+    assert selected[1] == (40.0, 40.0, 60.0, 60.0)
+
+
+def test_nearest_bbox_area_wins_when_no_bbox_contains_image_center():
+    detections = [
+        RawDetection("building", 0.99, (0.0, 0.0, 20.0, 20.0)),
+        RawDetection("building", 0.70, (60.0, 45.0, 80.0, 65.0)),
+    ]
+
+    selected = select_center_nearest_building_bbox(detections, 100, 100)
+
+    assert selected is not None
+    assert selected[0] is detections[1]
+
+
+def test_center_selection_tie_uses_confidence_then_area_then_order():
+    detections = [
+        RawDetection("building", 0.80, (40.0, 40.0, 60.0, 60.0)),
+        RawDetection("building", 0.90, (45.0, 45.0, 55.0, 55.0)),
+        RawDetection("building", 0.90, (45.0, 45.0, 55.0, 55.0)),
+    ]
+
+    selected = select_center_nearest_building_bbox(detections, 100, 100)
+
+    assert selected is not None
+    assert selected[0] is detections[1]
+
+
+def test_condition_dataset_selects_largest_plus_best_high_confidence_box():
+    detections = [
+        RawDetection("building", 0.80, (0.0, 0.0, 80.0, 80.0)),
+        RawDetection("building", 0.96, (10.0, 10.0, 30.0, 30.0)),
+        RawDetection("building", 0.99, (40.0, 40.0, 60.0, 60.0)),
+    ]
+
+    selected = select_building_bboxes_for_condition_dataset(detections, 100, 100)
+
+    assert len(selected) == 2
+    assert selected[0][0] is detections[0]
+    assert selected[1][0] is detections[2]
+
+
+def test_condition_dataset_keeps_only_largest_when_other_confidence_is_low():
+    detections = [
+        RawDetection("building", 0.99, (0.0, 0.0, 80.0, 80.0)),
+        RawDetection("building", 0.94, (10.0, 10.0, 30.0, 30.0)),
+    ]
+
+    selected = select_building_bboxes_for_condition_dataset(detections, 100, 100)
+
+    assert len(selected) == 1
+    assert selected[0][0] is detections[0]
+
+
 def test_margin_is_clipped_to_image_edges():
     assert expand_bbox_with_margin((0.0, 10.0, 50.0, 60.0), 0.10, 100, 80) == (
         0.0,
@@ -64,6 +130,7 @@ def test_invalid_or_invisible_boxes_are_ignored():
     ]
 
     assert select_largest_building_bbox(detections, 100, 100) is None
+    assert select_center_nearest_building_bbox(detections, 100, 100) is None
 
 
 def test_variable_ratio_crop_is_square_padded_without_distortion():

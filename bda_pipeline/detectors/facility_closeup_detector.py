@@ -21,7 +21,7 @@ from bda_pipeline.detectors.facility_crop import (
     crop_image_by_bbox,
     expand_bbox_with_margin,
     make_center_crop_bbox,
-    select_largest_building_bbox,
+    select_center_nearest_building_bbox,
 )
 from bda_pipeline.detectors.image_classifier import YoloImageClassifier
 from bda_pipeline.detectors.ultralytics_runtime import ResidentUltralyticsModel
@@ -172,17 +172,21 @@ class FacilityCloseupDetector:
         *,
         building_detector: FacilityBuildingDetector,
         condition_classifier: FacilityConditionClassifier,
-        bbox_margin_ratio: float = 0.10,
+        selection_policy: str = "center_nearest",
+        bbox_margin_ratio: float = 0.0,
         fallback_mode: str = "center_crop",
         fallback_center_crop_ratio: float = 0.60,
         logger: logging.Logger | None = None,
     ):
         self.building_detector = building_detector
         self.condition_classifier = condition_classifier
+        self.selection_policy = str(selection_policy).strip().lower()
         self.bbox_margin_ratio = float(bbox_margin_ratio)
         self.fallback_mode = str(fallback_mode).strip().lower()
         self.fallback_center_crop_ratio = float(fallback_center_crop_ratio)
         self.logger = logger or logging.getLogger("bda_pipeline")
+        if self.selection_policy != "center_nearest":
+            raise ValueError("facility selection_policy must be center_nearest")
         if self.bbox_margin_ratio < 0:
             raise ValueError("facility bbox_margin_ratio must be non-negative")
         if self.fallback_mode not in {"center_crop", "full_frame"}:
@@ -201,7 +205,7 @@ class FacilityCloseupDetector:
         detection_started = time.perf_counter()
         candidates = self.building_detector.predict_raw(image, image_name)
         detection_time = time.perf_counter() - detection_started
-        selection = select_largest_building_bbox(candidates, width, height)
+        selection = select_center_nearest_building_bbox(candidates, width, height)
         fallback_used = selection is None
         fallback_reason = "no_building_detection" if fallback_used else None
         if selection is None:
@@ -230,6 +234,7 @@ class FacilityCloseupDetector:
             selected_bbox=selected_bbox or crop_bbox,
             crop_bbox=crop_bbox,
             fallback_used=fallback_used,
+            selection_policy=self.selection_policy,
             classification_padding=classification_padding,
             classification_input_shape=classification_input.shape[:2],
             classification=classification,
@@ -261,6 +266,7 @@ class FacilityCloseupDetector:
         selected_bbox: tuple[float, float, float, float],
         crop_bbox: tuple[float, float, float, float],
         fallback_used: bool,
+        selection_policy: str,
         classification_padding: tuple[int, int, int, int],
         classification_input_shape: tuple[int, int],
         classification: FacilityConditionPrediction | None,
@@ -288,6 +294,7 @@ class FacilityCloseupDetector:
                 "classification_padding_ltrb": classification_padding,
                 "classification_input_shape_hw": classification_input_shape,
                 "fallback_used": fallback_used,
+                "building_selection_policy": selection_policy,
                 "classification_label": classification.label,
                 "classification_probabilities": classification.probabilities,
             },

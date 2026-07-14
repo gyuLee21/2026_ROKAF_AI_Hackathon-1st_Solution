@@ -239,7 +239,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
-       -> bbox 면적이 가장 큰 건물 하나를 선택하고 10% margin crop 생성
+       -> 이미지 중앙을 포함하거나 중앙에 가장 가까운 건물 bbox 하나를 선택하고 그대로 crop 생성
        -> 검출 0개면 이미지 중앙 60% crop 사용
        -> crop을 종횡비 보존 정사각형 padding 처리
        -> padded crop을 YOLO26n-cls normal/damage 2분류에 입력
@@ -351,21 +351,21 @@ manifest의 각 항목은 `image`, `group_id`, `input_space(raw_overview|bev)`, 
 시설 데이터는 다음 두 단계를 섞지 않습니다.
 
 1. Roboflow 등에서 근접 원본에 보이는 모든 건물을 단일 클래스 `building` bbox로 라벨링하고 `facility_building` detector를 먼저 학습합니다.
-2. 학습된 detector로 원본을 추론해 최대 면적 bbox + margin + 정사각형 padding crop을 저장한 뒤, 사람이 그 **crop 자체**를 `damage/normal`로 분류하여 `facility_condition` 데이터셋을 만듭니다.
+2. 학습된 detector로 원본을 추론해 이미지마다 최대 면적 bbox 1개와, 그 bbox를 제외한 confidence 0.95 이상 후보 중 최우선 bbox 1개를 저장합니다. 검출 bbox는 확장하지 않고 정사각형 padding만 적용하며, 사람이 그 **crop 자체**를 `damage/normal`로 분류하여 `facility_condition` 데이터셋을 만듭니다.
 
 아직 정상/파손 라벨을 붙이지 않은 원본에서 2단계 검수용 crop을 만들려면:
 
 ```bash
 python -m bda_pipeline.app.prepare_facility_crops \
-  --source data/labeling/dataset3_damage_only/facility_condition_raw \
+  --source data/datasets/facility_building \
   --mode unlabeled \
-  --out data/labeling/dataset3_damage_only/facility_condition_crops \
+  --out data/labeling/dataset3_damage_only \
   --config configs/mission.yaml
 ```
 
-결과는 `facility_condition_crops/unlabeled/`과 `crop_manifest.json`에 저장됩니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다. 이미 원본 전체 프레임에 정상/파손 폴더 라벨이 있다면 `--mode labeled`로 같은 라벨을 crop에 전달할 수 있지만, 새 현장 데이터는 crop을 보고 직접 라벨링하는 `unlabeled` 흐름을 권장합니다.
+train/valid/test 입력 경로와 무관하게 모든 결과는 `data/labeling/dataset3_damage_only/raw/` 한 폴더에 저장되고, 선택 근거는 `crop_manifest.json`에 기록됩니다. 가장 큰 bbox는 confidence와 무관하게 저장하며, 두 번째 bbox는 confidence 0.95 이상일 때만 저장하므로 원본 한 장당 crop 수는 1~2개입니다. 사람이 crop을 검수해 최종적으로 `data/datasets/facility_condition/{train,val}/{damage,normal}`에 배치합니다.
 
-이 도구는 실전과 같은 원본 이미지 전처리, 단일 클래스 building weight, 최대 면적 선택, margin, fallback, 정사각형 padding을 사용합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 512는 파손의 국소 디테일을 224보다 보존하기 위한 보수적 선택이며, 분류는 한 사진당 batch 1회라 UXO SAHI보다 메모리 영향이 작습니다. 이 값이 절대 최적이라는 뜻은 아니므로 현장 crop으로 384와 512를 비교할 수 있습니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다. 시설 파손 이미지를 붙여 만드는 paste 증강은 사용하지 않습니다.
+학습용 crop 생성기만 데이터 확보를 위해 최대 2개 bbox를 저장합니다. 실제 임무의 `facility_closeup` 파이프라인은 중앙을 포함하는 bbox를 우선하고, 없으면 bbox 영역이 중앙에 가장 가까운 후보 1개만 condition classifier에 전달합니다. 중앙을 포함하는 후보가 여러 개면 bbox 중심 거리, confidence, 면적 순으로 결정합니다. 예를 들어 800x500 crop은 원본 픽셀을 바꾸지 않고 위아래에 여백을 나눠 넣어 800x800으로 만든 뒤 classifier가 512x512로 입력을 맞춥니다. `pad_value: 114`는 검정/흰색보다 경계 대비가 작고 가짜 건물 무늬를 만들지 않는 중립적인 기본값입니다. 학습과 추론은 반드시 같은 padding과 `imgsz`를 사용합니다.
 
 학습 계획만 확인:
 
@@ -433,7 +433,7 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 - `low_alt_hazards`: 원본 이미지 → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
 - `facility_building`: 원본 이미지 → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
-- `facility_closeup`: 원본 이미지 → building 검출 → 최대 면적 bbox → margin crop 또는 중앙 60% fallback → 정사각형 padding → classification
+- `facility_closeup`: 원본 이미지 → building 검출 → 중앙 포함/최근접 bbox crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
 라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 

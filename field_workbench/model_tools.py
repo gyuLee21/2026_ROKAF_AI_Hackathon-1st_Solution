@@ -69,9 +69,10 @@ def inference_strategy(config: dict[str, Any], task: str) -> dict[str, Any]:
     if task == "facility_closeup":
         facility = event.get("facility_closeup", {})
         return {
-            "mode": "building_detect_largest_crop_classify",
+            "mode": "building_detect_center_nearest_crop_classify",
             "sahi": None,
-            "bbox_margin_ratio": facility.get("bbox_margin_ratio", 0.10),
+            "selection_policy": facility.get("selection_policy", "center_nearest"),
+            "bbox_margin_ratio": facility.get("bbox_margin_ratio", 0.0),
             "fallback_mode": facility.get("fallback_mode", "center_crop"),
             "fallback_center_crop_ratio": facility.get("fallback_center_crop_ratio", 0.60),
         }
@@ -319,16 +320,27 @@ def run_model_val(args: argparse.Namespace) -> int:
         for key, value in config.get("class_map", {}).get(args.task, {}).get("classes", {}).items()
     }
     validate_model_class_names(model, expected_mapping, args.task)
-    result = model.val(
-        data=str(args.data),
-        imgsz=int(model_cfg.get("imgsz", 640)),
-        device=str(model_cfg.get("device", "cuda")),
-        half=str(model_cfg.get("precision", "fp32")).lower() == "fp16",
-        project=str(out_dir),
-        name="ultralytics_val",
-        exist_ok=True,
-        plots=True,
-    )
+    val_kwargs: dict[str, Any] = {
+        "data": str(args.data),
+        "imgsz": int(model_cfg.get("imgsz", 640)),
+        "device": str(model_cfg.get("device", "cuda")),
+        "quantize": 16 if str(model_cfg.get("precision", "fp32")).lower() == "fp16" else None,
+        "project": str(out_dir.resolve()),
+        "name": "ultralytics_val",
+        "exist_ok": True,
+        "plots": True,
+    }
+    if args.task == "facility_building":
+        from bda_pipeline.diagnostics.runtime_detection_validator import (
+            facility_building_validator_type,
+        )
+
+        val_kwargs.update(
+            validator=facility_building_validator_type(),
+            batch=1,
+            rect=True,
+        )
+    result = model.val(**val_kwargs)
     metrics = json_safe(getattr(result, "results_dict", {}))
     classification_metrics = None
     if args.task in classification_tasks:
@@ -346,13 +358,22 @@ def run_model_val(args: argparse.Namespace) -> int:
         "validation_strategy": (
             "ultralytics_classification_dataset_validation"
             if args.task in classification_tasks
-            else "ultralytics_full_frame_dataset_validation_no_sahi"
+            else (
+                "runtime_predict_minimum_rectangle_single_image"
+                if args.task == "facility_building"
+                else "ultralytics_full_frame_dataset_validation_no_sahi"
+            )
         ),
         "mission_inference_strategy": inference_strategy(config, args.task),
         "metrics": metrics,
         "classification_breakdown": classification_metrics,
         "save_dir": str(getattr(result, "save_dir", out_dir / "ultralytics_val")),
-        "note": "SAHI/full-frame mission behavior is visually checked with model-check; model-val measures the base YOLO model.",
+        "note": (
+            "facility_building validation mirrors mission predict with batch=1 and minimum "
+            "stride-aligned padding; other detection metrics measure the base YOLO model."
+            if args.task == "facility_building"
+            else "SAHI/full-frame mission behavior is visually checked with model-check; model-val measures the base YOLO model."
+        ),
     }
     report_path = atomic_write_json(out_dir / "result.json", payload)
     print(f"report: {report_path}")
