@@ -1,0 +1,35 @@
+{
+  "task": "facility_building",
+  "format": "yolo_detection",
+  "source": {
+    "provider": "Roboflow",
+    "project": "building-detect-3plrc",
+    "url": "https://universe.roboflow.com/ais-workspace-sj2kp/building-detect-3plrc"
+  },
+  "data_config": "data/datasets/facility_building/data.yaml",
+  "classes": {
+    "0": "building"
+  },
+  "image_count": 270,
+  "bbox_count": 1053,
+  "split_strategy": "image_level_random",
+  "split_seed": null,
+  "split_counts": {
+    "train": {
+      "images": 197,
+      "labels": 197,
+      "bboxes": 773
+    },
+    "valid": {
+      "images": 34,
+      "labels": 34,
+      "bboxes": 128
+    },
+    "test": {
+      "images": 39,
+      "labels": 39,
+      "bboxes": 152
+    }
+  },
+  "note": "The legacy random split seed was not persisted. Rebuild future versions with an explicit manifest seed."
+}

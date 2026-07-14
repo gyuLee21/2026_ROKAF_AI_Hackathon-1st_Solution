@@ -53,6 +53,12 @@ def register(subparsers) -> None:
     validate.add_argument("--task", required=True, choices=VAL_TASKS)
     validate.add_argument("--data", required=True, type=Path)
     validate.add_argument("--config", default="configs/mission.yaml")
+    validate.add_argument(
+        "--split",
+        choices=("val", "test"),
+        default="val",
+        help="dataset split to evaluate",
+    )
     validate.add_argument("--out", type=Path)
     validate.set_defaults(handler=run_model_val)
 
@@ -170,10 +176,12 @@ def run_model_val(args: argparse.Namespace) -> int:
     if args.task in {"overview_fire", "facility_condition"}:
         if not args.data.is_dir():
             raise FileNotFoundError(f"classification dataset root not found: {args.data}")
-        val_root = args.data / "val"
-        if not val_root.is_dir():
-            raise FileNotFoundError(f"classification val directory not found: {val_root}")
-        actual = sorted(path.name for path in val_root.iterdir() if path.is_dir())
+        split_root = args.data / args.split
+        if not split_root.is_dir():
+            raise FileNotFoundError(
+                f"classification {args.split} directory not found: {split_root}"
+            )
+        actual = sorted(path.name for path in split_root.iterdir() if path.is_dir())
     else:
         if not args.data.is_file():
             raise FileNotFoundError(f"YOLO data.yaml not found: {args.data}")
@@ -207,8 +215,9 @@ def run_model_val(args: argparse.Namespace) -> int:
         "imgsz": int(model_cfg.get("imgsz", 640)),
         "device": str(model_cfg.get("device", "cuda")),
         "quantize": 16 if str(model_cfg.get("precision", "fp32")).lower() == "fp16" else None,
+        "split": args.split,
         "project": str(out_dir.resolve()),
-        "name": "ultralytics_val",
+        "name": f"ultralytics_{args.split}",
         "exist_ok": True,
         "plots": True,
     }
@@ -229,6 +238,7 @@ def run_model_val(args: argparse.Namespace) -> int:
         "task": args.task,
         "model": str(model_path),
         "data": str(args.data),
+        "split": args.split,
         "validation_strategy": (
             "ultralytics_classification_dataset_validation"
             if args.task in {"overview_fire", "facility_condition"}
@@ -240,7 +250,9 @@ def run_model_val(args: argparse.Namespace) -> int:
         ),
         "mission_inference_strategy": inference_strategy(config, args.task),
         "metrics": metrics,
-        "save_dir": str(getattr(result, "save_dir", out_dir / "ultralytics_val")),
+        "save_dir": str(
+            getattr(result, "save_dir", out_dir / f"ultralytics_{args.split}")
+        ),
         "note": (
             "facility_building validation mirrors mission predict with batch=1 and minimum "
             "stride-aligned padding; other detection metrics measure the base YOLO model."

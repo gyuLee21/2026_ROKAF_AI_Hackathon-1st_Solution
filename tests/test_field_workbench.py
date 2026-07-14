@@ -42,6 +42,22 @@ def test_workbench_cli_exposes_independent_commands():
         assert command in help_text
 
 
+def test_model_val_accepts_explicit_test_split():
+    args = build_parser().parse_args(
+        [
+            "model-val",
+            "--task",
+            "facility_condition",
+            "--data",
+            "data/datasets/facility_condition",
+            "--split",
+            "test",
+        ]
+    )
+
+    assert args.split == "test"
+
+
 def test_each_workbench_command_documents_inputs_outputs_and_purpose():
     for module in (
         train,

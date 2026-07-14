@@ -1,0 +1,2074 @@
+{
+  "tool": "bda_pipeline.app.prepare_facility_condition_dataset",
+  "created_at": "2026-07-14T23:45:26.067826+00:00",
+  "source": "data/labeling/dataset3_damage_only/labeled",
+  "output": "data/datasets/facility_condition",
+  "classes": [
+    "damage",
+    "normal"
+  ],
+  "seed": 42,
+  "ratios": {
+    "train": 0.7,
+    "val": 0.15,
+    "test": 0.15
+  },
+  "image_count": 291,
+  "class_counts": {
+    "damage": 159,
+    "normal": 132
+  },
+  "split_counts": {
+    "train": {
+      "damage": 111,
+      "normal": 92
+    },
+    "val": {
+      "damage": 24,
+      "normal": 20
+    },
+    "test": {
+      "damage": 24,
+      "normal": 20
+    }
+  },
+  "records": [
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0008__crop01_png.rf.dh8Qfg8liA034bOP9HRZ.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0008__crop01_png.rf.dh8Qfg8liA034bOP9HRZ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "57a0ef4d5c764593d688429d94f1f63722c6429fdb349373610be3a8470fbed1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0020__crop01_png.rf.JaKrXrJeQFlFDx8jUPiu.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0020__crop01_png.rf.JaKrXrJeQFlFDx8jUPiu.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "56c89cdaa96e9dda4c0e6a6f1ab5096463434311f4cf1f1ae7138425c496ba35"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0002__crop01_png.rf.vV5FCJjsXu1dmPXeY7JV.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0002__crop01_png.rf.vV5FCJjsXu1dmPXeY7JV.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "944c81f93c1d94810ea9aa1ba53011d8dab5fa2a662ce8a084225bdb6722afba"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714152300_0072_D_MP4-0015__crop01_png.rf.vzBToXuJR1OoSgmOeN8K.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714152300_0072_D_MP4-0015__crop01_png.rf.vzBToXuJR1OoSgmOeN8K.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "4bda40e932738e123a6d891b24a496113a2229195bb177c1be302415e38b9283"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151606_0059_D_MP4-0015__crop01_png.rf.fMZOETbt944tQx6gEslz.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151606_0059_D_MP4-0015__crop01_png.rf.fMZOETbt944tQx6gEslz.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "4698188cb9a1b8e7a3b1a24742910b3735625a5f01997c592f741da9e636bac0"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0014__crop01_png.rf.bETk6EKaJZAwmf2BzaTC.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0014__crop01_png.rf.bETk6EKaJZAwmf2BzaTC.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "3bfc4634a41f19970ccd61c79dd8940aadaf1eb47e9cd7392799daf1b0c5bcd0"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0009__crop01_png.rf.QHu3xvMY2rIAIwdqHWaZ.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0009__crop01_png.rf.QHu3xvMY2rIAIwdqHWaZ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "5cc600a0cb033d50c41cc1020abe98999e5be67d8cb6e8a93ecf593c2c91269a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0017__crop01_png.rf.I9YUUqRwOPdfoyACRh1H.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0017__crop01_png.rf.I9YUUqRwOPdfoyACRh1H.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "88471dfc9209465be8fce42cb8b9ead515d3186c6456638c4dd4cd7928d7d83d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0013__crop01_png.rf.0eHKUzCH9erIfJlGG7wy.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0013__crop01_png.rf.0eHKUzCH9erIfJlGG7wy.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "1fa6f5817d25b9c25b35a7c8ab660c2bb39584826b0f725b9b1352967699855e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0015__crop01_png.rf.B8BncDZqooWtrdATClUv.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0015__crop01_png.rf.B8BncDZqooWtrdATClUv.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "c5879ee564354e719dbeb2fb70917b01cee5e36cd500a2e9f7c8a5fe6b0c1735"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151659_0061_D_MP4-0001__crop01_png.rf.TS52YDQgsfW01A3jHwdT.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151659_0061_D_MP4-0001__crop01_png.rf.TS52YDQgsfW01A3jHwdT.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "061c05abd13d775dbd6090bdf672a55cc33bf2b41fe9c60f9d6c810a698e06d9"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0009__crop01_png.rf.uXiHBdLf8w9mvtE9tcAk.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0009__crop01_png.rf.uXiHBdLf8w9mvtE9tcAk.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "4223c280e7db667116265c2c906587ca76e580e983cb58e9760b7706b43a000c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151821_0064_D_MP4-0004__crop01_png.rf.xQb1zZNz5PbMhgbYal9V.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151821_0064_D_MP4-0004__crop01_png.rf.xQb1zZNz5PbMhgbYal9V.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "05ff3f502ff34fbfc99ef46f82ee653901ad4dc0b369689a70f3075fed8c0088"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0019__crop01_png.rf.lEdQ3HRMZzYrJ4MfyQGl.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0019__crop01_png.rf.lEdQ3HRMZzYrJ4MfyQGl.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "6ef8c7e534af8221ed1c8aa3546fde19905b04559da0245413961b6cde575f2d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0010__crop01_png.rf.ZOmn9YiTjxii5ABwFBIE.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0010__crop01_png.rf.ZOmn9YiTjxii5ABwFBIE.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "9e89b5d835eb4b1464ae5879e1ae295bef0c546bcd93eb53afd3a437db3d2c71"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0006__crop01_png.rf.ipubgl4RBOC9sHFmNNko.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0006__crop01_png.rf.ipubgl4RBOC9sHFmNNko.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "b83e73bec5fa31277e5b01eb837406255bd923e606c422eacb44f8662b0bb266"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0001__crop01_png.rf.hBpwwODpIEPbObu47s8x.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0001__crop01_png.rf.hBpwwODpIEPbObu47s8x.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "80d228146702e429f3fc0cf1a451740d850832f9a744f68084490454571e678b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0018__crop01_png.rf.thDDKS1d2khJENNZhQp3.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0018__crop01_png.rf.thDDKS1d2khJENNZhQp3.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "0d8ed3d804e565b42d9da89ae5a204d1bf02d632a3cca883f8ad5d57374ece1b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0017__crop01_png.rf.D8PbeKEujddSLTX0DIgu.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0017__crop01_png.rf.D8PbeKEujddSLTX0DIgu.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "a3e29ac7574822516cbbc62aa8543811e71d8951ae7948c4fdda9197037e7d6d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0008__crop01_png.rf.QI9OPDAidVgXWmEVfA1g.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0008__crop01_png.rf.QI9OPDAidVgXWmEVfA1g.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "08a5df250c44f1c7c6318cca541e9b4017127b185e3081454e636b0977532c69"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151755_0063_D_MP4-0018__crop01_png.rf.Qm4uK7qfUeXBJnb580M4.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151755_0063_D_MP4-0018__crop01_png.rf.Qm4uK7qfUeXBJnb580M4.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "757219d2353f71e2c5c4d2def7f8243dbca8376846ab444f9edbc7152f4312d2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0023__crop01_png.rf.wP7BD75lHBinbImxiVz0.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0023__crop01_png.rf.wP7BD75lHBinbImxiVz0.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "17819c5be2b31594739983dae126d2c8fa2307a05c5a924723ae43b8573b1cd2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0005__crop01_png.rf.TmIlS0BoWdCAvxYMxevo.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0005__crop01_png.rf.TmIlS0BoWdCAvxYMxevo.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "5913f6af53d352c71fb69d28d68b3c6b0c68eeeaea7502f486913540c2a16f9f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0007__crop01_png.rf.a1pY0rrb06UT2Yfm6LUa.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0007__crop01_png.rf.a1pY0rrb06UT2Yfm6LUa.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "c45934c386b4d1e472cf8e2dcb36f10553a74ef952fe018f63639571b2fe7071"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0003__crop01_png.rf.Rcg87a9ewx2ANIZrSeCa.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0003__crop01_png.rf.Rcg87a9ewx2ANIZrSeCa.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "2294bf5501250efe37765fa4de66477444179f78be14c8f26ab9a8934469d5b9"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0020__crop01_png.rf.dSP4RDPfHlVu7VOyNGyH.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0020__crop01_png.rf.dSP4RDPfHlVu7VOyNGyH.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "4545683f72ade45e47b032bcd96d8d63e636fbf43289216a79a7bef6ac783f69"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0004__crop01_png.rf.0nn96ez7XYSA3ZNMpkkq.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0004__crop01_png.rf.0nn96ez7XYSA3ZNMpkkq.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "90758f91c09edbb0a720dd3287855c8b2dfa544bff529a050d7e9488e8e76e68"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151606_0059_D_MP4-0006__crop01_png.rf.9QhuKzBORfi8Wmy4MYU3.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151606_0059_D_MP4-0006__crop01_png.rf.9QhuKzBORfi8Wmy4MYU3.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "decba012c58edca72d743ebd58d4306546c27a2ac8e482ba30df47ee8fdd5a91"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0017__crop01_png.rf.ssZSrGXXRfzwUzsy7NVS.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0017__crop01_png.rf.ssZSrGXXRfzwUzsy7NVS.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "a652518b19b8b78c5187c433a18f113c557afeed123bc6edabd1a19b7ee35e17"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714152300_0072_D_MP4-0001__crop01_png.rf.qjvD6cU2NwtB5y12AIqT.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714152300_0072_D_MP4-0001__crop01_png.rf.qjvD6cU2NwtB5y12AIqT.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "e748a77c48b6d2ae68ab6326b22605ba06955d9f300e5a753a00cf0fb8b5d9bf"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151821_0064_D_MP4-0018__crop01_png.rf.y65Slv6GuXcwMgseji2v.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151821_0064_D_MP4-0018__crop01_png.rf.y65Slv6GuXcwMgseji2v.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "56ba705a23064cb0db6a1b718342dcb73629f89faf8ab70f7e44cd416f8776f8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151606_0059_D_MP4-0012__crop01_png.rf.u95fw9zPAzjVPEF065z4.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151606_0059_D_MP4-0012__crop01_png.rf.u95fw9zPAzjVPEF065z4.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "d725521ed3b793845227bbc8cf438eb161fbb16e931c1945ccaf34a1d49d507a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0013__crop01_png.rf.uZfjlKlqwi09dpFrvUaZ.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0013__crop01_png.rf.uZfjlKlqwi09dpFrvUaZ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "b8fd05812607a8602730c476c13d34911ff77855ff4f66ca7beab22e29949cea"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0004__crop01_png.rf.LjGMsS9BIJNpNGgjLZkG.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0004__crop01_png.rf.LjGMsS9BIJNpNGgjLZkG.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "970dc67f9afa4913150070318097f930d6b19cfe75597444c5e70427c91229f3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0015__crop01_png.rf.MFDnmwCbP0QmHv33WGid.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0015__crop01_png.rf.MFDnmwCbP0QmHv33WGid.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "248e2f2c3d4ef6acbc1ac076f14fbbc10e36214d6e3e51a01113478b87922100"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0019__crop01_png.rf.icmymwF5GYmrcD88ACja.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0019__crop01_png.rf.icmymwF5GYmrcD88ACja.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "3147b520bf13e310f65e0e97402cd2e62485a8c30b22665578e31c00a612b62e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151735_0062_D_MP4-0002__crop01_png.rf.SMnZLt0eqJuQj16JKlwY.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151735_0062_D_MP4-0002__crop01_png.rf.SMnZLt0eqJuQj16JKlwY.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "331d2f48c2f9bd8f22f7bdde7e7bcdac4d0d2c98361add8d98ce9e03a000fe35"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0003__crop01_png.rf.ATq3ndDWAi8rMdOeUstd.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0003__crop01_png.rf.ATq3ndDWAi8rMdOeUstd.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "6e88c1f5cd64051ea71bbc21a5635c75a98db5df6a7ed21b7167415342839f9c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0015__crop01_png.rf.5YpOWV8XWC7Vc1SkdHE6.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0015__crop01_png.rf.5YpOWV8XWC7Vc1SkdHE6.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "ccc2c98f1ca00904a82aff89c66c50f1a4b9fd5a879cf06e28ae17bfa66369f1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151659_0061_D_MP4-0019__crop01_png.rf.C80Cfi4CARpZmmMTNdAJ.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151659_0061_D_MP4-0019__crop01_png.rf.C80Cfi4CARpZmmMTNdAJ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "3c25b98c9efa90adab438706ec38e8c4ed44a903c541d220c29136d915962219"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0018__crop01_png.rf.c343ZNIGKLIEpK1H5KUQ.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0018__crop01_png.rf.c343ZNIGKLIEpK1H5KUQ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "7a78d776a0cb738d1aee45e520818743d580d5159ba24ee909cc843a7da5d84d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714152300_0072_D_MP4-0018__crop01_png.rf.SBnjc6gfemd4jtjDJzpZ.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714152300_0072_D_MP4-0018__crop01_png.rf.SBnjc6gfemd4jtjDJzpZ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "e854ddcb2751a04fe059736ed11a8b33f66a162405d9c8190414fa078a622c6e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0010__crop01_png.rf.YlfZ02nUpYYzJ6HsMyfF.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0010__crop01_png.rf.YlfZ02nUpYYzJ6HsMyfF.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "b17c2528299cc6fc0da0b9e07625c044f5f7b7e5294540839eeb408d0d7dfa9c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0011__crop01_png.rf.cyOvd99HvprflMztz0L3.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0011__crop01_png.rf.cyOvd99HvprflMztz0L3.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "b3a1dd23d282b681a670b837b71316da76c898d15b0fadf777f3b10eb7d26bf4"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0013__crop01_png.rf.f1qiQL6NkCTTEHB6al3x.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0013__crop01_png.rf.f1qiQL6NkCTTEHB6al3x.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "d9887eb3e33f6c67a6e0b2bd3daad101ae0d7942813e1706c51d213a349de1f5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0013__crop01_png.rf.1xDhoqfIx7rfpJS01yLP.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0013__crop01_png.rf.1xDhoqfIx7rfpJS01yLP.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "abdd6e3399e751a2d89725db717c5e00ae4aa75541c23f6fb717a4eb752d3551"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0005__crop01_png.rf.OXjpFocTvkKVlyHsENaa.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0005__crop01_png.rf.OXjpFocTvkKVlyHsENaa.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "6bc10752c5222a110e40c2835cc8fed5baf9f2aeb776507f768673be044efa77"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0016__crop01_png.rf.6VsXJjwWWuuymK1oZn8r.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0016__crop01_png.rf.6VsXJjwWWuuymK1oZn8r.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "47d2e0333f8a7728449b05f8a28620028f7d9b0918e8364fd3ba41b55b25b75f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0011__crop01_png.rf.3hksG0tlen265SFP424K.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0011__crop01_png.rf.3hksG0tlen265SFP424K.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "3a75738e4c753ce652724fa142d57e1c9300985192b85f00de2f261923ba7ac0"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0017__crop01_png.rf.k5RsyYwsseaWC90dGGpZ.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0017__crop01_png.rf.k5RsyYwsseaWC90dGGpZ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "708c7aacf260190ae303c75c55c48d0c123a35ea386cc3e2f08570495b1d79df"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0012__crop01_png.rf.6uNzkjA2m4BvxxhDif0W.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0012__crop01_png.rf.6uNzkjA2m4BvxxhDif0W.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "ec6e3582c36cd1b222a17df688c3bd50486746901de9d5f3cf2029d0cbed9aeb"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0020__crop01_png.rf.hLI8NSgZDzAxdCZxN0MQ.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0020__crop01_png.rf.hLI8NSgZDzAxdCZxN0MQ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "3027e24d8d62cd24c539df4eedfd7d2d4873a7853bda40598e70dd2fee9d0a81"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151633_0060_D_MP4-0006__crop01_png.rf.OmmOzJPI65IrQMefOupp.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151633_0060_D_MP4-0006__crop01_png.rf.OmmOzJPI65IrQMefOupp.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "1bded4d352c55eb3a92eb1e18332b6fc021213ac745f971c8d5d55e63c0ace3c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151633_0060_D_MP4-0003__crop01_png.rf.zF6VzsrFl938E9TLmjgW.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151633_0060_D_MP4-0003__crop01_png.rf.zF6VzsrFl938E9TLmjgW.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "0c9d70c2b608a72584c9678e851c2d77cd0807eb036e95733baa53a9ffea14da"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0006__crop01_png.rf.JlnaHIzK0pUNiCCJMaCc.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0006__crop01_png.rf.JlnaHIzK0pUNiCCJMaCc.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "f92fab784e13c80667159a74793c2645a8627d8e6c6c630982aa1827a498b288"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0004__crop01_png.rf.Ofz86z3OXlpHnHNvXVYN.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0004__crop01_png.rf.Ofz86z3OXlpHnHNvXVYN.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "c15ebea51abd7fc30096417883d347d94858a308ac60f5987b62f2a824b0875a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0014__crop01_png.rf.CDcuC5zP9TFI8jl4gvcl.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0014__crop01_png.rf.CDcuC5zP9TFI8jl4gvcl.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "90d369ed36f758542886fa011c29f666079a466a9a586222f7b325e17a4d85ec"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0001__crop01_png.rf.R0i7nvloS8by82OhSZAn.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0001__crop01_png.rf.R0i7nvloS8by82OhSZAn.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "a9ac04be1ef59fc46ccbe884e8545c7302fe98510063d9830db0b51b4e5ebb23"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0003__crop01_png.rf.XKEmTFPNx5lwB6eVNP8r.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0003__crop01_png.rf.XKEmTFPNx5lwB6eVNP8r.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "e06c98983fc10aeaf9de3e1b5d623426b9be5459051cc4126584eb876d6627e8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0019__crop01_png.rf.TKJVYk3lyG8gdXyfXjbs.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0019__crop01_png.rf.TKJVYk3lyG8gdXyfXjbs.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "f880efb3b7db60a678ce03bb83bbd6f4c0555153dcfeadcb74ff088ebb610070"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151755_0063_D_MP4-0005__crop01_png.rf.PPID8mGo0umGC7ye1822.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151755_0063_D_MP4-0005__crop01_png.rf.PPID8mGo0umGC7ye1822.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "7c9dccfba988e1618a8a9d1cc9d05ce9f5d3f0f67b0f5feec4aa1013c44c4fb8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0007__crop01_png.rf.qNuOaTaC9Mg5dUqn0Zys.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0007__crop01_png.rf.qNuOaTaC9Mg5dUqn0Zys.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "99870f06319445d01583de4c6d1cbd4a9569540e4b2e723f1a1b887b86415da5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0003__crop01_png.rf.gmnFcCxNzxo4Ko8GDdkS.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0003__crop01_png.rf.gmnFcCxNzxo4Ko8GDdkS.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "f556d7bd0afe0a0e18d1308e6ca24e45e42716609c03afcfe09daafc73915e41"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151633_0060_D_MP4-0016__crop01_png.rf.Zjcrfdy8gsOHKASc8OFa.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151633_0060_D_MP4-0016__crop01_png.rf.Zjcrfdy8gsOHKASc8OFa.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "68fae2f048999e5cdd515a113735bd16ea655192f6c3c2c68ca6b596c6c89602"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0016__crop01_png.rf.3WzWf8c9p5vyAwOQ1Kdc.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0016__crop01_png.rf.3WzWf8c9p5vyAwOQ1Kdc.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "0e219fd35fab3e0fcca46f7f3c31964131503b732befaf2e8cb92e583f25d753"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0002__crop01_png.rf.N0ucNa96gSxGk7ORrz7p.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0002__crop01_png.rf.N0ucNa96gSxGk7ORrz7p.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "ba1e88a1aec682540a17769788331187a1a08ba35d284f4b56f7630af7f46634"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0016__crop01_png.rf.3XHkhc2mcxYgHGVZENkk.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0016__crop01_png.rf.3XHkhc2mcxYgHGVZENkk.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "0f8ab508a831fd2661e7f0887661ba7b4abbf0282c1e74ae6f04a5b3917ab666"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0012__crop01_png.rf.IKyMaqpgcSHsysiXXyAL.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0012__crop01_png.rf.IKyMaqpgcSHsysiXXyAL.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "2a93cf02718c95c1ade000b83fc209b378eb095ea976131d2a537baf0cc118e4"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0005__crop01_png.rf.cCufYMcnkdtzp68PwdnQ.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0005__crop01_png.rf.cCufYMcnkdtzp68PwdnQ.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "5e7b013786d46396d6fc1186dac31de6e3c48f472717b38d4467b2f4f74f6ae8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0008__crop01_png.rf.hjvi4CiH4wBHLbn7f7MV.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0008__crop01_png.rf.hjvi4CiH4wBHLbn7f7MV.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "23d63bff70120a5794596f2bfeefa5a84e220ccadcf9e1e70a8c081065ac2c48"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151735_0062_D_MP4-0012__crop01_png.rf.SnZ6UmNleUC83fmMjxc4.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151735_0062_D_MP4-0012__crop01_png.rf.SnZ6UmNleUC83fmMjxc4.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "c51a14b9f0a485e2ec9ef5555edf58f2b8272d08ed0e0cf45b5050d0a0dfc7ef"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714152300_0072_D_MP4-0008__crop01_png.rf.8cz735dowmLYnjHaSDN9.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714152300_0072_D_MP4-0008__crop01_png.rf.8cz735dowmLYnjHaSDN9.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "7c0e45e6d94e219dc91ad5d6e8f4f6cc5285b38e5e9b6fce105ce80028a49475"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714152300_0072_D_MP4-0017__crop01_png.rf.aDcTVnUu8SMuuyy6URZi.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714152300_0072_D_MP4-0017__crop01_png.rf.aDcTVnUu8SMuuyy6URZi.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "2e160dea692ed688e1f9c45090f6080ca221ce3f51f38b1ef22f005083aa10fa"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0006__crop01_png.rf.XHkIgy9dXLyulapuisWl.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0006__crop01_png.rf.XHkIgy9dXLyulapuisWl.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "85ffa856538dcdc40cd97ef3435a64e666a9b6f9b5afeca06770492f46813a85"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0014__crop01_png.rf.lB4QRsAvUhPUMvTkjO30.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0014__crop01_png.rf.lB4QRsAvUhPUMvTkjO30.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "b3861ab52ebaf813892253d00452e40ee2f26380c4ef7c7e8b65135a87742331"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0020__crop01_png.rf.DndwHqocr5MD636qB9rw.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0020__crop01_png.rf.DndwHqocr5MD636qB9rw.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "38fb1b9d6c04ad36f1d1e3996f53929aea8b56aaba12ee9413e882b3484d0b4d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151633_0060_D_MP4-0012__crop01_png.rf.wmKlfahL2mDQwhbYnUt0.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151633_0060_D_MP4-0012__crop01_png.rf.wmKlfahL2mDQwhbYnUt0.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "7ecd2d04daff6857794fb678e178c8bbe099b163e9f672d80aad39aa87be278b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0018__crop01_png.rf.kbLAzN2TVK3pOnvKCJXL.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0018__crop01_png.rf.kbLAzN2TVK3pOnvKCJXL.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "c11344fdda6adc1434a788782c9f0c1abdabd8e48203405fe992eb6addc83f59"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151659_0061_D_MP4-0016__crop01_png.rf.m1FkvG6zcyfT4ZdyiY7L.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151659_0061_D_MP4-0016__crop01_png.rf.m1FkvG6zcyfT4ZdyiY7L.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "e1354ebdbc08d8d6a21d6373c65bbbdbff7ce3e0d2853a33bdd96bc8e64c69f9"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0016__crop01_png.rf.Y7IZeJENLbjoT8ke2o3t.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0016__crop01_png.rf.Y7IZeJENLbjoT8ke2o3t.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "4f8177f78bccd994ef583eb5864552d2cdf162e95457896d730841ffa348fe93"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151606_0059_D_MP4-0000__crop01_png.rf.57cWebMmp3DIz8EblmIn.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151606_0059_D_MP4-0000__crop01_png.rf.57cWebMmp3DIz8EblmIn.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "f134a572e10e0f836ddbb133ad3a104c33daa4e149952a87a1d807525c923c50"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0007__crop01_png.rf.E8XgFR14hnc5Ot6LhRWa.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0007__crop01_png.rf.E8XgFR14hnc5Ot6LhRWa.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "fdbb5faa0e8af2b05ec27ef5cbee1e27343203fe23d1b9713809517fa0f4fd88"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0010__crop01_png.rf.AOJJEocQKae1iHcrF9P3.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0010__crop01_png.rf.AOJJEocQKae1iHcrF9P3.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "61321a55c38ed09c08f87acc1ed4d58b9865d1389377b25e90d62b6647e8242c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0010__crop01_png.rf.P7uv6L9BX9PlHykOglMT.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0010__crop01_png.rf.P7uv6L9BX9PlHykOglMT.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "966b62e59dc12d2bb6f731b00dde1ca06079585a8d59ca80ed9b401d9292dd6b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151735_0062_D_MP4-0009__crop01_png.rf.AtWFUrAtzrhajPMQh457.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151735_0062_D_MP4-0009__crop01_png.rf.AtWFUrAtzrhajPMQh457.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "63e5d30d83061e3276c72a4086475cef7e19478f7b610049148e148ac4db4df3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0002__crop01_png.rf.uUbbDr6roQqe80dz9Eqv.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714152300_0072_D_MP4-0002__crop01_png.rf.uUbbDr6roQqe80dz9Eqv.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "0583989cea8a9267d98cac9b40bf3a846ed75a7fb156877c7892defdf9dd3bfa"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0011__crop01_png.rf.GOcqO9TjWtGcVGZD5LEr.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0011__crop01_png.rf.GOcqO9TjWtGcVGZD5LEr.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "245cff4df70b8e0f2b3cd44af52514fec890a5153a1a01e6fd73caa3e76038c6"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0007__crop01_png.rf.ZqVAoSKKIj6v7AAuakdg.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0007__crop01_png.rf.ZqVAoSKKIj6v7AAuakdg.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "f3c79a664e235694f02061b02a07555d763fd951ad5469a0d3040df465d56c0f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0021__crop01_png.rf.92i6CgEfXTyKaa2egYbj.png",
+      "output": "data/datasets/facility_condition/train/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0021__crop01_png.rf.92i6CgEfXTyKaa2egYbj.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "039c2208605ff0950be341659fe9f9d1c24e3c36918ab65a8e66308c6fae6f47"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0006__crop01_png.rf.QogS7xtnhpWFNchqIyXr.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0006__crop01_png.rf.QogS7xtnhpWFNchqIyXr.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "751dbaa65fc0b46d68803628e71029ee5e63ff69719361287ed05caeed6bedc2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0009__crop01_png.rf.GtPy1K2dBnEQ1Xt0gaR8.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0009__crop01_png.rf.GtPy1K2dBnEQ1Xt0gaR8.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "6b208aecef663807db7c3e66342ae6011a0ce362416ea658969941868ac470ba"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0019__crop01_png.rf.lqJ4SUW9BtRMzKW4OWIN.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0019__crop01_png.rf.lqJ4SUW9BtRMzKW4OWIN.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "d4fb2517b0dfb3c6af2869e36039d97140a3e098484f4eaaa854c8434d4196c5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151821_0064_D_MP4-0014__crop01_png.rf.FmYHOWgjgOkzhfKA8ccb.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151821_0064_D_MP4-0014__crop01_png.rf.FmYHOWgjgOkzhfKA8ccb.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "bec52a4d504528ebf16ff250c7134fc73a9f2b4e5f4896172fb105e600609250"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0015__crop01_png.rf.3IxjTAOwpLfiN2jbapuP.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0015__crop01_png.rf.3IxjTAOwpLfiN2jbapuP.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "57c817e9443bea248c3f46957eb07d578c710d23c8adb968ca50881aacb484fd"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0012__crop01_png.rf.kqNy3nD92fYKukpDdKOw.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0012__crop01_png.rf.kqNy3nD92fYKukpDdKOw.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "036c95cf8f6c092c2eaca2d048a531eafad2a3088e87bb11e44148041f6bfd67"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0013__crop01_png.rf.KZNLMD13Vv4MKBHLhFcu.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0013__crop01_png.rf.KZNLMD13Vv4MKBHLhFcu.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "ae9a5b9115e0208269c5e79eed9b1d6eea0509ad12d4998a0150d34e2526c25f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0014__crop01_png.rf.2z8g4LSCneZPbWTx4teR.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0014__crop01_png.rf.2z8g4LSCneZPbWTx4teR.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "5818caf9bec151a75be2e37eeaef3c4ece00e645c1bbd04977e6856f33ea2212"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0012__crop01_png.rf.BY1p1aN2onwH5D8k2rrR.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0012__crop01_png.rf.BY1p1aN2onwH5D8k2rrR.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "1117355e188dd38ecdd5349835a04ec9a5854261563b6a14f9b44255d215038f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151633_0060_D_MP4-0025__crop01_png.rf.BLpPpXiJGij0KbNJ4jvh.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151633_0060_D_MP4-0025__crop01_png.rf.BLpPpXiJGij0KbNJ4jvh.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "a659fb892a7790bb525954030ece99672eea942fa995ee28a9df418847bacc26"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0013__crop01_png.rf.dcpouHIYjrkXYXLDhRqc.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0013__crop01_png.rf.dcpouHIYjrkXYXLDhRqc.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "faebb6b15665ef78d89eba2b12d2b4d0b4a86f834b221ed2589d5c4e9604e2f5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0001__crop01_png.rf.umrDlNzu6PHDZuoSpBNU.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151821_0064_D_MP4-0001__crop01_png.rf.umrDlNzu6PHDZuoSpBNU.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "26859bc376f7cb13992fa666321207f817fcaf804d1135678e35eb3dad667eb0"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151755_0063_D_MP4-0011__crop01_png.rf.kFwBqbe3QFqIlGrzQRks.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714151755_0063_D_MP4-0011__crop01_png.rf.kFwBqbe3QFqIlGrzQRks.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "94212aa256251a222e5dadefcf73666066cd3f54b09fb70e4eeaad112fab44f4"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0001__crop01_png.rf.LpmTOei1sslb1OxGjrTx.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151735_0062_D_MP4-0001__crop01_png.rf.LpmTOei1sslb1OxGjrTx.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "9ffc21fc5ef2cd6b479072e39c51b86e6e92815ce8dbf65709b11d4608e7dc85"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151606_0059_D_MP4-0011__crop01_png.rf.9oceFKjbtubPhluFE0F8.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151606_0059_D_MP4-0011__crop01_png.rf.9oceFKjbtubPhluFE0F8.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "cb965e12592123233b9f30dc470c94a0219dde771863c1db43cbeb3c825419dc"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0024__crop01_png.rf.1SCi2wPubC6ZEL8NzQIk.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151633_0060_D_MP4-0024__crop01_png.rf.1SCi2wPubC6ZEL8NzQIk.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "921fda8b4654fcd33503216217a0fa7c1c1a3f7c57a64fa2b0e534ca41496f00"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0005__crop01_png.rf.Qcrk4oBVe4SByZTRjPk3.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151606_0059_D_MP4-0005__crop01_png.rf.Qcrk4oBVe4SByZTRjPk3.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "8952ae2aee12a033f0a4ca1db4b96895897bcc2d802ea743083f9e5e3ffca5e3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0007__crop01_png.rf.u1YlRcUzmSEtYNvC74YH.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0007__crop01_png.rf.u1YlRcUzmSEtYNvC74YH.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "6ce1289129d04d6d2201bf43ab25a9a3681433e2837de36e2d8467488d72261e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0008__crop01_png.rf.iBFkc1NcUgJDROZZuiL7.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151659_0061_D_MP4-0008__crop01_png.rf.iBFkc1NcUgJDROZZuiL7.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "763549ae6d00bf2e5b605ab2ab3a7036a819065431f76ba3583d6f15bb4aecde"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0007__crop01_png.rf.4WFtjVYxrUQ7iURRS5G3.png",
+      "output": "data/datasets/facility_condition/train/damage/train__images__DJI_20260714151755_0063_D_MP4-0007__crop01_png.rf.4WFtjVYxrUQ7iURRS5G3.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "92933361616c423e349a38e9b4b8667e1bc6217ca06c3d05792d4857b21ed849"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151755_0063_D_MP4-0008__crop01_png.rf.1KMg5j3hU1JxhlndVdSV.png",
+      "output": "data/datasets/facility_condition/train/damage/test__images__DJI_20260714151755_0063_D_MP4-0008__crop01_png.rf.1KMg5j3hU1JxhlndVdSV.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "4bfa340c9ae7b4e87b1cdd99f3256347182339b1637e1b68893b2838cc3c9020"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714152300_0072_D_MP4-0007__crop01_png.rf.QDNYHtg5VkTUa5DHuUoO.png",
+      "output": "data/datasets/facility_condition/train/damage/valid__images__DJI_20260714152300_0072_D_MP4-0007__crop01_png.rf.QDNYHtg5VkTUa5DHuUoO.png",
+      "class_name": "damage",
+      "split": "train",
+      "sha256": "08f9162cb8ea936d9179f95fe3a10fe20f73cd39b51c77b4372b0b2b8af1816c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0003__crop01_png.rf.bX4QhziXmAx7HE74XaQN.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0003__crop01_png.rf.bX4QhziXmAx7HE74XaQN.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "b9ebbbac1f089653a09d59ddbaa765a57193a08f1211ca5d7ca8b66c411efbf7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0001__crop01_png.rf.5GJ7yezrAjinx0rIWd3g.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0001__crop01_png.rf.5GJ7yezrAjinx0rIWd3g.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "f526a1a71bc7ee58a9040e635e35d0e7024a2cf6fbed3c8a237fef8db6b1036a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0003__crop01_png.rf.amQoRMiA0YNuMEKLBZit.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0003__crop01_png.rf.amQoRMiA0YNuMEKLBZit.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "0c67c84dce1db2e769284b41db004901d3600e013d042c71e0d5166ebbe4d452"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0008__crop01_png.rf.ez51LmVeRyGZnR5yNOBE.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0008__crop01_png.rf.ez51LmVeRyGZnR5yNOBE.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "cf8f1a82861f9f5d1b33f76718844b22eb828cb912e93eb0d987c921c37ce744"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0010__crop01_png.rf.Qqy12FqFLlzxGib3p7SR.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0010__crop01_png.rf.Qqy12FqFLlzxGib3p7SR.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "33bf7e115fb6bb411571dc3e9ccc7688b9e36d115cb4487de8ed492f5ac4f9d2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0009__crop01_png.rf.xLSI3AN9RE9CnZsiagIh.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0009__crop01_png.rf.xLSI3AN9RE9CnZsiagIh.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a5832becb9992dfd4884c7117ebdd78265157f804c4482b3deec1f1231edf540"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0029__crop01_png.rf.HJMtQqelHoOi1Xx924sU.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0029__crop01_png.rf.HJMtQqelHoOi1Xx924sU.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "42bb5be7ce0874a42454c7e26e77cd6d248de5869ed3c7c3139e124ff1f837d8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0010__crop01_png.rf.pniY4sjo3JqYBwQu9xOm.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0010__crop01_png.rf.pniY4sjo3JqYBwQu9xOm.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d42e76d96cc797b5eeca302b964c0022d3c0a73e78703e27a5b73b5b65f8a956"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0011__crop01_png.rf.Stcgs5kM3j3H4xvHdx1E.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0011__crop01_png.rf.Stcgs5kM3j3H4xvHdx1E.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "3e57bd57bc35b1b5f53a8e442921684ba87c6ae8037dac0909cb212dc6119860"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152026_0068_D_MP4-0016__crop01_png.rf.xWHfJkulzIJfkGJPZekx.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714152026_0068_D_MP4-0016__crop01_png.rf.xWHfJkulzIJfkGJPZekx.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "bc89de327955a2c08aeba06af5f983eb36e9dcb60beb3a4954d9a93b6e744145"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0011__crop01_png.rf.l2sNSsBPyPtcQSVXKwhU.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0011__crop01_png.rf.l2sNSsBPyPtcQSVXKwhU.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "c46c44eca4a1577923e8bbe41d83adb3872cccc805f104598f7ce2273e1513db"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0033__crop01_png.rf.3xvKO9CDmzNDBBBDdQQA.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0033__crop01_png.rf.3xvKO9CDmzNDBBBDdQQA.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "2496a9cd6d62ef07995fd6276705832dbbfbb3ede2620a5c27184270cb5328c3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151914_0066_D_MP4-0022__crop01_png.rf.93DpbuiCm1yY6rl7MZ56.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151914_0066_D_MP4-0022__crop01_png.rf.93DpbuiCm1yY6rl7MZ56.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "9ea810b4108b59b4e12ae5361174a977d9d926fc6f09a6e3a3da98000f8bd5bf"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0010__crop01_png.rf.kgX6Kbsmlvrf7qooZMXG.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0010__crop01_png.rf.kgX6Kbsmlvrf7qooZMXG.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "4d54eeedcde6b9e35ffe0026d3704f922d1978a1aaea3f6eff01a81e41b4e769"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151850_0065_D_MP4-0012__crop01_png.rf.bfyFx2K6hC2YY4aveARr.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714151850_0065_D_MP4-0012__crop01_png.rf.bfyFx2K6hC2YY4aveARr.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "b9f72845f29043fac2418d7777b8dda684fed685fb4828e87839fd368a2537c6"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0009__crop01_png.rf.Ak6iOKsIYMFzhSq4AAtv.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0009__crop01_png.rf.Ak6iOKsIYMFzhSq4AAtv.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "8af60e7b6a3877c93cb49c3feaba741deec973edb761fa2e020e4dcb35cfcf51"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152234_0071_D_MP4-0013__crop01_png.rf.WhJLi0wkm8CIgWKZyU5f.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714152234_0071_D_MP4-0013__crop01_png.rf.WhJLi0wkm8CIgWKZyU5f.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "e4e48c317be9598700cfbe3b26fd97f3c65382ada88327e981e4635077f7d6ab"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0009__crop01_png.rf.7KJbw9XRACgRLcLaP9IQ.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0009__crop01_png.rf.7KJbw9XRACgRLcLaP9IQ.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a6356580e63dab252908e0aeae7574a0afeef780d1a9186880e68534854faa13"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0018__crop01_png.rf.yFvC10lqi7whBYQ23N7V.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0018__crop01_png.rf.yFvC10lqi7whBYQ23N7V.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "247d07a93bd1d41ace532e2088f6adec33e5a2974985b17e7d672f46a1b6f1dd"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0002__crop01_png.rf.gEAyfCUF4pQ1UpOomkCL.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0002__crop01_png.rf.gEAyfCUF4pQ1UpOomkCL.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "08d3a4bf732fea656a6c81b51ce50e697dfd9a2f6531319f06f28546dbac53dc"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0002__crop01_png.rf.ur0lKmXRauOBzd7YTmAs.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0002__crop01_png.rf.ur0lKmXRauOBzd7YTmAs.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "3d5575c81e4640f3d288418bcc6de0ccf4c6197cc9047e1ff94a6e396444b2ad"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0004__crop01_png.rf.wuNgKzB2f1OjXn5iDnb9.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0004__crop01_png.rf.wuNgKzB2f1OjXn5iDnb9.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "567c1c70e318a4202327b3ff1e19634e88c7c30be40ac1ed315daa88d2c41c2e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0018__crop01_png.rf.fQ6VGalWsKeugvC8iv6v.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0018__crop01_png.rf.fQ6VGalWsKeugvC8iv6v.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "86d0fececb63c81ba9288abd041ecdcf2e6bf37c0edc324410f26bffb4b370c0"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0023__crop01_png.rf.FEx8C7KUFX0h39K9ZDwu.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0023__crop01_png.rf.FEx8C7KUFX0h39K9ZDwu.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "397169356e3c3ecd75bffdcf429f84498c2f0a9d17b9e13c55816881e217dd27"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152026_0068_D_MP4-0003__crop01_png.rf.Hn1xkx3ITXM4E8WmM7Xj.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714152026_0068_D_MP4-0003__crop01_png.rf.Hn1xkx3ITXM4E8WmM7Xj.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "33f33898c52f8321a5c439ec7b59ed1d22cab21b6f2ef38178f468bc1034cfae"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0001__crop01_png.rf.h5XWrbVVLp15tsSW5slq.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0001__crop01_png.rf.h5XWrbVVLp15tsSW5slq.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "4eeb5d36f50a6ebe1c563f485fa78ee69f9250fc5d00e7a5ec77ae9b5d35778a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0014__crop01_png.rf.ms4RBw7hEiQn3epxGLWr.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0014__crop01_png.rf.ms4RBw7hEiQn3epxGLWr.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a634e507a047d952dddfdba928df5c35dfcdf4852999f02d7fc341f0c5af081d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0011__crop01_png.rf.UvyMA2nyarotsbT3tK2f.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0011__crop01_png.rf.UvyMA2nyarotsbT3tK2f.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "cd542379d8ba707a0cd5a54b36bb1c948f66651a001c24e211bafc51efd47b6a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0006__crop01_png.rf.Q2G3znFzRzaj57T3FNlr.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151949_0067_D_MP4-0006__crop01_png.rf.Q2G3znFzRzaj57T3FNlr.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "4fd8752c97aeb355ce1d405b99122b9b262eac14517740732876ec7a8df96f0c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151914_0066_D_MP4-0021__crop01_png.rf.8euKYG5fUcMcvJ0kQx89.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151914_0066_D_MP4-0021__crop01_png.rf.8euKYG5fUcMcvJ0kQx89.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "9877664b90c13be48cf23d41683f69b8ab8c23a6e87bb0ce31dfb8a8d34ab1c7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0026__crop01_png.rf.ZvALNaZaaBQMVfwAYvrV.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0026__crop01_png.rf.ZvALNaZaaBQMVfwAYvrV.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "6b83a77de444e1c4a53b43553165809c57b05f9f5f506845123a270bdc2a3ea2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0006__crop01_png.rf.ou2sGcb7aBPiJF9VOSvc.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0006__crop01_png.rf.ou2sGcb7aBPiJF9VOSvc.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "b8f880f05da2144d6648a4fb5aa988d2f34f5f5d8070a5111a2fe3e2ee0e8f2e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0017__crop01_png.rf.GadjCSVdknbvLr3s1Jbq.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0017__crop01_png.rf.GadjCSVdknbvLr3s1Jbq.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "f599c762a14a6a87dc619b79f9e674559ccdd78219668ce3b6943050e035fb4b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0015__crop01_png.rf.Lc9M9S8mwduQwXp6clqN.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0015__crop01_png.rf.Lc9M9S8mwduQwXp6clqN.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "f1ed199a7f41ab74626fa71b76cc5f7f33dc0f81cc6aa0353edf5fb8d4f732a8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0008__crop01_png.rf.PeYLzoE54DvVHGStIbcA.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0008__crop01_png.rf.PeYLzoE54DvVHGStIbcA.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "0569aff1bddd54db735011539906fb913bc8db0951f807ed72be013071f3b503"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0003__crop01_png.rf.L4zeM4sWsggPa5cM5Lvr.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0003__crop01_png.rf.L4zeM4sWsggPa5cM5Lvr.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "e5eb2cb5ffa855b1f15d12c364449e5bcd07061e4ed6a92bfa5422eadecae607"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0002__crop01_png.rf.2msibSfiXD36oHys5FGw.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0002__crop01_png.rf.2msibSfiXD36oHys5FGw.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "f5170c5d723c96c0abab7e360c2dcacd4d90bd50b3679ac077e225974fc0c1d1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152104_0070_D_MP4-0010__crop01_png.rf.rg81liEfjBcFg77w7OPQ.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714152104_0070_D_MP4-0010__crop01_png.rf.rg81liEfjBcFg77w7OPQ.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a418b198f3f1555fd43f5d29a3bd3a8e5ed722c2d7875753e80e0814d4d6ffa2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0012__crop01_png.rf.nIfzS8wgsKRfFyYKBeVD.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0012__crop01_png.rf.nIfzS8wgsKRfFyYKBeVD.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "099cc5f3cf26b40bc91d3fc121a38cb1fbb88849effeadc1dcc2f68098558101"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0011__crop01_png.rf.7XgLlhoZeoD5uDRJ8BGm.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0011__crop01_png.rf.7XgLlhoZeoD5uDRJ8BGm.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "aaf8ebe199c995bab5aa3c7fd75b89d86f53412da73625517ec08135375453ca"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0016__crop01_png.rf.qvUmqiw9WdJpS4Pc6ALQ.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0016__crop01_png.rf.qvUmqiw9WdJpS4Pc6ALQ.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "18377c6c4faf97c128809c22b3470c8389fd8f177b832da51f426af2c7451c2c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0005__crop01_png.rf.7RBH70ch4lscuuXOmUu9.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0005__crop01_png.rf.7RBH70ch4lscuuXOmUu9.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d80741adce516d6e6b653e702a10c1f3d181899fe3f7ca844492a838f90356be"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0023__crop01_png.rf.Y7poOx7AdpTlQ0hLMkcq.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151949_0067_D_MP4-0023__crop01_png.rf.Y7poOx7AdpTlQ0hLMkcq.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d5b808e3f7eb17788de67d130cb05680a10c3ac4e52500d4f59644aeafb620fe"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0001__crop01_png.rf.yyahGvy4E3KI2qiRLPm5.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0001__crop01_png.rf.yyahGvy4E3KI2qiRLPm5.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "9758d556f88bc7aa4a1c864cc2c67cd1ad4a7362d75e5b4f3d1a6fe9cec5a379"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0015__crop01_png.rf.ej3hQXcN84QELhUbjGl0.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0015__crop01_png.rf.ej3hQXcN84QELhUbjGl0.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d06aba449a543b9f36412d9c2a7420d7db4098a9824a635923b523a3be49c1ce"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0019__crop01_png.rf.m2gYZEr7JZikkZ19DA9M.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0019__crop01_png.rf.m2gYZEr7JZikkZ19DA9M.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "733bef2b132cc26e82cd2d7cda0398e9df64ce02c194681ae97882fb435c303d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152044_0069_D_MP4-0009__crop01_png.rf.l0UVoLN8wzJKeeCgwatx.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714152044_0069_D_MP4-0009__crop01_png.rf.l0UVoLN8wzJKeeCgwatx.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "5c13d279810f910fcca7b1e1958bd6d4c0e71bf38e3db6892fefd0b17b3a180b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0016__crop01_png.rf.vKvet4CKSTt7dYiGaNB0.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0016__crop01_png.rf.vKvet4CKSTt7dYiGaNB0.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "170f8eca6b1c8653b5cf645a94edfb8e02a51048adc8c281bf38a661bc1b13f3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0015__crop01_png.rf.lIJMWGdHo5UV4kczfO65.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0015__crop01_png.rf.lIJMWGdHo5UV4kczfO65.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "01c0323c08e05da1712c4269892213bd746c10716e1d21e4cf916bca992b4597"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0001__crop01_png.rf.qINCM2nV7Bs89GexsDbi.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0001__crop01_png.rf.qINCM2nV7Bs89GexsDbi.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "e48ed66329522a5baa4ee272b73be7f6152ad1c07e89098d85ebf58d43c5a922"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0034__crop01_png.rf.xgzzyaQtGVPuMwZitIGV.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0034__crop01_png.rf.xgzzyaQtGVPuMwZitIGV.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "187b3232b41850a217c156b568b9a970d10e74c4b2cc64dae8a79395b1af39f3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0005__crop01_png.rf.fSEIgi81eBTOW0lrMQMB.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0005__crop01_png.rf.fSEIgi81eBTOW0lrMQMB.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "cbee4fbf806c9e027034364d667c648d114bccfe7bae62c0ca70be26c7460165"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0020__crop01_png.rf.nKzZ0zUNNw033gDcfVzo.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0020__crop01_png.rf.nKzZ0zUNNw033gDcfVzo.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "62e41cafeec3c54579f79b0919d8ddf2271d85900d82aa6c89c3c13d7d939a4d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151949_0067_D_MP4-0032__crop01_png.rf.fOzQ5qaTDWmEvav5pqM7.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714151949_0067_D_MP4-0032__crop01_png.rf.fOzQ5qaTDWmEvav5pqM7.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "021b106402a8b7667af9516426d8d5c47f2c4e029aedeeec3224c111ce6580fe"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0001__crop01_png.rf.v0LpTHlqVdtIArWxPvKu.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0001__crop01_png.rf.v0LpTHlqVdtIArWxPvKu.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a50794d6da147540bddd648ce4465120604bfc8e63a5bd8b1bb52872ae8e2007"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0012__crop01_png.rf.9xGc2G7mRH0kWE3QL976.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0012__crop01_png.rf.9xGc2G7mRH0kWE3QL976.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "bdc2b09b4fa2fabfcc8b84db4fdc46cd46209ec7dc78e5405fc934ad5fc66641"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0007__crop01_png.rf.GkcnduRdAlOTIcFJ9XFU.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0007__crop01_png.rf.GkcnduRdAlOTIcFJ9XFU.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "e627dbe567bb2c73c69d21438f9758db3e4ad86b97618998e3f37eaa531ed303"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0007__crop01_png.rf.98r5NAS6sNWqeEhI2e5j.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151949_0067_D_MP4-0007__crop01_png.rf.98r5NAS6sNWqeEhI2e5j.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "7b8d0dd14ff18f368efc2fe368dca44891763b1fe4b2cee377f258e863858cda"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0007__crop01_png.rf.c1tJko9W14gVgi2v88JM.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0007__crop01_png.rf.c1tJko9W14gVgi2v88JM.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "71576af0ed8de6ffbf8976016ef30b73fe0f4b6050724bf4a75faf7c1e04d63d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0013__crop01_png.rf.A6c6UlTJeI7mYCs26iWE.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0013__crop01_png.rf.A6c6UlTJeI7mYCs26iWE.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "fd62cfb0e2527441c0adab4ad6064a0d7d160c8a29235c925f3b9e4482f3f123"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152104_0070_D_MP4-0012__crop01_png.rf.S4Xv9UbKlqGoQ4J10PzK.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714152104_0070_D_MP4-0012__crop01_png.rf.S4Xv9UbKlqGoQ4J10PzK.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d967f04bd2cd6f4e9d4bdec65543a02138ac376ae3c79e711a826871725f2550"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0016__crop01_png.rf.I9jdH5EmEztAH7nbswOw.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0016__crop01_png.rf.I9jdH5EmEztAH7nbswOw.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "ed8c686dab030147f8d4880991c9076ca9ad68f5d1542d5fbd97f5d5da875674"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0012__crop01_png.rf.T8zDJYXE4jSWKlfir1kp.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0012__crop01_png.rf.T8zDJYXE4jSWKlfir1kp.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "081fde39f32e79776b231073aa8f3f311251b0b2b3265ca4f5e16c2b951c106c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0002__crop01_png.rf.AzKlFTJdSGQR090TU6Yt.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0002__crop01_png.rf.AzKlFTJdSGQR090TU6Yt.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "8a88e90146d4fdb463bf8bc4c078977cb074170db7d03506a0d415691ea23687"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0015__crop01_png.rf.47DaRtPEzfAlL1f9Uoz3.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0015__crop01_png.rf.47DaRtPEzfAlL1f9Uoz3.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "03af017e0264b7aa7eb690587cd3647c8212f85903a8843754ebfd9fee40af85"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0010__crop01_png.rf.M8uCWwFSvyA7wWQqVhzm.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0010__crop01_png.rf.M8uCWwFSvyA7wWQqVhzm.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "8eb607c7c8ef7588263cc8f109f458933f777a42912444462f002e89b55ead0c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152104_0070_D_MP4-0006__crop01_png.rf.ag7VaAJy5A6D30L8HKo2.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714152104_0070_D_MP4-0006__crop01_png.rf.ag7VaAJy5A6D30L8HKo2.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "fdffe1f1d8ee4f26487a67c835d76e6eed41314130a2c1c601b7b1427e7727d7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0009__crop01_png.rf.2SJOwtGhvzuc9Kfj8ZH0.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0009__crop01_png.rf.2SJOwtGhvzuc9Kfj8ZH0.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "954a75585c505ec6861b0c3a958b749b0a960cdc60a49cc9d82f4d77ee964332"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0010__crop01_png.rf.4J87l4CBZX1fzqlOXdxn.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0010__crop01_png.rf.4J87l4CBZX1fzqlOXdxn.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a264a7f8342806910a6b478721f30a522a7e5d280798c9962567955354af8160"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0008__crop01_png.rf.HmJVfZ5X2UftWocDRhRG.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151949_0067_D_MP4-0008__crop01_png.rf.HmJVfZ5X2UftWocDRhRG.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "ca48c5bdf40673ee42dce17ed2d85a13d090cd90616395e97baf182136b869b6"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0008__crop01_png.rf.UfOM4NhQYo1wCs4H5hrQ.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0008__crop01_png.rf.UfOM4NhQYo1wCs4H5hrQ.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "03c37f50ab63e93923d2889af364920c402c82bb1154e3675919eb227a95b41d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0013__crop01_png.rf.YiaPFI6Zzefy9jJKzans.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0013__crop01_png.rf.YiaPFI6Zzefy9jJKzans.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "3fb65eec09ca9d741abc7ac8ebdc5bc8364948868892f1651af77cb6d270fe1b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0012__crop01_png.rf.0VnfJmpxk9wpsWqaHLwq.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0012__crop01_png.rf.0VnfJmpxk9wpsWqaHLwq.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "71d16e504ae07ab1f298c5be437396ed6731070fd6b48aabf4f90097b94547a9"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151914_0066_D_MP4-0008__crop01_png.rf.wqqJXyzcvhhKQtu83ihv.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714151914_0066_D_MP4-0008__crop01_png.rf.wqqJXyzcvhhKQtu83ihv.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "99faf277a152ae6aec4058422b460f74fb648d3641a75517b3cfb8a3c09b85ab"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0013__crop01_png.rf.JFckJX76zrtoSq2MzjvP.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0013__crop01_png.rf.JFckJX76zrtoSq2MzjvP.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d14561ed6ba22085798d8e7ed21298fbe995bcc7314177f68ddedfac63f2aa27"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0011__crop01_png.rf.x3V4SrL8NGO3C741W0vZ.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0011__crop01_png.rf.x3V4SrL8NGO3C741W0vZ.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "bc35ff180a9e3a0931129b0cb509525d91e6ecbbb12c59ccbe300ec17537db14"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0014__crop01_png.rf.GvH9qW8Id0WYtY716Zbb.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0014__crop01_png.rf.GvH9qW8Id0WYtY716Zbb.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "8187733413986fb6f8ae3831b9d76941cd6337645835c38c2b149628ba5ed153"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0003__crop01_png.rf.MLBW2vWfOeCENxdnHYfx.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0003__crop01_png.rf.MLBW2vWfOeCENxdnHYfx.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "a83ada4fe3f04f70bacc0987e1b8c2221976207190371dd51979191c92993050"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0007__crop01_png.rf.0dbZx9cQJrhOBamk5jrJ.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0007__crop01_png.rf.0dbZx9cQJrhOBamk5jrJ.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "9cdf9dce89c5a694eca7412a94b03d1f1710ae33ecf1381d7f9ad59b2dae3725"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152234_0071_D_MP4-0007__crop01_png.rf.F7aFwx87OMolZk6EAkoC.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714152234_0071_D_MP4-0007__crop01_png.rf.F7aFwx87OMolZk6EAkoC.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "9b621d16b1c114007dd7b3474137ac8140d0b936180784f58f03192aee8a25b7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0004__crop01_png.rf.LoSYj5bpzrLVtqlql7kl.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0004__crop01_png.rf.LoSYj5bpzrLVtqlql7kl.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "8d4702323454f9678a444a45bb32fed18e4279f2232cbc062f820e7b9c79281f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0006__crop01_png.rf.zfugvHWaMyzzB8jiodbe.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151914_0066_D_MP4-0006__crop01_png.rf.zfugvHWaMyzzB8jiodbe.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "6c6369e1dec94043ac1016316f8ee52629b4bfa52b49546ec92d808337fb8d06"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0007__crop01_png.rf.ermyi1TLXOgWcvAVElV6.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0007__crop01_png.rf.ermyi1TLXOgWcvAVElV6.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "b064a8bbdc85bc209f8fdb53edcef9301a0cdf429f7d04a6de5e22d76f529bdf"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152026_0068_D_MP4-0005__crop01_png.rf.tokoQ5WVaYUQKnqv0VTI.png",
+      "output": "data/datasets/facility_condition/train/normal/valid__images__DJI_20260714152026_0068_D_MP4-0005__crop01_png.rf.tokoQ5WVaYUQKnqv0VTI.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "c4b1ce6e959626f7f07d5ed15a7341c23d60a9b30aed6e1cb09cc937ea0078b0"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0018__crop01_png.rf.zCM46gx1UJLQkwXBbheb.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152044_0069_D_MP4-0018__crop01_png.rf.zCM46gx1UJLQkwXBbheb.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "cd1e740d67c2461d4422f71165728d1529a4218a23b70b2a7834b38010b09279"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0004__crop01_png.rf.AHWxDHtvlWN8lAVQPy1B.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0004__crop01_png.rf.AHWxDHtvlWN8lAVQPy1B.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "d7133eeb5d1bc9e9163578bbcf2a71802472e6a3fe19be919e1be1fc0ef87dd1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0015__crop01_png.rf.9S6YwR2otdC5VWcvy7RL.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152026_0068_D_MP4-0015__crop01_png.rf.9S6YwR2otdC5VWcvy7RL.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "775b310da431a806196708da33e6b5f6e3642896e10113a7909c5aa8fff78ffd"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0028__crop01_png.rf.XqkycMX24rXI2xa8bLQ1.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151949_0067_D_MP4-0028__crop01_png.rf.XqkycMX24rXI2xa8bLQ1.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "8f1095b21da094d6b1f2eb5326f52324800ae0d3475da8b5b9b66ceeba863686"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0035__crop01_png.rf.0fIUW3S41O1XWY6HvwIx.png",
+      "output": "data/datasets/facility_condition/train/normal/test__images__DJI_20260714151949_0067_D_MP4-0035__crop01_png.rf.0fIUW3S41O1XWY6HvwIx.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "cec9a575ed668274fbb2cca8cc20228d52f2ad94ad64ac623002ede4af587686"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0017__crop01_png.rf.knyo6VlS7CI2mhiX2YkC.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152104_0070_D_MP4-0017__crop01_png.rf.knyo6VlS7CI2mhiX2YkC.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "389a7f8c6b8e79c2490eeb66df4531f4c91a1cb50c91d3c368c67c5ccf6dd69b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0009__crop01_png.rf.Nql50oHBVxTA8csXrIle.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714151850_0065_D_MP4-0009__crop01_png.rf.Nql50oHBVxTA8csXrIle.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "9d60c5b765e8eedeb689199e3ca6bf8f794a2f71a4ceb181d5216cc3085c953f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0016__crop01_png.rf.Z1vEgxinHBTtBE60Fthy.png",
+      "output": "data/datasets/facility_condition/train/normal/train__images__DJI_20260714152234_0071_D_MP4-0016__crop01_png.rf.Z1vEgxinHBTtBE60Fthy.png",
+      "class_name": "normal",
+      "split": "train",
+      "sha256": "ea6d7bc5c80e27d78033892b926d187c4088e9ece02a531d8e6d05dfb133d7bc"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0011__crop01_png.rf.bl3mNCARjgA2tgOCE6kn.png",
+      "output": "data/datasets/facility_condition/val/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0011__crop01_png.rf.bl3mNCARjgA2tgOCE6kn.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "fe20e047957f3533fb96daea8b9131f12fcec944cd9de62286c8bd2ac737791f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151821_0064_D_MP4-0016__crop01_png.rf.F8LE7nqYKsNYZhIIZy2k.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151821_0064_D_MP4-0016__crop01_png.rf.F8LE7nqYKsNYZhIIZy2k.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "c2f50e68a097c17340c3d3cd686c9cd8e56b42df09c5f8a0edcea36a173c9678"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0016__crop01_png.rf.M9IqaUX1dlq3BXBrIIv2.png",
+      "output": "data/datasets/facility_condition/val/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0016__crop01_png.rf.M9IqaUX1dlq3BXBrIIv2.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "b869af93bfcab6f8542825b06814a38acc628baff98c49420cac93a993054052"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0019__crop01_png.rf.NtgJNZLEoPGjJsNSJ7jH.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151633_0060_D_MP4-0019__crop01_png.rf.NtgJNZLEoPGjJsNSJ7jH.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "cbbe3176723a33cf4f611a289bfe03c3e9c6d53f28abe66c3095d9235bae774f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0004__crop01_png.rf.ETn5WxIy1gLoQCse81VJ.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151633_0060_D_MP4-0004__crop01_png.rf.ETn5WxIy1gLoQCse81VJ.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "4022aad996efa0b0d4506210a50fe75a1e661245ad6d445755e345ec842c350c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151735_0062_D_MP4-0006__crop01_png.rf.HL84tOb2iws6fEH2XJgW.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151735_0062_D_MP4-0006__crop01_png.rf.HL84tOb2iws6fEH2XJgW.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "e296823d73fbb918b0852b673d9990e2a9df5e76d5e10e7bf5ed2c561462f24b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0006__crop01_png.rf.LjI601jygArdx1BSpGqH.png",
+      "output": "data/datasets/facility_condition/val/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0006__crop01_png.rf.LjI601jygArdx1BSpGqH.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "33b1ce457ebbc6ad52a4f0f07bdb16a43ce7fc105be9a9ad188a9fe17243e613"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0003__crop01_png.rf.waP1t31I07pKRWnhGKGV.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151755_0063_D_MP4-0003__crop01_png.rf.waP1t31I07pKRWnhGKGV.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "9a0e22b9befde746b4a5ed33a173495ad85e61810d6fd9ff5ea3c786294a7450"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151735_0062_D_MP4-0004__crop01_png.rf.RQkl5mbaVALG40ib5A9B.png",
+      "output": "data/datasets/facility_condition/val/damage/test__images__DJI_20260714151735_0062_D_MP4-0004__crop01_png.rf.RQkl5mbaVALG40ib5A9B.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "6bdec84eda5ba991706042cbbcb94742dab2a179ae67b315ce726f62cc8d0d54"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0005__crop01_png.rf.eOvuZvK2ityGMTF1jUE3.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151659_0061_D_MP4-0005__crop01_png.rf.eOvuZvK2ityGMTF1jUE3.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "c3b82796fdf70c4d931c6bfe72eb97e406eaa1f5effaabb1e97e6c2e00f5c8c5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0002__crop01_png.rf.r00mWubyyQlCt0YTcbBK.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151606_0059_D_MP4-0002__crop01_png.rf.r00mWubyyQlCt0YTcbBK.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "4ed2a3a608f83d6fdb149363f4231c7575d1c11d2ef6438d8c0407c06c05fa59"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0010__crop01_png.rf.mUD5AXRfPhCz5ldBzyxn.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714152300_0072_D_MP4-0010__crop01_png.rf.mUD5AXRfPhCz5ldBzyxn.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "cd63ab4930ee4ed977c36f48bfa6877896c0c125d8b36f71743a016786111fd5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0004__crop01_png.rf.lmJtqlQcBhNmEFpx9Ff0.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151606_0059_D_MP4-0004__crop01_png.rf.lmJtqlQcBhNmEFpx9Ff0.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "862c5eab3cf70853b1965016bae47161c895e62a14bace1ea8b980db5348c9ea"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0013__crop01_png.rf.ZVLaq78avQmO96fJL20a.png",
+      "output": "data/datasets/facility_condition/val/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0013__crop01_png.rf.ZVLaq78avQmO96fJL20a.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "c9077772a1014bb850caf05da6fae6d7314c00c87800eeaa1dd175ef970508e2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0008__crop01_png.rf.v2v4dREZRJrS9x7GKljy.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151606_0059_D_MP4-0008__crop01_png.rf.v2v4dREZRJrS9x7GKljy.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "a548c1d6cf7f0a731672340ba22dd63c326604c8a512dc0ca04057a3211b657f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0012__crop01_png.rf.ckgwmX7Mt405HrUkQOAj.png",
+      "output": "data/datasets/facility_condition/val/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0012__crop01_png.rf.ckgwmX7Mt405HrUkQOAj.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "7358029b79aa4eeb32fd14699bb142e189d28eae036681b7e620bbf72b2521f3"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151821_0064_D_MP4-0010__crop01_png.rf.nb5UrdNZ3vGYHvHU7awL.png",
+      "output": "data/datasets/facility_condition/val/damage/valid__images__DJI_20260714151821_0064_D_MP4-0010__crop01_png.rf.nb5UrdNZ3vGYHvHU7awL.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "146491bcfa4144c9008391bf11ee63347a91a97d9d05d5a11bdaf2b92ef93870"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0015__crop01_png.rf.UKmceawvroKWaB793Xmv.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151659_0061_D_MP4-0015__crop01_png.rf.UKmceawvroKWaB793Xmv.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "4b4e88c7e6896b2ceece99c340b6bee68c1c533a3d56ee8a047c4770bee6912d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151659_0061_D_MP4-0011__crop01_png.rf.PEfCjHp5FhW5hQHRrFFb.png",
+      "output": "data/datasets/facility_condition/val/damage/valid__images__DJI_20260714151659_0061_D_MP4-0011__crop01_png.rf.PEfCjHp5FhW5hQHRrFFb.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "a66611d54e9233b65b33f8c7cbe3677563390a9efa38f4272821a50fdd123348"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151821_0064_D_MP4-0013__crop01_png.rf.3pe5spPTLBQ0IwF1eQNb.png",
+      "output": "data/datasets/facility_condition/val/damage/test__images__DJI_20260714151821_0064_D_MP4-0013__crop01_png.rf.3pe5spPTLBQ0IwF1eQNb.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "6a13a99a0ef600ab45044edeab87e9672544d20e980e88c1e5b37bfe86d5cbf1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0014__crop01_png.rf.FFBJlQfkBNQPNHtbPU11.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714152300_0072_D_MP4-0014__crop01_png.rf.FFBJlQfkBNQPNHtbPU11.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "16f9aef8966509e9d78175ea2c9c5093c0142e372ce3b8a77cda5a2dec99752e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151659_0061_D_MP4-0017__crop01_png.rf.o5bAT0LcpxIPj59xfkDu.png",
+      "output": "data/datasets/facility_condition/val/damage/train__images__DJI_20260714151659_0061_D_MP4-0017__crop01_png.rf.o5bAT0LcpxIPj59xfkDu.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "0f46df5a79b33e502e227607f4dd52b509efc0766931b0fede41d4acef9cf59c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151821_0064_D_MP4-0003__crop01_png.rf.dt5Cn8f1iSgjWSpX26NV.png",
+      "output": "data/datasets/facility_condition/val/damage/valid__images__DJI_20260714151821_0064_D_MP4-0003__crop01_png.rf.dt5Cn8f1iSgjWSpX26NV.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "3c49d30a2712d645e7aca0f59b810134bd6b052c2016f67a39e75564b14092a4"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151821_0064_D_MP4-0015__crop01_png.rf.acYvejgXFdSO5sujqu8t.png",
+      "output": "data/datasets/facility_condition/val/damage/test__images__DJI_20260714151821_0064_D_MP4-0015__crop01_png.rf.acYvejgXFdSO5sujqu8t.png",
+      "class_name": "damage",
+      "split": "val",
+      "sha256": "b4420e5592527d33c029dd9ea39f58fe4b89bdd344817720c5dfba58dcf89ea7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0003__crop01_png.rf.aT2S2myvTqDUGZuKkhim.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151914_0066_D_MP4-0003__crop01_png.rf.aT2S2myvTqDUGZuKkhim.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "4e9582e72978ceb5aae7b09d212e5699bb0dfcc1061abe77e36160299b7fc27c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0004__crop01_png.rf.TZC67JtfJKfm3rIgqGb0.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714152026_0068_D_MP4-0004__crop01_png.rf.TZC67JtfJKfm3rIgqGb0.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "51aa77974e5707cfd7e410e52efb18d645433e976d50008c03459e9e8f60bb4f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151850_0065_D_MP4-0014__crop01_png.rf.az4D0pr9aTsJncp2kRaf.png",
+      "output": "data/datasets/facility_condition/val/normal/valid__images__DJI_20260714151850_0065_D_MP4-0014__crop01_png.rf.az4D0pr9aTsJncp2kRaf.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "b62fd36aa89c2bb00deaa7ee25c958af9cd376d9ff4bfa1df1e8cadcb9719743"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0019__crop01_png.rf.iLFOfLERtVnMW4wzV9Kx.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151914_0066_D_MP4-0019__crop01_png.rf.iLFOfLERtVnMW4wzV9Kx.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "7045f55de1c8dc69aa7bb7a079d96b33a2004aefc0645e9138f22e9f8edc92c1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0001__crop01_png.rf.raqY12Ve7aTHEL48JdWT.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151850_0065_D_MP4-0001__crop01_png.rf.raqY12Ve7aTHEL48JdWT.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "023042e09f380f44af666ec43ac40fb757d714b580c3deb76e3198279cceccdd"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151850_0065_D_MP4-0013__crop01_png.rf.VHKHFpJBsK0yEDjuAwBp.png",
+      "output": "data/datasets/facility_condition/val/normal/valid__images__DJI_20260714151850_0065_D_MP4-0013__crop01_png.rf.VHKHFpJBsK0yEDjuAwBp.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "c018a78ce726403f4f0060c4d8727669e70d29811a1ae467d5b762ae1697c3c2"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0018__crop01_png.rf.ZSbplw0Lh6SOQ5g435tm.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714152234_0071_D_MP4-0018__crop01_png.rf.ZSbplw0Lh6SOQ5g435tm.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "14781904f00cb4358d36f1b78f5ca96037ffc33b56f5fbfbb06782510967ca0f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0005__crop01_png.rf.oktuOrrryVN6monJSnxn.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151850_0065_D_MP4-0005__crop01_png.rf.oktuOrrryVN6monJSnxn.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "84a7a8345daee93615f9ca0bf2c679f28a646ca1f873efd3e9acb62d39401583"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151949_0067_D_MP4-0031__crop01_png.rf.I8wZewzZ5n2poQxi85uN.png",
+      "output": "data/datasets/facility_condition/val/normal/valid__images__DJI_20260714151949_0067_D_MP4-0031__crop01_png.rf.I8wZewzZ5n2poQxi85uN.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "aaa18421af52b3199bf1e4b434ba753c92deb37a139624d26c6006ad33a77f4c"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0004__crop01_png.rf.OxHFT4siBS26YEjsBA05.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151850_0065_D_MP4-0004__crop01_png.rf.OxHFT4siBS26YEjsBA05.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "699632d6be5be2e05026d4dd351be1e8363c55ea0b9bcb3e65ebb952f8a0facd"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0018__crop01_png.rf.DKTDXlBjQFNdHi7ZrtKg.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151914_0066_D_MP4-0018__crop01_png.rf.DKTDXlBjQFNdHi7ZrtKg.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "511500aacf4dc6116a6cc67ca874080f8c612260d350071f6b035888c2c059a1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152234_0071_D_MP4-0014__crop01_png.rf.3vfRqcuoDOm1wE3ALgho.png",
+      "output": "data/datasets/facility_condition/val/normal/test__images__DJI_20260714152234_0071_D_MP4-0014__crop01_png.rf.3vfRqcuoDOm1wE3ALgho.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "84878083d6a6af4c60e084fc26588419c4010c50f4f17310b375e8347106b80a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0001__crop01_png.rf.mOwjtLrIQ2XBfXiEHQCi.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714152234_0071_D_MP4-0001__crop01_png.rf.mOwjtLrIQ2XBfXiEHQCi.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "970daad4e88ef54e1806cd7ce022db18c120a650f870974af28a0a5d2db1a336"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152234_0071_D_MP4-0002__crop01_png.rf.VTOTHPWGq4yNofff5zdk.png",
+      "output": "data/datasets/facility_condition/val/normal/test__images__DJI_20260714152234_0071_D_MP4-0002__crop01_png.rf.VTOTHPWGq4yNofff5zdk.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "8a9531f2c417096baea27fa7fb5003ca45fc37ed586acbba30e4e7171f57dfa9"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0030__crop01_png.rf.bdS2a4ThQrk59cyH4vcR.png",
+      "output": "data/datasets/facility_condition/val/normal/test__images__DJI_20260714151949_0067_D_MP4-0030__crop01_png.rf.bdS2a4ThQrk59cyH4vcR.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "632b84869447aa6841481b8de1936a1ba2774d7cacc288ed84c3c86eb46ee866"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151850_0065_D_MP4-0008__crop01_png.rf.HsbttVzhDNhft5OgnKsA.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151850_0065_D_MP4-0008__crop01_png.rf.HsbttVzhDNhft5OgnKsA.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "f0341926b0d496ac07b40224f4e0ef6b0f3b06e92cff9998b89e0448e634a11a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0020__crop01_png.rf.87whyTuI7QW047OGBNOW.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714151914_0066_D_MP4-0020__crop01_png.rf.87whyTuI7QW047OGBNOW.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "378e62059c8d09f48ef660407e905b4d16c622bb1d4302b0b4eb831f8d433deb"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0017__crop01_png.rf.nJ5H4LcQKm6ERXw8hXFg.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714152234_0071_D_MP4-0017__crop01_png.rf.nJ5H4LcQKm6ERXw8hXFg.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "6add94bee421336e712e382196a62671b46486ac85ca2803bfce13c3efc80e31"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0007__crop01_png.rf.yQVfVLG9dcBC1O7QQa59.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714152104_0070_D_MP4-0007__crop01_png.rf.yQVfVLG9dcBC1O7QQa59.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "ec17bd501acf8ba28a4e4c61adf18892cbc4ecaad1758336738c929aec571824"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0011__crop01_png.rf.lL2YPp8hs4twhe1pyhEo.png",
+      "output": "data/datasets/facility_condition/val/normal/train__images__DJI_20260714152026_0068_D_MP4-0011__crop01_png.rf.lL2YPp8hs4twhe1pyhEo.png",
+      "class_name": "normal",
+      "split": "val",
+      "sha256": "f0ad3a64f4e4974d87a21eaab431adf1e2ee145f1496569b7d6c62c8eb31737d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0002__crop01_png.rf.YKEC0uRS08ENq9GVo9JF.png",
+      "output": "data/datasets/facility_condition/test/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0002__crop01_png.rf.YKEC0uRS08ENq9GVo9JF.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "5467f5843f421c4b8479501d2f8212991e8a8cabdd54584276577d5e90a1670f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0022__crop01_png.rf.Hoq92ipE2AgLM6ulcJjS.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151633_0060_D_MP4-0022__crop01_png.rf.Hoq92ipE2AgLM6ulcJjS.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "c5c557de89d8163a98002b3efc3002528204bd39516220ab43dfc666104705dc"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0017__crop01_png.rf.60hNydL1cJgFri5jZ1qx.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151755_0063_D_MP4-0017__crop01_png.rf.60hNydL1cJgFri5jZ1qx.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "7dc71dea8d92f16830bdfb3e366f6269a47f669e1d29394c0009a0e2d71af6ff"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0001__crop01_png.rf.sU8TY7Pfwiueq5S2B45j.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151633_0060_D_MP4-0001__crop01_png.rf.sU8TY7Pfwiueq5S2B45j.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "2d6a0483a602864bb8f620e32256efe93aa6c3b065345e328743bc6bbf07422b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0009__crop01_png.rf.SgTYyh18Ks64aCGfNUSz.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151755_0063_D_MP4-0009__crop01_png.rf.SgTYyh18Ks64aCGfNUSz.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "c67bc9e58b0bff0c95244278550b99e4c7c68d9b71af0753aaeafd45d5b0c24a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151821_0064_D_MP4-0005__crop01_png.rf.eeWVOEjpL9QuZ8kLsv78.png",
+      "output": "data/datasets/facility_condition/test/damage/valid__images__DJI_20260714151821_0064_D_MP4-0005__crop01_png.rf.eeWVOEjpL9QuZ8kLsv78.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "8984ef68a3410f898abb25cc8d1ea461fa2268b8310e8d3770b8c4ce9ae62a74"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0014__crop01_png.rf.kTz3PasWiyHVIKDQ6xmb.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151606_0059_D_MP4-0014__crop01_png.rf.kTz3PasWiyHVIKDQ6xmb.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "bc9d85067c147ae56e2e76f075620d405ed8ff54c680451d7e2319582a87b4c6"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714152300_0072_D_MP4-0011__crop01_png.rf.hHxu0PDo2kazYg6qCpAB.png",
+      "output": "data/datasets/facility_condition/test/damage/valid__images__DJI_20260714152300_0072_D_MP4-0011__crop01_png.rf.hHxu0PDo2kazYg6qCpAB.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "47ea96c19323d585b434f631c7151059a82eafe2bd65502da4fa970832223dba"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714152300_0072_D_MP4-0004__crop01_png.rf.10RcjJIRj6J3IgbSMCUH.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714152300_0072_D_MP4-0004__crop01_png.rf.10RcjJIRj6J3IgbSMCUH.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "54fac776c6bcbf0830d1f0513a07cb46584c8bcf44d2dfe43c7c54ee60faab72"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0005__crop01_png.rf.bZU4DZyqgCUYocqjo4OB.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151633_0060_D_MP4-0005__crop01_png.rf.bZU4DZyqgCUYocqjo4OB.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "1c8d5199583e17918ea1950da6cbcada2b3fda3ce920395b33b80fb802925d17"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151606_0059_D_MP4-0020__crop01_png.rf.RkNmIN8zipblqp3v7nm0.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151606_0059_D_MP4-0020__crop01_png.rf.RkNmIN8zipblqp3v7nm0.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "307f25ab8950f58908f7b0c4102040140f5d9a83919b88290851efe10605d7be"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151606_0059_D_MP4-0010__crop01_png.rf.AhwhiqyX38uy5y0AivuZ.png",
+      "output": "data/datasets/facility_condition/test/damage/test__images__DJI_20260714151606_0059_D_MP4-0010__crop01_png.rf.AhwhiqyX38uy5y0AivuZ.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "d5245187207178a9dadcf5001c71cafd4018fda9bfadcd3f615f58a83cc46ed8"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0008__crop01_png.rf.85QtT60B7zcWZMgOsWjj.png",
+      "output": "data/datasets/facility_condition/test/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0008__crop01_png.rf.85QtT60B7zcWZMgOsWjj.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "cfb75f2e116524e761c21eea038a4a7a311e5fa10aef9db73e5785e48fecf788"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0009__crop01_png.rf.rEFn23DtWQkoUFFPmL1m.png",
+      "output": "data/datasets/facility_condition/test/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0009__crop01_png.rf.rEFn23DtWQkoUFFPmL1m.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "abdc3afce3c3ab2169d144b84ca037752f19da38d0c2b00ab0910682832451e1"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151755_0063_D_MP4-0010__crop01_png.rf.MBrohYQY4zsTpCrAPPzc.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151755_0063_D_MP4-0010__crop01_png.rf.MBrohYQY4zsTpCrAPPzc.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "ffb6abaab7225e51b794d7496e1544f59fe6610eb84767c18a2a12712983b3be"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151606_0059_D_MP4-0009__crop01_png.rf.CHMLsLlNS7X63pXt85Nh.png",
+      "output": "data/datasets/facility_condition/test/damage/test__images__DJI_20260714151606_0059_D_MP4-0009__crop01_png.rf.CHMLsLlNS7X63pXt85Nh.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "2e5acb13c626c47088ac6eb5e10f85b05292ea94444fa8ff24079758106c84f6"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/valid__images__DJI_20260714151606_0059_D_MP4-0003__crop01_png.rf.ScpJ8q6nzGt19XVmcC6h.png",
+      "output": "data/datasets/facility_condition/test/damage/valid__images__DJI_20260714151606_0059_D_MP4-0003__crop01_png.rf.ScpJ8q6nzGt19XVmcC6h.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "93210e34deb92a94252f4d4c523903c83b7547387200fb4f8704e195ec217771"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151633_0060_D_MP4-0014__crop01_png.rf.ktJYhIrefED2hA6ZyXbT.png",
+      "output": "data/datasets/facility_condition/test/damage/test__images__DJI_20260714151633_0060_D_MP4-0014__crop01_png.rf.ktJYhIrefED2hA6ZyXbT.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "698b0fa40bdbb263280270104599015c637d14d2c7bedd6cc9bb4ab833f0c5a9"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151755_0063_D_MP4-0002__crop01_png.rf.4FJdbFvTwNqkS6dZtH3k.png",
+      "output": "data/datasets/facility_condition/test/damage/test__images__DJI_20260714151755_0063_D_MP4-0002__crop01_png.rf.4FJdbFvTwNqkS6dZtH3k.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "5a7d6a6f03e96e73564b8b055a233c15913c60e7ab1af52ea926e04c84bb55fc"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0002__crop01_png.rf.6thEBY5EVN0sa5nWGwq7.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151633_0060_D_MP4-0002__crop01_png.rf.6thEBY5EVN0sa5nWGwq7.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "eb42be1bd667b5143dae1b18e676923a8b97f07e95b2dfacfa6f57352d1ae1b7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0009__crop01_png.rf.XtyQ6P3dHAj1L36q1lU5.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151633_0060_D_MP4-0009__crop01_png.rf.XtyQ6P3dHAj1L36q1lU5.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "298226a80f53cc011b6ebcbb7a61539d2b18118a5c2e95f804cb68b5c3cde41f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/train__images__DJI_20260714151633_0060_D_MP4-0021__crop01_png.rf.NzqmSxZ1fSH6ZG2hPlXf.png",
+      "output": "data/datasets/facility_condition/test/damage/train__images__DJI_20260714151633_0060_D_MP4-0021__crop01_png.rf.NzqmSxZ1fSH6ZG2hPlXf.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "863f35aea94aac15f183b4223b0e375ea5ee44f11818a6ef86be34bbcbc92b5b"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0007__crop01_png.rf.tBNaUiWU4Mg9T5nax8v8.png",
+      "output": "data/datasets/facility_condition/test/damage/building detct-yolo26__train__images__DJI_20260715080020_0109_D_MP4-0007__crop01_png.rf.tBNaUiWU4Mg9T5nax8v8.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "0559af45e281b8f0325838009c97cb2252c457e0ccdf94ac1c8c2ce926be0c17"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/damage/test__images__DJI_20260714151633_0060_D_MP4-0018__crop01_png.rf.hwJ9qo0MCaMUtTBYOghe.png",
+      "output": "data/datasets/facility_condition/test/damage/test__images__DJI_20260714151633_0060_D_MP4-0018__crop01_png.rf.hwJ9qo0MCaMUtTBYOghe.png",
+      "class_name": "damage",
+      "split": "test",
+      "sha256": "34b9c7132f625ad0c9cab0ff1d325e4b54c05a3e703c3d56964887ed6d6ad9f4"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152234_0071_D_MP4-0008__crop01_png.rf.5eocSDlX9iH48x8LRRpE.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152234_0071_D_MP4-0008__crop01_png.rf.5eocSDlX9iH48x8LRRpE.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "497a869e29e4d55ff4829e2f01fc05965dbf5bbd4264861892b8a5b33586eab5"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0005__crop01_png.rf.RA5q0iu4JfdOQyRjMY94.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152044_0069_D_MP4-0005__crop01_png.rf.RA5q0iu4JfdOQyRjMY94.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "7e507174d874ac67cefface8bc6b6ba1d704fe5e74b5187684d09168aa83117a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0017__crop01_png.rf.i687KLxgzq2D3UOY30u6.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714151914_0066_D_MP4-0017__crop01_png.rf.i687KLxgzq2D3UOY30u6.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "12e40b26eeb1b0bb59881dccfece37577ed8f45e7d0bbbc891e72de8a9179fae"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714152104_0070_D_MP4-0015__crop01_png.rf.fAWlHGFlhmqLAh7EIMX2.png",
+      "output": "data/datasets/facility_condition/test/normal/valid__images__DJI_20260714152104_0070_D_MP4-0015__crop01_png.rf.fAWlHGFlhmqLAh7EIMX2.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "9f687efae62e12fed253350b8dce97afdb61b935cf72c36618be7a30557249fa"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0004__crop01_png.rf.agZQt525kQdLNxMEOTxW.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714151949_0067_D_MP4-0004__crop01_png.rf.agZQt525kQdLNxMEOTxW.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "51e57d2e6c56adaeb6f299c16f0695b60cb889d958ff13d3e46112d85981f188"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0006__crop01_png.rf.XVMSMHsHSGomlsHG646X.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152026_0068_D_MP4-0006__crop01_png.rf.XVMSMHsHSGomlsHG646X.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "aa32039f4ff9b48e770e2a93a3855f9a362afda8f09b55b22b777c6101b1764d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714151949_0067_D_MP4-0005__crop01_png.rf.wYdOz9EaZBpVWRFUhZkQ.png",
+      "output": "data/datasets/facility_condition/test/normal/test__images__DJI_20260714151949_0067_D_MP4-0005__crop01_png.rf.wYdOz9EaZBpVWRFUhZkQ.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "ca665e666b056679e5e4d9b2dbc0f2f4a17f64b039be30510baf37031d7ce79e"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0003__crop01_png.rf.QHeGlP47YQlBnfUYqW7b.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152044_0069_D_MP4-0003__crop01_png.rf.QHeGlP47YQlBnfUYqW7b.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "9a76090ffae2e2aaa1c533d4cc7f37cc272ebe0e2aec8bebd03e1c04afd7cca6"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0002__crop01_png.rf.eSS94IOpVpE31XTA4Am6.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152026_0068_D_MP4-0002__crop01_png.rf.eSS94IOpVpE31XTA4Am6.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "ddc3566ceb06ae2cf070c0eacd9803190cadaa8436ebceda4758c09c668e83bd"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0002__crop01_png.rf.tn58rTZKpyaQRk9ilIhb.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152044_0069_D_MP4-0002__crop01_png.rf.tn58rTZKpyaQRk9ilIhb.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "9761788868a23edee9fae698e363ea7ad918c3309b149d0d8a9d7ff882d27096"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151949_0067_D_MP4-0027__crop01_png.rf.AaLDEBoOByQjzqZbsoUa.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714151949_0067_D_MP4-0027__crop01_png.rf.AaLDEBoOByQjzqZbsoUa.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "88f5134d44965e3cc88b0ccbeeabbcd65b41f04d4f23d462f0aa053dd6875a82"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152104_0070_D_MP4-0014__crop01_png.rf.yfEKCdarNb8iMhcgjmVy.png",
+      "output": "data/datasets/facility_condition/test/normal/test__images__DJI_20260714152104_0070_D_MP4-0014__crop01_png.rf.yfEKCdarNb8iMhcgjmVy.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "be814c276c26ef528f118378373bd0ffeb21e00664b88b1a36bdd50b96a82e4f"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0016__crop01_png.rf.aTDpBVh8RAs3vXWpayIx.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152104_0070_D_MP4-0016__crop01_png.rf.aTDpBVh8RAs3vXWpayIx.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "9c9f7907d876b44d747c65d5c712d3050659d30976bcae19d8f54e9060a60080"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0017__crop01_png.rf.cjHiOG3rJ97b1Mjk0tRl.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152044_0069_D_MP4-0017__crop01_png.rf.cjHiOG3rJ97b1Mjk0tRl.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "51dcc35cfb0957d2db9f952741383513449f339df0b73c36ec2bfb424f53bb83"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152044_0069_D_MP4-0013__crop01_png.rf.OBQIHqUGYA3f2MqYRYKV.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152044_0069_D_MP4-0013__crop01_png.rf.OBQIHqUGYA3f2MqYRYKV.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "a81d62f1be62cd05f3b2487ed6ccae50582d542d0b070492edd4b0824104be19"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152104_0070_D_MP4-0004__crop01_png.rf.WHepwdzsyfPrKfVmmbtK.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152104_0070_D_MP4-0004__crop01_png.rf.WHepwdzsyfPrKfVmmbtK.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "970daccfd59fd3034b577a465fd21be097315d9eecb4415a7adcee764e67015d"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/valid__images__DJI_20260714151850_0065_D_MP4-0006__crop01_png.rf.3LYjFkEVG6Vzxtahvakz.png",
+      "output": "data/datasets/facility_condition/test/normal/valid__images__DJI_20260714151850_0065_D_MP4-0006__crop01_png.rf.3LYjFkEVG6Vzxtahvakz.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "b894a5e96f0ac3952bd10137a7618e1027e0c67f5c0c92011c956e672008769a"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714151914_0066_D_MP4-0005__crop01_png.rf.1PjmwvVIaS310maFns4s.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714151914_0066_D_MP4-0005__crop01_png.rf.1PjmwvVIaS310maFns4s.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "80a46181f0b0fabcdce993d27e1c1775068c4a064286f06d86024af38d35e6f7"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/train__images__DJI_20260714152026_0068_D_MP4-0014__crop01_png.rf.Pfedx3R3jJth48Ihns7e.png",
+      "output": "data/datasets/facility_condition/test/normal/train__images__DJI_20260714152026_0068_D_MP4-0014__crop01_png.rf.Pfedx3R3jJth48Ihns7e.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "48d58591a5097b7fc8ba94c1b560bb3aa1bc4160ce1a9a63ca11e4554173a737"
+    },
+    {
+      "source": "data/labeling/dataset3_damage_only/labeled/normal/test__images__DJI_20260714152044_0069_D_MP4-0006__crop01_png.rf.47GVt7dF6FWIYSSwJjX5.png",
+      "output": "data/datasets/facility_condition/test/normal/test__images__DJI_20260714152044_0069_D_MP4-0006__crop01_png.rf.47GVt7dF6FWIYSSwJjX5.png",
+      "class_name": "normal",
+      "split": "test",
+      "sha256": "f94954f82d7f5e270ac47208843d99ef169a10427b3a49f66fe44baa8af68e7d"
+    }
+  ]
+}

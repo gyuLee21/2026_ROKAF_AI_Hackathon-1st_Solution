@@ -13,10 +13,10 @@ from bda_pipeline.detectors.facility_crop import (
     expand_bbox_with_margin,
     make_center_crop_bbox,
     pad_image_to_square,
-    select_building_bboxes_for_condition_dataset,
+    select_center_nearest_building_bbox,
 )
 from bda_pipeline.detectors.factory import make_facility_building_detector
-from bda_pipeline.io.json_store import atomic_write_json
+from bda_pipeline.io.json_store import atomic_write_json, read_json
 from bda_pipeline.vision.preprocess import ImagePreprocessor, load_image, save_image
 
 
@@ -39,8 +39,6 @@ class FacilityCropDatasetPreparer:
         *,
         preprocessor: ImagePreprocessor | None = None,
         logger: logging.Logger | None = None,
-        additional_crop_confidence: float = 0.95,
-        max_crops_per_image: int = 2,
     ):
         self.config = config
         self.building_detector = building_detector
@@ -59,16 +57,10 @@ class FacilityCropDatasetPreparer:
         )
         self.input_mode = str(condition_cfg.get("input_mode", "square_pad")).strip().lower()
         self.pad_value = int(condition_cfg.get("pad_value", 114))
-        self.additional_crop_confidence = float(additional_crop_confidence)
-        self.max_crops_per_image = int(max_crops_per_image)
         if self.input_mode not in {"square_pad", "raw"}:
             raise ValueError("facility_condition input_mode must be square_pad or raw")
         if not 0 <= self.pad_value <= 255:
             raise ValueError("facility_condition pad_value must be between 0 and 255")
-        if not 0.0 <= self.additional_crop_confidence <= 1.0:
-            raise ValueError("additional_crop_confidence must be in [0, 1]")
-        if self.max_crops_per_image <= 0:
-            raise ValueError("max_crops_per_image must be positive")
 
     def prepare(self, source: Path, out_dir: Path, *, overwrite: bool = False) -> Path:
         """Backward-compatible labeled-folder preparation entry point."""
@@ -111,11 +103,34 @@ class FacilityCropDatasetPreparer:
             records=records,
         )
 
-    def prepare_unlabeled(self, source: Path, out_dir: Path, *, overwrite: bool = False) -> Path:
+    def prepare_unlabeled(
+        self,
+        source: Path,
+        out_dir: Path,
+        *,
+        overwrite: bool = False,
+        append: bool = False,
+    ) -> Path:
         """Extract reviewable crops before a human assigns normal/damage labels."""
         source = source.resolve()
         out_dir = out_dir.resolve()
         self._validate_paths(source, out_dir)
+        manifest_path = out_dir / "crop_manifest.json"
+        existing_records: list[dict[str, Any]] = []
+        manifest_sources: list[str] = []
+        if append and manifest_path.is_file():
+            existing_manifest = read_json(manifest_path)
+            if existing_manifest.get("mode") != "unlabeled":
+                raise ValueError("can only append to an unlabeled facility crop manifest")
+            existing_records = list(existing_manifest.get("records", []))
+            manifest_sources = [
+                str(value)
+                for value in existing_manifest.get(
+                    "sources",
+                    [existing_manifest.get("source")],
+                )
+                if value
+            ]
         if source.is_file():
             images = [source] if source.suffix.lower() in IMAGE_SUFFIXES else []
             relative_root = source.parent
@@ -145,11 +160,15 @@ class FacilityCropDatasetPreparer:
                     overwrite=overwrite,
                 )
             )
+        source_text = str(source)
+        if source_text not in manifest_sources:
+            manifest_sources.append(source_text)
         return self._write_manifest(
             source=source,
             out_dir=out_dir,
             mode="unlabeled",
-            records=records,
+            records=existing_records + records,
+            sources=manifest_sources,
         )
 
     @staticmethod
@@ -166,20 +185,23 @@ class FacilityCropDatasetPreparer:
         out_dir: Path,
         mode: str,
         records: list[dict[str, Any]],
+        sources: list[str] | None = None,
     ) -> Path:
+        manifest_sources = sources or [str(source)]
         payload = {
             "tool": "bda_pipeline.app.prepare_facility_crops",
             "mode": mode,
-            "source": str(source),
+            "source": manifest_sources[0],
+            "sources": manifest_sources,
             "output": str(out_dir),
             "classes": self.class_names,
             "bbox_margin_ratio": self.margin_ratio,
             "fallback_mode": self.fallback_mode,
             "fallback_center_crop_ratio": self.fallback_ratio,
+            "selection_policy": "center_nearest",
             "classification_input_mode": self.input_mode,
             "classification_pad_value": self.pad_value,
-            "additional_crop_confidence": self.additional_crop_confidence,
-            "max_crops_per_image": self.max_crops_per_image,
+            "max_crops_per_image": 1,
             "source_image_count": len({record["source"] for record in records}),
             "crop_count": len(records),
             "image_count": len(records),
@@ -201,14 +223,8 @@ class FacilityCropDatasetPreparer:
         image = self.preprocessor.process(load_image(image_path))
         height, width = image.shape[:2]
         candidates = self.building_detector.predict_raw(image, image_path.name)
-        selections = select_building_bboxes_for_condition_dataset(
-            candidates,
-            width,
-            height,
-            additional_confidence=self.additional_crop_confidence,
-            max_count=self.max_crops_per_image,
-        )
-        if not selections:
+        selection = select_center_nearest_building_bbox(candidates, width, height)
+        if selection is None:
             crop_bbox = (
                 (0.0, 0.0, float(width), float(height))
                 if self.fallback_mode == "full_frame"
@@ -216,6 +232,7 @@ class FacilityCropDatasetPreparer:
             )
             prepared = [(None, None, crop_bbox, "fallback")]
         else:
+            detection, selected_bbox = selection
             prepared = [
                 (
                     detection,
@@ -226,9 +243,8 @@ class FacilityCropDatasetPreparer:
                         width,
                         height,
                     ),
-                    "largest_area" if index == 1 else "additional_high_confidence",
+                    "center_nearest",
                 )
-                for index, (detection, selected_bbox) in enumerate(selections, start=1)
             ]
 
         records: list[dict[str, Any]] = []
@@ -277,8 +293,8 @@ class FacilityCropDatasetPreparer:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Extract the largest building plus one additional high-confidence "
-            "building into a flat raw folder for classification labeling."
+            "Extract the single center-nearest building used by mission inference "
+            "into a flat raw folder for classification labeling."
         )
     )
     parser.add_argument("--source", required=True, type=Path)
@@ -293,9 +309,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out", type=Path)
     parser.add_argument("--config", default="configs/mission.yaml")
-    parser.add_argument("--additional-confidence", type=float, default=0.95)
-    parser.add_argument("--max-crops-per-image", type=int, default=2)
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--append",
+        action="store_true",
+        help="append new unlabeled crops to the existing raw folder and manifest",
+    )
     return parser
 
 
@@ -310,13 +329,18 @@ def main(argv: list[str] | None = None) -> int:
         config,
         detector,
         logger=logger,
-        additional_crop_confidence=args.additional_confidence,
-        max_crops_per_image=args.max_crops_per_image,
     )
     if args.mode == "unlabeled":
         out_dir = args.out or Path("data/labeling/dataset3_damage_only")
-        manifest = preparer.prepare_unlabeled(args.source, out_dir, overwrite=args.overwrite)
+        manifest = preparer.prepare_unlabeled(
+            args.source,
+            out_dir,
+            overwrite=args.overwrite,
+            append=args.append,
+        )
     else:
+        if args.append:
+            raise ValueError("--append is only supported with --mode unlabeled")
         out_dir = args.out or Path("data/datasets/facility_condition")
         manifest = preparer.prepare_labeled(args.source, out_dir, overwrite=args.overwrite)
     print(f"facility classification crops: {manifest}")
