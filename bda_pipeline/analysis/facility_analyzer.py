@@ -27,5 +27,5 @@ class FacilityAnalyzer:
                 continue
             if self.priority.get(status, 0) > self.priority.get(statuses[zone], 0):
                 statuses[zone] = status
-        return [{"id": zone, "status": status} for zone, status in sorted(statuses.items())]
+        return [{"zone": zone, "status": status} for zone, status in sorted(statuses.items())]
 

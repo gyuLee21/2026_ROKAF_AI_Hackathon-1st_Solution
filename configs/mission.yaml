@@ -20,7 +20,7 @@ execution:
   finalize_reserve_sec: 8
 server:
   leaderboard_url: "http://192.168.250.2:8080/main/"
-  dashboard_json_url: "http://192.168.250.2:8080/dashboard_json"
+  dashboard_json_url: "http://192.168.250.2:8080/{mission_code}"
   multipart_field: "file"
   timeout_sec: 10
   retry_count: 3
@@ -29,7 +29,7 @@ server:
 schema_dir: "configs/schemas"
 sample_json_dir: "configs/samples"
 wire_format:
-  # Canonical competition spellings used in every outbound JSON payload.
+  # Internal canonical labels mapped to the exact official dashboard values.
   values:
     crater_size:
       big: "big"
@@ -42,7 +42,7 @@ wire_format:
     uxo_type:
       cluster: "cluster"
       dumb: "dumb"
-      missile: "missile"
+      missile: "misile"
 paths:
   local_inbox: "data/local_inbox"
   ai_outbox: "data/ai_outbox"

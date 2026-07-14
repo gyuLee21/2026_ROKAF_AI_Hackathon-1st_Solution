@@ -1,8 +1,19 @@
 ﻿from pathlib import Path
 from unittest.mock import Mock, patch
 
-from bda_pipeline.io.dashboard_client import DashboardClient
+from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
 from bda_pipeline.io.json_store import atomic_write_json
+
+
+def test_dashboard_url_resolves_official_mission_path():
+    assert resolve_dashboard_json_url(
+        "http://192.168.250.2:8080/{mission_code}",
+        "ZTK6YTZL",
+    ) == "http://192.168.250.2:8080/ZTK6YTZL"
+    assert resolve_dashboard_json_url(
+        "http://192.168.250.2:8080/<MISSION_CODE>",
+        "ZTK6YTZL",
+    ) == "http://192.168.250.2:8080/ZTK6YTZL"
 
 
 def test_dashboard_client_dry_run_does_not_post(tmp_path: Path):

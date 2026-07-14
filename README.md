@@ -129,7 +129,7 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 15. 규칙 기반 template을 즉시 확정하고, 비동기 Gemini worker가 같은 구조화 값으로 보고서를 생성·검증; 실패 시 template 유지
 16. 8개 JSON 생성
 17. JSON schema validation
-18. --send가 있으면 /dashboard_json으로 multipart 전송
+18. --send가 있으면 `http://192.168.250.2:8080/<MISSION_CODE>`로 multipart 전송
 19. runs/<timestamp>/에 입력, debug, JSON, 로그, timing 백업
 ```
 
@@ -468,7 +468,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 Copy-Item configs/venue.example.yaml configs/venue.yaml
 ```
 
-수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. enum은 `big`, `destroy`, `missile`을 포함한 정식 철자만 사용하며 별칭이나 오타는 허용하지 않습니다.
+수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. 내부 저고도 모델 클래스는 `missile`을 사용하지만 공식 대시보드 전송값은 템플릿 철자인 `misile`로 변환합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
 
 실제 전송 전에 서버 TCP를 포함한 사전 점검을 실행합니다. TCP 점검은 서버까지 연결 가능한지만 확인하고 JSON을 전송하지 않습니다.
 
@@ -505,11 +505,13 @@ python -m bda_pipeline.app.run_mission --config configs/venue.yaml --event-mode 
 전송 방식:
 
 ```text
-POST /dashboard_json
+POST http://192.168.250.2:8080/<MISSION_CODE>
 multipart/form-data
 field name: file
 content-type: application/json
 ```
+
+현재 기본 임무코드 `ZTK6YTZL`에서는 실제 전송 주소가 `http://192.168.250.2:8080/ZTK6YTZL`로 해석됩니다. 대시보드 확인 화면은 `http://192.168.250.2:8080/main/`입니다.
 
 ## JSON Outputs
 

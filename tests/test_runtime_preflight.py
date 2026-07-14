@@ -51,7 +51,17 @@ def test_preflight_rejects_placeholder_code_and_noncanonical_wire_value(tmp_path
 
     assert not report.ok
     assert any("TEST1234" in error for error in report.errors)
-    assert any("must be exactly 'missile'" in error for error in report.errors)
+    assert any("must be exactly 'misile'" in error for error in report.errors)
+
+
+def test_preflight_rejects_non_mission_post_endpoint(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["server"]["dashboard_json_url"] = "http://192.168.250.2:8080/dashboard_json"
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("must resolve to /<MISSION_CODE>" in error for error in report.errors)
 
 
 def test_preflight_rejects_invalid_model_precision(tmp_path: Path):

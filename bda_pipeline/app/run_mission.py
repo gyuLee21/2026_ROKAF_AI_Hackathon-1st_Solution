@@ -17,7 +17,7 @@ from bda_pipeline.core.logging_utils import setup_logging
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.core.runtime_preflight import assert_operational_ready
 from bda_pipeline.detectors.overview_fire_detector import OverviewFireDetector
-from bda_pipeline.io.dashboard_client import DashboardClient
+from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
 from bda_pipeline.io.json_store import atomic_write_json
@@ -230,7 +230,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     server_cfg = config["server"]
     dashboard = DashboardClient(
-        url=server_cfg["dashboard_json_url"],
+        url=resolve_dashboard_json_url(server_cfg["dashboard_json_url"], mission_code),
         timeout_sec=int(server_cfg.get("timeout_sec", 10)),
         retry_count=int(server_cfg.get("retry_count", 3)),
         retry_sleep_sec=float(server_cfg.get("retry_sleep_sec", 1)),

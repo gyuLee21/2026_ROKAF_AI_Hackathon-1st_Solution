@@ -34,7 +34,7 @@ from bda_pipeline.detectors.sahi_low_alt_hazards_detector import (
     UXO_LABELS,
     SahiLowAltHazardsDetector,
 )
-from bda_pipeline.io.dashboard_client import DashboardClient
+from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
 from bda_pipeline.io.async_artifacts import AsyncArtifactWriter
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
 from bda_pipeline.io.file_archive import RunArchive
@@ -104,7 +104,10 @@ class EventMissionPipeline:
         self.validator = SchemaValidator(Path(config.get("schema_dir", "configs/schemas")))
         server_cfg = config["server"]
         self.dashboard = DashboardClient(
-            url=server_cfg["dashboard_json_url"],
+            url=resolve_dashboard_json_url(
+                server_cfg["dashboard_json_url"],
+                self.mission_code,
+            ),
             timeout_sec=int(server_cfg.get("timeout_sec", 10)),
             retry_count=int(server_cfg.get("retry_count", 3)),
             retry_sleep_sec=float(server_cfg.get("retry_sleep_sec", 1)),

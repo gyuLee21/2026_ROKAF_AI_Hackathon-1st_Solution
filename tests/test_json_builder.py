@@ -112,7 +112,7 @@ def test_schema_rejects_noncanonical_enum_spellings():
             "uxo_detect.json",
             {
                 "mission_code": "TEST1234",
-                "uxo_detect": [{"zone": "RW-01", "type": "invalid_type"}],
+                "uxo_detect": [{"zone": "RW-01", "type": "missile"}],
             },
         )
 
@@ -142,8 +142,51 @@ def test_json_builder_rejects_noncanonical_wire_alias():
         ],
     )
 
-    with pytest.raises(ValueError, match="non-canonical wire value"):
+    with pytest.raises(ValueError, match="invalid wire value"):
         builder.build_uxo_detect(result)
+
+
+def test_official_wire_contract_uses_facility_zone_and_misile_typo():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    builder = MissionJsonBuilder(mapper, load_yaml("configs/class_map.yaml"))
+    result = MissionResult(
+        mission_code="TEST1234",
+        facilities=[
+            Detection(
+                task="facility",
+                label="facility",
+                confidence=0.9,
+                bbox_xyxy=(0, 0, 10, 10),
+                center_px=(5, 5),
+                center_world=(50, 40),
+                zone="FA-01",
+                size=None,
+                status="fire",
+                image_name="overview.jpg",
+            )
+        ],
+        uxos=[
+            Detection(
+                task="uxo",
+                label="missile",
+                confidence=0.9,
+                bbox_xyxy=(0, 0, 10, 10),
+                center_px=(5, 5),
+                center_world=(25, 200),
+                zone="RW-01",
+                size=None,
+                status=None,
+                image_name="low.jpg",
+            )
+        ],
+    )
+
+    facilities = builder.build_facility_status(result)["facility_status"]
+    uxos = builder.build_uxo_detect(result)["uxo_detect"]
+
+    assert facilities[0] == {"zone": "FA-01", "status": "fire"}
+    assert all("id" not in item for item in facilities)
+    assert uxos == [{"zone": "RW-01", "type": "misile"}]
 
 
 def test_uxo_json_caps_false_positive_burst_at_competition_maximum():

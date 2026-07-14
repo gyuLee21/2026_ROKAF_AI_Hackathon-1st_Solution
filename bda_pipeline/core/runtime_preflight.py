@@ -17,10 +17,11 @@ from urllib.parse import urlparse
 from bda_pipeline.calibration.camera_profile import load_camera_profile
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.detectors.base_detector import normalize_class_thresholds, precision_predict_kwargs
+from bda_pipeline.io.dashboard_client import resolve_dashboard_json_url
 from bda_pipeline.reporting.json_builder import (
-    CANONICAL_WIRE_VALUES,
     JSON_FILENAMES,
     MissionJsonBuilder,
+    WIRE_VALUE_CONTRACT,
 )
 from bda_pipeline.reporting.schema_validator import SchemaValidator
 from bda_pipeline.vision.zone_mapper import ZoneMapper
@@ -95,12 +96,22 @@ def _check_configuration(
         report.checks.append("mission_code")
 
     server_cfg = config.get("server", {})
-    server_url = str(server_cfg.get("dashboard_json_url", ""))
+    server_url = resolve_dashboard_json_url(
+        str(server_cfg.get("dashboard_json_url", "")),
+        mission_code,
+    )
     parsed = urlparse(server_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         report.errors.append("server.dashboard_json_url must be a complete http(s) URL")
     else:
         report.checks.append("server_url")
+    if operational and MISSION_CODE_PATTERN.fullmatch(mission_code):
+        if parsed.path.rstrip("/") != f"/{mission_code}":
+            report.errors.append(
+                "server.dashboard_json_url must resolve to /<MISSION_CODE> for the active mission"
+            )
+        else:
+            report.checks.append("mission_post_endpoint")
     if not str(server_cfg.get("multipart_field", "")).strip():
         report.errors.append("server.multipart_field must not be empty")
     if float(server_cfg.get("timeout_sec", 0)) <= 0:
@@ -142,18 +153,19 @@ def _check_configuration(
         report.checks.append("mission_deadline_policy")
 
     configured_wire = config.get("wire_format", {}).get("values", {})
-    for category, allowed in CANONICAL_WIRE_VALUES.items():
+    for category, contract in WIRE_VALUE_CONTRACT.items():
         mappings = configured_wire.get(category, {})
-        unexpected = set(mappings) - allowed
+        unexpected = set(mappings) - set(contract)
         if unexpected:
             report.errors.append(
                 f"wire_format.values.{category} has unsupported keys: {sorted(unexpected)}"
             )
-        for canonical in allowed:
-            configured = str(mappings.get(canonical, canonical))
-            if configured != canonical:
+        for canonical, expected_wire in contract.items():
+            configured = str(mappings.get(canonical, expected_wire))
+            if configured != expected_wire:
                 report.errors.append(
-                    f"wire value {category}.{canonical} must be exactly {canonical!r}, not {configured!r}"
+                    f"wire value {category}.{canonical} must be exactly {expected_wire!r}, "
+                    f"not {configured!r}"
                 )
     if not any(error.startswith("wire") for error in report.errors):
         report.checks.append("canonical_wire_values")
@@ -380,7 +392,13 @@ def _cuda_required(config: dict[str, Any]) -> bool:
 
 
 def _check_server_tcp(config: dict[str, Any], timeout_sec: float) -> str | None:
-    parsed = urlparse(str(config.get("server", {}).get("dashboard_json_url", "")))
+    mission_code = str(config.get("mission", {}).get("mission_code", ""))
+    parsed = urlparse(
+        resolve_dashboard_json_url(
+            str(config.get("server", {}).get("dashboard_json_url", "")),
+            mission_code,
+        )
+    )
     if not parsed.hostname:
         return "server TCP check skipped because the URL is invalid"
     port = parsed.port or (443 if parsed.scheme == "https" else 80)

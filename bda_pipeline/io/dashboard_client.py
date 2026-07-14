@@ -10,6 +10,13 @@ from pathlib import Path
 import requests
 
 
+def resolve_dashboard_json_url(url_template: str, mission_code: str) -> str:
+    """Resolve the official per-mission POST endpoint without changing the UI URL."""
+    return str(url_template).replace("<MISSION_CODE>", mission_code).replace(
+        "{mission_code}", mission_code
+    )
+
+
 class DashboardClient:
     def __init__(
         self,

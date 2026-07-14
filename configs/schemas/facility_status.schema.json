@@ -12,10 +12,10 @@
       "maxItems": 6,
       "items": {
         "type": "object",
-        "required": ["id", "status"],
+        "required": ["zone", "status"],
         "additionalProperties": false,
         "properties": {
-          "id": {"type": "string", "pattern": "^FA-0[1-6]$"},
+          "zone": {"type": "string", "pattern": "^FA-0[1-6]$"},
           "status": {"type": "string", "enum": ["normal", "destroy", "fire"]}
         }
       }

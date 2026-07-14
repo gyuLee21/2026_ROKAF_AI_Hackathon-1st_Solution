@@ -14,7 +14,7 @@
 - 임무 중 나머지 JSON은 순서와 관계없이 중복 전송할 수 있습니다.
 - 최종 착륙 전에 서버가 수신한 데이터만 유효합니다.
 
-PDF는 URL, 포트, HTTP method, multipart field, 응답 형식을 지정하지 않습니다. 이 문서 아래의 `/dashboard_json`, HTTP POST, `multipart/form-data`, `file` 필드는 별도 참고자료에 기반한 현재 adapter 계약이며 현장 공식 샘플이 우선합니다.
+PDF는 URL, 포트, HTTP method, multipart field, 응답 형식을 지정하지 않습니다. 2026-07-14 테스트 대시보드의 공식 JSON 보고 템플릿에서 `POST http://192.168.250.2:8080/<MISSION_CODE>`, `multipart/form-data`, `file` 필드, JSON 파일 Content-Type을 확인했으며 현재 adapter는 이 계약을 따릅니다.
 
 ## 0. 실행 설정 계약
 
@@ -96,12 +96,14 @@ EventMissionPipeline.process_image(image_path: Path) -> None
 ### 4.1 현재 HTTP adapter
 
 ```text
-POST <server.dashboard_json_url>
+POST http://192.168.250.2:8080/<MISSION_CODE>
 Content-Type: multipart/form-data
 field name: file
 file name: 대회 지정 JSON 파일명
 file content type: application/json
 ```
+
+설정에는 `{mission_code}` 또는 `<MISSION_CODE>` placeholder를 둘 수 있고 전송 전에 활성 임무코드로 치환합니다. 현재 `ZTK6YTZL`의 실제 URL은 `http://192.168.250.2:8080/ZTK6YTZL`입니다. `facility_status`는 `zone` key를 사용하고 내부 UXO 값 `missile`은 공식 wire 값 `misile`로 변환합니다.
 
 Python wire 형태:
 

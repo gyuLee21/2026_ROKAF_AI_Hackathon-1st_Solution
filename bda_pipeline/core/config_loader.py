@@ -12,7 +12,7 @@ import yaml
 DEFAULT_CONFIG = {
     "mission": {"mission_code": "TEST1234"},
     "server": {
-        "dashboard_json_url": "http://58.229.150.23:5000/dashboard_json",
+        "dashboard_json_url": "http://192.168.250.2:8080/{mission_code}",
         "timeout_sec": 10,
         "retry_count": 3,
         "retry_sleep_sec": 1,

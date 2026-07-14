@@ -24,10 +24,15 @@ JSON_FILENAMES = [
     "report.json",
 ]
 
+WIRE_VALUE_CONTRACT = {
+    "crater_size": {"big": "big", "medium": "medium", "small": "small"},
+    "facility_status": {"normal": "normal", "destroy": "destroy", "fire": "fire"},
+    # Keep the model label correctly spelled internally. The official dashboard
+    # template requires the misspelled outbound value "misile".
+    "uxo_type": {"cluster": "cluster", "dumb": "dumb", "missile": "misile"},
+}
 CANONICAL_WIRE_VALUES = {
-    "crater_size": {"big", "medium", "small"},
-    "facility_status": {"normal", "destroy", "fire"},
-    "uxo_type": {"cluster", "dumb", "missile"},
+    category: set(contract) for category, contract in WIRE_VALUE_CONTRACT.items()
 }
 
 
@@ -41,20 +46,21 @@ class MissionJsonBuilder:
         self.uxo_analyzer = UXOAnalyzer()
 
     def _wire_value(self, category: str, canonical: str) -> str:
-        """Return a canonical submission enum and reject aliases or typos."""
-        allowed = CANONICAL_WIRE_VALUES[category]
-        if canonical not in allowed:
+        """Map an internal canonical value to the exact official wire spelling."""
+        contract = WIRE_VALUE_CONTRACT[category]
+        if canonical not in contract:
             raise ValueError(
-                f"unsupported {category} value {canonical!r}; expected one of {sorted(allowed)}"
+                f"unsupported {category} value {canonical!r}; expected one of {sorted(contract)}"
             )
+        expected_wire = contract[canonical]
         mappings = self.wire_format.get("values", {}).get(category, {})
-        wire_value = str(mappings.get(canonical, canonical))
-        if wire_value != canonical:
+        wire_value = str(mappings.get(canonical, expected_wire))
+        if wire_value != expected_wire:
             raise ValueError(
-                f"non-canonical wire value {wire_value!r} configured for {category}.{canonical}; "
-                f"outbound JSON must use {canonical!r}"
+                f"invalid wire value {wire_value!r} configured for {category}.{canonical}; "
+                f"outbound JSON must use {expected_wire!r}"
             )
-        return canonical
+        return wire_value
 
     def build_start(self, result: MissionResult) -> dict:
         return {"mission_code": result.mission_code}
@@ -91,7 +97,7 @@ class MissionJsonBuilder:
             "mission_code": result.mission_code,
             "facility_status": [
                 {
-                    "id": item["id"],
+                    "zone": item["zone"],
                     "status": self._wire_value("facility_status", item["status"]),
                 }
                 for item in statuses
