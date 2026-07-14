@@ -160,13 +160,17 @@ class MissionState:
         unzoned = [det for det in new_facilities if not det.zone]
         return list(merged.values()) + unzoned
 
-    def update_overview_fire_classifications(self, facilities: list[Detection]) -> set[str]:
-        """Merge accepted high-altitude per-zone classifications into facility state."""
+    def update_overview_classifications(self, facilities: list[Detection]) -> set[str]:
+        """Merge accepted top-view fire and damage classifications by priority."""
         old_facilities = {_det_key(detection) for detection in self.facilities}
         self.facilities = self._merge_facility_classifications(facilities)
         if {_det_key(detection) for detection in self.facilities} != old_facilities:
             return set(FACILITY_CHANGED_JSONS)
         return set()
+
+    def update_overview_fire_classifications(self, facilities: list[Detection]) -> set[str]:
+        """Backward-compatible alias for callers that only provide fire results."""
+        return self.update_overview_classifications(facilities)
 
     def begin_low_alt_hazards_observation(self) -> set[str]:
         """Publish zero-result baselines only after a valid RW/TW observation."""

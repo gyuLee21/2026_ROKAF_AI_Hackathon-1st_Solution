@@ -12,6 +12,7 @@ from bda_pipeline.detectors.facility_closeup_detector import (
     FacilityConditionClassifier,
 )
 from bda_pipeline.detectors.overview_fire_classifier import OverviewFireClassifier
+from bda_pipeline.detectors.overview_damage_classifier import OverviewDamageClassifier
 from bda_pipeline.detectors.sahi_low_alt_hazards_detector import SahiLowAltHazardsDetector
 
 
@@ -49,6 +50,26 @@ def make_overview_fire_classifier(
         batch_size=int(overview_cfg.get("batch_size", 6)),
         device=str(model_cfg.get("device", "cuda")),
         precision=str(model_cfg.get("precision", "fp32")),
+        dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
+        logger=logger,
+    )
+
+
+def make_overview_damage_classifier(
+    config: dict[str, Any],
+    logger: logging.Logger,
+) -> OverviewDamageClassifier:
+    model_cfg = config.get("model_paths", {}).get("models", {}).get("overview_damage", {})
+    damage_cfg = config.get("event_pipeline", {}).get("overview_damage", {})
+    return OverviewDamageClassifier(
+        model_path=Path(model_cfg.get("path", "models/overview_damage/best.pt")),
+        imgsz=int(model_cfg.get("imgsz", 512)),
+        class_map=config.get("class_map", {}),
+        class_thresholds=model_cfg.get("class_thresholds", {"damage": 0.70, "normal": 0.70}),
+        batch_size=int(damage_cfg.get("batch_size", 6)),
+        device=str(model_cfg.get("device", "cuda")),
+        precision=str(model_cfg.get("precision", "fp32")),
+        pad_value=int(model_cfg.get("pad_value", 114)),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )

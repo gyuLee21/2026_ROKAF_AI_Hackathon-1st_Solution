@@ -134,6 +134,12 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline.map_feature_builder = SimpleNamespace(build=_build_features)
     pipeline.map_feature_cache = None
     pipeline.overview_fire_classifier = SimpleNamespace(predict=_classify)
+    pipeline.overview_damage_classifier = SimpleNamespace(
+        predict_crops=lambda *args: SimpleNamespace(
+            detections=[], uncertain_zones=[], timings={}, predictions={},
+            to_dict=lambda: {"uncertain_zones": []},
+        )
+    )
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.json_builder = SimpleNamespace()
     pipeline.report_generator = SimpleNamespace(
@@ -195,6 +201,12 @@ def test_initial_overview_uncertain_crop_does_not_commit_map_or_facility_json(tm
             to_dict=lambda: {"complete": False, "uncertain_zones": ["FA-03"]},
         )
     )
+    pipeline.overview_damage_classifier = SimpleNamespace(
+        predict_crops=lambda *args: SimpleNamespace(
+            detections=[], uncertain_zones=[], timings={}, predictions={},
+            to_dict=lambda: {"uncertain_zones": []},
+        )
+    )
     sent: list[set[str]] = []
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.archive = SimpleNamespace(warped_dir=tmp_path, debug_dir=tmp_path)
@@ -206,6 +218,7 @@ def test_initial_overview_uncertain_crop_does_not_commit_map_or_facility_json(tm
     pipeline.logger = logging.getLogger("test_uncertain_overview")
     pipeline._save_overview_debug = lambda *args: None
     pipeline._save_overview_fire_debug = lambda *args: None
+    pipeline._save_overview_damage_debug = lambda *args: None
     pipeline._queue_debug_artifact = lambda *args: None
     pipeline._record_active_stage = lambda *args: None
 

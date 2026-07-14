@@ -206,6 +206,30 @@ def test_overview_refresh_can_upgrade_status_when_it_detects_worse():
     assert changed == {"facility_status.json"}
 
 
+def test_overview_fire_and_damage_combination_uses_status_priority():
+    zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
+
+    state.update_overview_classifications([
+        _facility_det("FA-01", "normal"),
+        _facility_det("FA-01", "normal"),
+        _facility_det("FA-02", "normal"),
+        _facility_det("FA-02", "destroy"),
+        _facility_det("FA-03", "fire"),
+        _facility_det("FA-03", "normal"),
+        _facility_det("FA-04", "fire"),
+        _facility_det("FA-04", "destroy"),
+    ])
+
+    statuses = {item.zone: item.status for item in state.facilities}
+    assert statuses == {
+        "FA-01": "normal",
+        "FA-02": "destroy",
+        "FA-03": "fire",
+        "FA-04": "fire",
+    }
+
+
 def test_low_alt_miss_does_not_delete_confirmed_crater():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)

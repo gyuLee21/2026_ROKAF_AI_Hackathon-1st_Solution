@@ -13,7 +13,7 @@ from typing import Any, Iterable
 import numpy as np
 
 from bda_pipeline.core.time_utils import iso_timestamp, timestamp_for_path
-from bda_pipeline.detectors.factory import make_overview_fire_classifier
+from bda_pipeline.detectors.factory import make_overview_damage_classifier, make_overview_fire_classifier
 from bda_pipeline.io.json_store import atomic_write_json
 from bda_pipeline.vision.debug_draw import draw_overview_fire_classifications
 from bda_pipeline.vision.preprocess import load_image, save_image
@@ -42,6 +42,8 @@ TIMING_KEYS = (
     "registration_sec",
     "bev_warp_sec",
     "crop_sec",
+    "fire_inference_sec",
+    "damage_inference_sec",
     "inference_sec",
     "output_sec",
     "total_sec",
@@ -73,6 +75,11 @@ def register(subparsers) -> None:
     parser.add_argument("--config", default="configs/mission.yaml")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument(
+        "--force-sift",
+        action="store_true",
+        help="attempt reference SIFT below the configured two-marker runtime threshold",
+    )
     parser.set_defaults(handler=run)
 
 
@@ -98,7 +105,11 @@ def select_inference_images(inputs: Iterable[Path], latest: int | None = None) -
 def timing_summary(records: list[dict[str, Any]]) -> dict[str, dict[str, float | int]]:
     summary: dict[str, dict[str, float | int]] = {}
     for key in TIMING_KEYS:
-        values = sorted(float(record["timings"][key]) for record in records)
+        values = sorted(
+            float(record["timings"][key])
+            for record in records
+            if key in record["timings"]
+        )
         if not values:
             continue
         p50_index = max(0, math.ceil(0.50 * len(values)) - 1)
@@ -162,6 +173,7 @@ def _estimate_bev(
     reference,
     map_features,
     config: dict[str, Any],
+    force_sift: bool = False,
 ) -> tuple[np.ndarray, str, dict[str, Any], float, float]:
     if builder.is_overview(markers):
         registration_started = time.perf_counter()
@@ -180,7 +192,7 @@ def _estimate_bev(
         }
         return bev, "aruco_4", quality, registration_sec, bev_warp_sec
 
-    if not is_recoverable_overview(markers, builder.expected_aruco_ids, config):
+    if not force_sift and not is_recoverable_overview(markers, builder.expected_aruco_ids, config):
         raise RuntimeError(
             f"image is neither a four-marker nor recoverable overview: {image_id}; "
             f"detected={sorted(marker.marker_id for marker in markers)}"
@@ -204,12 +216,18 @@ def _estimate_bev(
     return bev, "sift_reference", match.to_dict(), registration_sec, bev_warp_sec
 
 
-def _prediction_records(result) -> list[dict[str, Any]]:
+def _prediction_records(result, damage_result) -> list[dict[str, Any]]:
     detections = {item.zone: item for item in result.detections}
+    damage_detections = {item.zone: item for item in damage_result.detections}
     records: list[dict[str, Any]] = []
     for crop in result.crops:
         prediction = crop.classification
         detection = detections.get(crop.zone)
+        damage_prediction = damage_result.predictions.get(crop.zone)
+        damage_detection = damage_detections.get(crop.zone)
+        final_status = "fire" if detection and detection.status == "fire" else (
+            "destroy" if damage_detection and damage_detection.status == "destroy" else "normal"
+        )
         records.append(
             {
                 "zone": crop.zone,
@@ -217,7 +235,11 @@ def _prediction_records(result) -> list[dict[str, Any]]:
                 "confidence": prediction.confidence if prediction else None,
                 "probabilities": dict(prediction.probabilities) if prediction else {},
                 "accepted": bool(prediction and prediction.accepted),
-                "final_status": detection.status if detection else None,
+                "damage_classification": damage_prediction.label if damage_prediction else None,
+                "damage_confidence": damage_prediction.confidence if damage_prediction else None,
+                "damage_probabilities": dict(damage_prediction.probabilities) if damage_prediction else {},
+                "damage_accepted": bool(damage_prediction and damage_prediction.accepted),
+                "final_status": final_status,
                 "fire_detected": bool(detection and detection.status == "fire"),
             }
         )
@@ -237,7 +259,7 @@ def _timing_text(report: dict[str, Any]) -> str:
         timings = record["timings"]
         lines.append(
             f"{record['image_name']} method={record['registration_method']} "
-            + " ".join(f"{key}={timings[key]:.6f}" for key in TIMING_KEYS)
+            + " ".join(f"{key}={timings[key]:.6f}" for key in TIMING_KEYS if key in timings)
         )
         lines.append(
             "  "
@@ -266,6 +288,7 @@ def infer(
     config_path: str | Path,
     out_dir: Path,
     overwrite: bool = False,
+    force_sift: bool = False,
 ) -> Path:
     started_at = iso_timestamp()
     pipeline_started = time.perf_counter()
@@ -293,8 +316,11 @@ def infer(
 
     model_started = time.perf_counter()
     classifier = make_overview_fire_classifier(context.config, context.logger)
+    damage_classifier = make_overview_damage_classifier(context.config, context.logger)
     classifier.preload()
     classifier.warmup()
+    damage_classifier.preload()
+    damage_classifier.warmup()
     _sync_cuda()
     model_startup_sec = time.perf_counter() - model_started
 
@@ -328,6 +354,7 @@ def infer(
             reference,
             map_features,
             context.config,
+            force_sift=force_sift,
         )
         method_counts[method] += 1
         bev_path = output / "bev" / f"{path.stem}__bev.jpg"
@@ -341,13 +368,16 @@ def infer(
         _sync_cuda()
         classify_started = time.perf_counter()
         result = classifier.predict(bev, path.name, map_state)
+        damage_result = damage_classifier.predict_crops(result.crops, path.name, map_state)
         _sync_cuda()
         classify_total_sec = time.perf_counter() - classify_started
         crop_sec = float(result.timings.get("overview_crop_sec", 0.0))
-        inference_sec = float(result.timings.get("overview_fire_batch_sec", 0.0))
+        fire_inference_sec = float(result.timings.get("overview_fire_batch_sec", 0.0))
+        damage_inference_sec = float(damage_result.timings.get("overview_damage_batch_sec", 0.0))
+        inference_sec = fire_inference_sec + damage_inference_sec
         unaccounted = max(0.0, classify_total_sec - crop_sec - inference_sec)
         inference_sec += unaccounted
-        predictions = _prediction_records(result)
+        predictions = _prediction_records(result, damage_result)
 
         output_started = time.perf_counter()
         if not save_image(bev_path, bev):
@@ -371,6 +401,8 @@ def infer(
             "bev_warp_sec": bev_warp_sec,
             "crop_sec": crop_sec,
             "inference_sec": inference_sec,
+            "fire_inference_sec": fire_inference_sec,
+            "damage_inference_sec": damage_inference_sec,
             "output_sec": output_sec,
             "total_sec": total_sec,
         }
@@ -384,6 +416,7 @@ def infer(
             "registration_quality": quality,
             "complete": result.complete,
             "uncertain_zones": list(result.uncertain_zones),
+            "damage_uncertain_zones": list(damage_result.uncertain_zones),
             "predictions": predictions,
             "facility_status": [
                 {"zone": item["zone"], "status": item["final_status"]}
@@ -413,14 +446,14 @@ def infer(
         "started_at": started_at,
         "completed_at": iso_timestamp(),
         "config": str(Path(config_path).resolve()),
-        "model": str(
-            Path(
-                context.config.get("model_paths", {})
-                .get("models", {})
-                .get("overview_fire", {})
-                .get("path", "models/overview_fire/best.pt")
-            ).resolve()
-        ),
+        "models": {
+            task: str(Path(
+                context.config.get("model_paths", {}).get("models", {}).get(task, {}).get(
+                    "path", f"models/{task}/best.pt"
+                )
+            ).resolve())
+            for task in ("overview_fire", "overview_damage")
+        },
         "reference": str(selected_reference),
         "image_count": len(records),
         "registration_method_counts": method_counts,
@@ -450,6 +483,7 @@ def run(args: argparse.Namespace) -> int:
         config_path=args.config,
         out_dir=out_dir,
         overwrite=bool(args.overwrite),
+        force_sift=bool(args.force_sift),
     )
     print(f"report: {report_path}")
     print(f"timings: {report_path.parent / 'timing_report.txt'}")

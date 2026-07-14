@@ -22,6 +22,7 @@ from bda_pipeline.detectors.facility_closeup_detector import FacilityCloseupDete
 from bda_pipeline.detectors.factory import (
     make_facility_closeup_detector,
     make_low_alt_hazards_detector,
+    make_overview_damage_classifier,
     make_overview_fire_classifier,
 )
 from bda_pipeline.detectors.crater_sizing import (
@@ -29,6 +30,7 @@ from bda_pipeline.detectors.crater_sizing import (
     world_bbox_geometry_from_matrix,
 )
 from bda_pipeline.detectors.overview_fire_classifier import OverviewFireClassifier
+from bda_pipeline.detectors.overview_damage_classifier import OverviewDamageClassifier
 from bda_pipeline.detectors.sahi_low_alt_hazards_detector import (
     CRATER_SIZE_BY_LABEL,
     UXO_LABELS,
@@ -55,6 +57,7 @@ from bda_pipeline.vision.aruco_homography import (
 from bda_pipeline.vision.debug_draw import (
     draw_facility_closeup_selection,
     draw_homography_debug,
+    draw_overview_damage_classifications,
     draw_overview_fire_classifications,
 )
 from bda_pipeline.vision.global_map_features import GlobalMapFeatureBuilder
@@ -175,6 +178,7 @@ class EventMissionPipeline:
         self.image_router = ImageRouter()
         self.map_feature_cache = None
         self.overview_fire_classifier = self._make_overview_fire_classifier()
+        self.overview_damage_classifier = self._make_overview_damage_classifier()
         self.low_alt_hazards_detector = self._make_low_alt_hazards_detector()
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.report_coordinator = (
@@ -305,6 +309,7 @@ class EventMissionPipeline:
         started = time.perf_counter()
         detectors = (
             ("overview_fire", self.overview_fire_classifier),
+            ("overview_damage", self.overview_damage_classifier),
             ("low_alt_hazards", self.low_alt_hazards_detector),
             ("facility_building", self.facility_closeup_detector.building_detector),
             ("facility_condition", self.facility_closeup_detector.condition_classifier),
@@ -317,7 +322,7 @@ class EventMissionPipeline:
             for metric, value in snapshot.items():
                 self.timings[f"model_preload_{name}_{metric}"] = value
         self.timings["model_preload_time"] = time.perf_counter() - started
-        self.logger.info("all four model weights preloaded in %.3fs", self.timings["model_preload_time"])
+        self.logger.info("all five model weights preloaded in %.3fs", self.timings["model_preload_time"])
 
     @staticmethod
     def _gpu_memory_snapshot() -> dict[str, float]:
@@ -560,6 +565,22 @@ class EventMissionPipeline:
                     crop.image,
                 )
             self._save_overview_fire_debug(image_id, overview_result)
+            damage_result = self.overview_damage_classifier.predict_crops(
+                overview_result.crops,
+                image_path.name,
+                detection_map,
+            )
+            for timing_name, elapsed in damage_result.timings.items():
+                self._record_active_stage(timing_name, elapsed)
+            self._queue_debug_artifact(
+                f"{image_id}:overview_damage_classifications",
+                draw_overview_damage_classifications,
+                detection_image,
+                overview_result,
+                damage_result,
+                self.archive.debug_dir / f"{image_id}_overview_damage_classifications.jpg",
+            )
+            self._save_overview_damage_debug(image_id, damage_result)
             if initial_fire_observation and not overview_result.complete:
                 self.logger.warning(
                     "initial current overview rejected: uncertain fire zones=%s image_id=%s",
@@ -585,8 +606,8 @@ class EventMissionPipeline:
                 feature_executor.shutdown(wait=True)
 
         assert overview_result is not None
-        facility_results = list(overview_result.detections)
-        changed = self.state.update_overview_fire_classifications(facility_results)
+        facility_results = [*overview_result.detections, *damage_result.detections]
+        changed = self.state.update_overview_classifications(facility_results)
         self._overview_fire_observed = True
         if initial_fire_observation:
             changed |= FACILITY_CHANGED_JSONS
@@ -1149,6 +1170,14 @@ class EventMissionPipeline:
             {"image_id": image_id, **result.to_dict()},
         )
 
+    def _save_overview_damage_debug(self, image_id: str, result) -> None:
+        if not getattr(self, "save_debug_images", False):
+            return
+        atomic_write_json(
+            self.archive.debug_dir / f"{image_id}_overview_damage.json",
+            {"image_id": image_id, **result.to_dict()},
+        )
+
     def _save_facility_closeup_debug(
         self,
         image_id: str,
@@ -1187,6 +1216,9 @@ class EventMissionPipeline:
 
     def _make_overview_fire_classifier(self) -> OverviewFireClassifier:
         return make_overview_fire_classifier(self.config, self.logger)
+
+    def _make_overview_damage_classifier(self) -> OverviewDamageClassifier:
+        return make_overview_damage_classifier(self.config, self.logger)
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
         return make_facility_closeup_detector(self.config, self.logger)

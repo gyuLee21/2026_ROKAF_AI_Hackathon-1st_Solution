@@ -6,7 +6,11 @@ from pathlib import Path
 
 import numpy as np
 
-from bda_pipeline.core.event_models import FacilityCloseupResult, OverviewFireResult
+from bda_pipeline.core.event_models import (
+    FacilityCloseupResult,
+    OverviewDamageResult,
+    OverviewFireResult,
+)
 from bda_pipeline.core.models import Detection, HomographyResult
 from bda_pipeline.vision.preprocess import save_image
 
@@ -58,6 +62,40 @@ def draw_overview_fire_classifications(
                 f"{crop.zone} {prediction.label} {prediction.confidence:.2f} "
                 f"F1={fire1_probability:.2f} F2={fire2_probability:.2f} "
                 f"N={nonfire_probability:.2f} "
+                f"accepted={prediction.accepted}"
+            )
+        text_y = max(25, min(canvas.shape[0] - 8, top + 28))
+        cv2.putText(canvas, text, (left + 8, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (0, 0, 0), 4)
+        cv2.putText(canvas, text, (left + 8, text_y), cv2.FONT_HERSHEY_SIMPLEX, 0.62, (255, 255, 255), 2)
+    save_image(out_path, canvas)
+
+
+def draw_overview_damage_classifications(
+    image: np.ndarray,
+    fire_result: OverviewFireResult,
+    damage_result: OverviewDamageResult,
+    out_path: Path,
+) -> None:
+    """Draw damage results over the same facility ROIs used by fire."""
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = image.copy()
+    for crop in fire_result.crops:
+        prediction = damage_result.predictions.get(crop.zone)
+        left, top, right, bottom = crop.bev_bbox_xyxy
+        color = (0, 165, 255)
+        if prediction and prediction.accepted:
+            color = (0, 0, 255) if prediction.label == "damage" else (0, 255, 0)
+        cv2.rectangle(canvas, (left, top), (right - 1, bottom - 1), color, 4)
+        if prediction is None:
+            text = f"{crop.zone} no-result"
+        else:
+            text = (
+                f"{crop.zone} {prediction.label} {prediction.confidence:.2f} "
+                f"D={prediction.probabilities.get('damage', 0.0):.2f} "
+                f"N={prediction.probabilities.get('normal', 0.0):.2f} "
                 f"accepted={prediction.accepted}"
             )
         text_y = max(25, min(canvas.shape[0] - 8, top + 28))

@@ -149,6 +149,26 @@ class OverviewFireResult:
 
 
 @dataclass
+class OverviewDamageResult:
+    image_name: str
+    predictions: dict[str, ClassificationPrediction]
+    detections: list[Any]
+    uncertain_zones: list[str]
+    timings: dict[str, float] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "image_name": self.image_name,
+            "predictions": {
+                zone: prediction.to_dict() for zone, prediction in self.predictions.items()
+            },
+            "detections": [item.to_dict() for item in self.detections],
+            "uncertain_zones": list(self.uncertain_zones),
+            "timings": dict(self.timings),
+        }
+
+
+@dataclass
 class FacilityCloseupResult:
     image_name: str
     target: FacilityCloseupTarget
