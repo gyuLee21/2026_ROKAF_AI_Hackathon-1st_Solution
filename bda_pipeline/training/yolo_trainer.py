@@ -216,7 +216,11 @@ class YoloTrainingPipeline:
             "batch": job.batch,
             "workers": job.workers,
             "patience": job.patience,
-            "project": str(job.project_dir),
+            # Ultralytics resolves relative classification project paths below
+            # its own default ``runs/classify`` directory. Pass an absolute
+            # path so every task consistently writes to the configured
+            # repository-level runs/training directory.
+            "project": str(job.project_dir.resolve()),
             "name": job.run_name,
             "exist_ok": job.exist_ok,
             "seed": job.seed,

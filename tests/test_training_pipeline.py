@@ -1,4 +1,7 @@
+import sys
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -121,3 +124,47 @@ def test_facility_building_requires_single_building_detection_class(tmp_path):
 
     assert job.task_type == "detect"
     assert job.output_model == Path("models/facility_building/best.pt")
+
+
+def test_training_resolves_project_dir_before_calling_ultralytics(tmp_path, monkeypatch):
+    dataset = tmp_path / "dataset"
+    _write_classification_dataset(dataset, ("damage", "normal"))
+    output_model = tmp_path / "deployed" / "best.pt"
+    captured: dict[str, object] = {}
+
+    class FakeYOLO:
+        def __init__(self, pretrained):
+            captured["pretrained"] = pretrained
+
+        def train(self, **kwargs):
+            captured.update(kwargs)
+            run_dir = Path(kwargs["project"]) / str(kwargs["name"])
+            weights = run_dir / "weights"
+            weights.mkdir(parents=True)
+            (weights / "best.pt").write_bytes(b"trained")
+            return SimpleNamespace(save_dir=run_dir)
+
+    monkeypatch.setitem(sys.modules, "ultralytics", SimpleNamespace(YOLO=FakeYOLO))
+    pipeline = YoloTrainingPipeline(
+        Path(__file__).resolve().parents[1] / "configs" / "training.yaml"
+    )
+    monkeypatch.chdir(tmp_path)
+    job = pipeline.build_job(
+        "facility_condition",
+        data_path=dataset,
+        output_model=output_model,
+        epochs=1,
+    )
+    job = replace(
+        job,
+        project_dir=Path("runs/training"),
+        run_name="absolute_project_test",
+        exist_ok=False,
+    )
+
+    result = pipeline.train(job)
+
+    expected_project = (tmp_path / "runs" / "training").resolve()
+    assert Path(str(captured["project"])) == expected_project
+    assert result.run_dir == expected_project / "absolute_project_test"
+    assert output_model.read_bytes() == b"trained"
