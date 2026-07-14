@@ -29,9 +29,10 @@ from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
-MODEL_NAMES = ("overview_fire", "low_alt_hazards", "facility_building", "facility_condition")
+MODEL_NAMES = ("overview_fire", "overview_damage", "low_alt_hazards", "facility_building", "facility_condition")
 EXPECTED_CLASSES = {
     "overview_fire": ["fire1", "fire2", "nonfire"],
+    "overview_damage": ["damage", "normal"],
     "low_alt_hazards": [
         "cluster",
         "dumb",
@@ -199,11 +200,11 @@ def _check_configuration(
             report.errors.append(
                 f"class_thresholds for {name} has unsupported labels: {sorted(unexpected)}"
             )
-        if name == "overview_fire":
+        if name in {"overview_fire", "overview_damage"}:
             missing = set(expected) - set(thresholds)
             if missing:
                 report.errors.append(
-                    f"class_thresholds for overview_fire is missing labels: {sorted(missing)}"
+                    f"class_thresholds for {name} is missing labels: {sorted(missing)}"
                 )
     if len(report.errors) == threshold_errors_before:
         report.checks.append("model_class_thresholds")
@@ -215,6 +216,11 @@ def _check_configuration(
         report.errors.append("overview_fire.input_mode must be square_pad")
     if not 0 <= overview_pad_value <= 255:
         report.errors.append("overview_fire.pad_value must be between zero and 255")
+    damage_model = models.get("overview_damage", {})
+    if str(damage_model.get("input_mode", "square_pad")).strip().lower() != "square_pad":
+        report.errors.append("overview_damage.input_mode must be square_pad")
+    if not 0 <= int(damage_model.get("pad_value", 114)) <= 255:
+        report.errors.append("overview_damage.pad_value must be between zero and 255")
     overview_fire_cfg = config.get("event_pipeline", {}).get("overview_fire", {})
     overview_geometry_cfg = config.get("event_pipeline", {}).get("overview", {})
     if bool(overview_geometry_cfg.get("preload_reference", False)):
@@ -236,8 +242,12 @@ def _check_configuration(
     expected_marker_count = len(overview_geometry_cfg.get("expected_aruco_ids", [1, 2, 3, 4]))
     full_marker_count = int(overview_geometry_cfg.get("min_expected_markers", 4))
     recovery_marker_count = int(
-        overview_geometry_cfg.get("sift_recovery_min_expected_markers", 3)
+        overview_geometry_cfg.get("sift_recovery_min_expected_markers", 2)
     )
+    if recovery_marker_count != 2:
+        report.errors.append(
+            "event_pipeline.overview.sift_recovery_min_expected_markers must be exactly 2"
+        )
     if bool(overview_geometry_cfg.get("sift_recovery_enabled", True)) and not (
         1 <= recovery_marker_count < full_marker_count <= expected_marker_count
     ):
@@ -247,6 +257,11 @@ def _check_configuration(
         )
     if int(overview_fire_cfg.get("batch_size", 6)) != 6:
         report.errors.append("event_pipeline.overview_fire.batch_size must be exactly 6")
+    overview_damage_cfg = config.get("event_pipeline", {}).get("overview_damage", {})
+    if int(overview_damage_cfg.get("batch_size", 6)) != 6:
+        report.errors.append("event_pipeline.overview_damage.batch_size must be exactly 6")
+    if str(overview_damage_cfg.get("uncertain_policy", "no_update")) != "no_update":
+        report.errors.append("event_pipeline.overview_damage.uncertain_policy must be no_update")
     if str(overview_fire_cfg.get("initial_uncertain_policy", "reject_overview")) != "reject_overview":
         report.errors.append(
             "event_pipeline.overview_fire.initial_uncertain_policy must be reject_overview"

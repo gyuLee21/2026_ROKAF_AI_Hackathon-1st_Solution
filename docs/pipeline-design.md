@@ -10,14 +10,14 @@ This section supersedes older routing diagrams below when they conflict.
 2. Mission startup uses it to create the 5000x4000 BEV and global SIFT feature
    cache before processing current observations.
 3. A later image with all four markers uses ArUco homography directly.
-4. A later image with at least three expected markers is treated as an overview
+4. A later image with at least two expected markers is treated as an overview
    and recovered against the authoritative BEV by SIFT/MAGSAC.
-5. A later image with fewer than three expected markers is not eligible for
+5. A later image with fewer than two expected markers is not eligible for
    overview fire classification and follows the normal close-up/geolocation
    routing rules.
-6. Both paths use the same six `FacilityRoiCropper` crops and the same resident
-   `OverviewFireClassifier`. `fire1` and `fire2` become `fire`; `nonfire`
-   becomes `normal`; threshold failures do not update a later observation.
+6. Both paths use the same six `FacilityRoiCropper` crops and the resident fire
+   and damage classifiers. Final status follows `fire > destroy > normal`;
+   threshold failures do not update a later observation.
 7. The permanent image supplies geometry only. Its old fire classification is
    never applied to `MissionState`; the first current overview initializes
    facility status.

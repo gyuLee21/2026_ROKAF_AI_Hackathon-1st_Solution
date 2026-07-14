@@ -115,6 +115,16 @@ def test_preflight_rejects_recovery_threshold_equal_to_full_overview(tmp_path: P
     assert any("recovery marker counts" in error for error in report.errors)
 
 
+def test_preflight_requires_two_marker_overview_recovery_policy(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["event_pipeline"]["overview"]["sift_recovery_min_expected_markers"] = 3
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert any("must be exactly 2" in error for error in report.errors)
+
+
 def test_preflight_rejects_missing_permanent_overview_reference(tmp_path: Path):
     config = _ready_config(tmp_path)
     config["event_pipeline"]["overview"]["reference_image"] = str(

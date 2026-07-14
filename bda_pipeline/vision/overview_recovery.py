@@ -22,7 +22,7 @@ def recovery_enabled(config: dict[str, Any]) -> bool:
 
 def recovery_min_expected_markers(config: dict[str, Any]) -> int:
     overview = config.get("event_pipeline", {}).get("overview", {})
-    return int(overview.get("sift_recovery_min_expected_markers", 3))
+    return int(overview.get("sift_recovery_min_expected_markers", 2))
 
 
 def is_recoverable_overview(

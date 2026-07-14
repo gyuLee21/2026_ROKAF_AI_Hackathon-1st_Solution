@@ -79,10 +79,11 @@ event_pipeline:
     # Later overview images are warped transiently for fire reclassification only.
     update_policy: "first_valid"
     save_bev: true
-    # The initial reference still requires all four markers. Later top views
-    # with at least three expected markers are aligned to that reference by SIFT.
+    # The permanent reference still requires all four markers. During the
+    # mission, any image with at least two expected markers is a top view and
+    # is aligned to that reference by SIFT unless all four enable direct ArUco.
     sift_recovery_enabled: true
-    sift_recovery_min_expected_markers: 3
+    sift_recovery_min_expected_markers: 2
     sift_recovery_registration:
       low_sift_nfeatures: 10000
       lowe_ratio: 0.72
@@ -102,6 +103,10 @@ event_pipeline:
     batch_size: 6
     initial_uncertain_policy: "reject_overview"
     later_uncertain_policy: "no_update"
+  overview_damage:
+    # Uses the six crops produced by overview_fire; no geometry is repeated.
+    batch_size: 6
+    uncertain_policy: "no_update"
   preprocessing:
     # Competition images are processed at their original resolution without a camera profile.
     undistort_enabled: false

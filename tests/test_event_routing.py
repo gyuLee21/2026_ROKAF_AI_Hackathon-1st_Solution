@@ -177,7 +177,7 @@ def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_pa
         pipeline.process_image(tmp_path / "low_alt.jpg")
 
 
-def test_three_marker_topview_routes_to_overview_recovery(monkeypatch, tmp_path):
+def test_two_marker_topview_routes_to_overview_recovery(monkeypatch, tmp_path):
     mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     pipeline = object.__new__(EventMissionPipeline)
     pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
@@ -197,7 +197,7 @@ def test_three_marker_topview_routes_to_overview_recovery(monkeypatch, tmp_path)
             "overview": {
                 "expected_aruco_ids": [1, 2, 3, 4],
                 "sift_recovery_enabled": True,
-                "sift_recovery_min_expected_markers": 3,
+                "sift_recovery_min_expected_markers": 2,
             }
         }
     }
@@ -208,7 +208,7 @@ def test_three_marker_topview_routes_to_overview_recovery(monkeypatch, tmp_path)
     pipeline.image_timings = []
     pipeline.aruco_estimator = SimpleNamespace(
         detect_markers=lambda image: [
-            ArucoMarker(marker_id, [], (0.0, 0.0)) for marker_id in (1, 3, 4)
+            ArucoMarker(marker_id, [], (0.0, 0.0)) for marker_id in (1, 3)
         ]
     )
     pipeline.overview_builder = SimpleNamespace(
@@ -216,7 +216,7 @@ def test_three_marker_topview_routes_to_overview_recovery(monkeypatch, tmp_path)
         is_overview=lambda markers: False,
     )
     pipeline.image_router = ImageRouter()
-    pipeline.logger = logging.getLogger("test_three_marker_overview")
+    pipeline.logger = logging.getLogger("test_two_marker_overview")
     routes: list[str] = []
     pipeline._process_overview = lambda *args: routes.append("overview")
     pipeline._process_low_alt = lambda *args: routes.append("low_alt")
