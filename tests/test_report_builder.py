@@ -51,10 +51,10 @@ def _fixed_builder() -> ReportBuilder:
 @pytest.mark.parametrize(
     ("length", "expected"),
     [
-        (2100, "정상, 사용 가능"),
-        (1500, "제한 운용, 제한적 사용 가능"),
-        (900, "비상 운용, 사용 가능 여부 검토"),
-        (899, "운용 불가, 사용 불가능"),
+        (2100, "정상 상태로 사용 가능하다고 판단된다"),
+        (1500, "제한 운용 상태로 제한적 사용이 가능하다고 판단된다"),
+        (900, "비상 운용 상태로 사용 여부 검토가 필요하다고 판단된다"),
+        (899, "운용 불가 상태로 폐쇄가 필요하다고 판단된다"),
     ],
 )
 def test_template_meets_report_contract(length: int, expected: str):
@@ -62,8 +62,9 @@ def test_template_meets_report_contract(length: int, expected: str):
     report = builder.build_template(builder.summarize(_result(length)))
 
     validate_report_text(report)
-    assert "2026년 07월 16일 14시27분" in report
-    assert "활주로 폭파구 1개" in report
+    assert "2026년 07월16일14시27분" in report
+    assert "활주로 구역에서 폭파구 1개가 탐지됐고" in report
+    assert "가용 길이는" in report
     assert expected in report
 
 
@@ -78,8 +79,9 @@ class _RetryingGemini:
         return {
             "mission_code": "TEST1234",
             "report": (
-                "2026년 07월 16일 14시27분 기준, 활주로 폭파구 1개, "
-                "가용 길이 1,200m. 활주로 비상 운용, 사용 가능 여부 검토."
+                "2026년 07월16일14시27분 기준, 활주로 구역에서 폭파구 1개가 탐지됐고 "
+                "가용 길이는 1,200미터다. 활주로는 비상 운용 상태로 "
+                "사용 여부 검토가 필요하다고 판단된다."
             ),
         }
 
