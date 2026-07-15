@@ -20,13 +20,15 @@ tasks:
     batch: 16
     patience: 20
     augmentations:
-      scale: 0.10
+      degrees: 180.0
+      translate: 0.10
+      scale: 0.20
       fliplr: 0.50
       flipud: 0.50
-      erasing: 0.00
+      erasing: 0.35
       hsv_h: 0.01
-      hsv_s: 0.20
-      hsv_v: 0.20
+      hsv_s: 0.30
+      hsv_v: 0.45
 
   overview_damage:
     task_type: "classify"
@@ -45,6 +47,27 @@ tasks:
       hsv_h: 0.01
       hsv_s: 0.20
       hsv_v: 0.20
+
+  # Experimental binary candidate. It is never deployed automatically.
+  overview_fire_binary:
+    task_type: "classify"
+    data: "data/datasets/overview_fire_comparison/binary"
+    output_model: "models/overview_fire_candidates/binary/best.pt"
+    pretrained: "models/pretrained/yolo26n-cls.pt"
+    epochs: 50
+    imgsz: 512
+    batch: 16
+    patience: 20
+    augmentations:
+      degrees: 180.0
+      translate: 0.10
+      scale: 0.20
+      fliplr: 0.50
+      flipud: 0.50
+      erasing: 0.35
+      hsv_h: 0.01
+      hsv_s: 0.30
+      hsv_v: 0.45
 
   # Competition baseline: m for 2.8 cm UXO plus low-altitude crater classes.
   low_alt_hazards:

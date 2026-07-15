@@ -36,6 +36,7 @@ def test_workbench_cli_exposes_independent_commands():
         "overview-check",
         "overview-fire-prepare",
         "overview-fire-finalize",
+        "overview-fire-compare",
         "overview-fire-infer",
         "registration-check",
         "low-alt-hazards-map-check",

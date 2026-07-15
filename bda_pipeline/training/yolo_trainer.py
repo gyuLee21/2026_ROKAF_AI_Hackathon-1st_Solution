@@ -14,6 +14,7 @@ from bda_pipeline.core.config_loader import load_yaml
 
 SUPPORTED_TASKS = (
     "overview_fire",
+    "overview_fire_binary",
     "overview_damage",
     "low_alt_hazards",
     "facility_building",

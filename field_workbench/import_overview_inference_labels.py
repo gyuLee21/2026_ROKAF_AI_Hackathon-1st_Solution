@@ -62,6 +62,20 @@ def _prediction_for_task(item: dict[str, Any], task: str) -> tuple[str, float, d
     return label, confidence, probabilities
 
 
+def _parse_label_overrides(values: list[str], allowed: set[str]) -> dict[str, str]:
+    overrides: dict[str, str] = {}
+    for value in values:
+        zone, separator, label = value.partition("=")
+        zone = zone.strip().upper()
+        label = label.strip().lower()
+        if not separator or not re.fullmatch(r"FA-0[1-6]", zone):
+            raise ValueError(f"label override must be FA-01=label, got: {value}")
+        if label not in allowed:
+            raise ValueError(f"unsupported label override {value}; expected one of {sorted(allowed)}")
+        overrides[zone] = label
+    return overrides
+
+
 def _update_workspace(
     workspace: Path,
     report_path: Path,
@@ -69,6 +83,7 @@ def _update_workspace(
     sources: dict[str, Path],
     *,
     task: str,
+    label_overrides: dict[str, str] | None = None,
 ) -> None:
     workspace = workspace.resolve()
     manifest_path = workspace / "workspace_manifest.json"
@@ -103,6 +118,10 @@ def _update_workspace(
             destination = workspace / "xanylabeling" / name
             shutil.copy2(source_crop, destination)
             label, confidence, probabilities = _prediction_for_task(predictions[zone], task)
+            if label_overrides and zone in label_overrides:
+                label = label_overrides[zone]
+                confidence = 1.0
+                probabilities = {name: float(name == label) for name in classes}
             atomic_write_json(destination.with_suffix(".json"), _annotation(destination, classes, label))
             template = templates[zone]
             records.append({
@@ -117,7 +136,7 @@ def _update_workspace(
                 "padding_ltrb": list(template["padding_ltrb"]),
                 "sha256": _sha256(destination),
                 "registration_method": str(image["registration_method"]),
-                "label_source": "model_inference",
+                "label_source": "manual_override" if label_overrides and zone in label_overrides else "model_inference",
                 "label_confidence": confidence,
                 "label_probabilities": probabilities,
                 "inference_report": str(report_path.resolve()),
@@ -143,6 +162,8 @@ def main() -> int:
     parser.add_argument("--source", required=True, nargs="+", type=Path)
     parser.add_argument("--fire-workspace", type=Path, default=Path("data/labeling/overview_fire_20260714"))
     parser.add_argument("--damage-workspace", type=Path, default=Path("data/labeling/overview_damage_20260714"))
+    parser.add_argument("--fire-label", action="append", default=[], metavar="FA-01=fire2")
+    parser.add_argument("--damage-label", action="append", default=[], metavar="FA-01=damage")
     args = parser.parse_args()
     report_path = args.report.resolve()
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -150,8 +171,24 @@ def main() -> int:
     report_names = {str(item["image_name"]) for item in report["images"]}
     if set(sources) != report_names:
         raise ValueError(f"source/report mismatch: source={sorted(sources)} report={sorted(report_names)}")
-    _update_workspace(args.fire_workspace, report_path, report, sources, task="fire")
-    _update_workspace(args.damage_workspace, report_path, report, sources, task="damage")
+    fire_overrides = _parse_label_overrides(args.fire_label, {"fire1", "fire2", "nonfire"})
+    damage_overrides = _parse_label_overrides(args.damage_label, {"damage", "normal"})
+    _update_workspace(
+        args.fire_workspace,
+        report_path,
+        report,
+        sources,
+        task="fire",
+        label_overrides=fire_overrides,
+    )
+    _update_workspace(
+        args.damage_workspace,
+        report_path,
+        report,
+        sources,
+        task="damage",
+        label_overrides=damage_overrides,
+    )
     return 0
 
 

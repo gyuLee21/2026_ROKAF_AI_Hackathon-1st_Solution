@@ -38,7 +38,14 @@ CHECK_TASKS = (
     "facility_condition",
     "facility_closeup",
 )
-VAL_TASKS = ("overview_fire", "overview_damage", "low_alt_hazards", "facility_building", "facility_condition")
+VAL_TASKS = (
+    "overview_fire",
+    "overview_fire_binary",
+    "overview_damage",
+    "low_alt_hazards",
+    "facility_building",
+    "facility_condition",
+)
 
 
 def register(subparsers) -> None:
@@ -290,7 +297,12 @@ def _classification_predictions(
 
 def run_model_val(args: argparse.Namespace) -> int:
     config = load_all_configs(args.config)
-    classification_tasks = {"overview_fire", "overview_damage", "facility_condition"}
+    classification_tasks = {
+        "overview_fire",
+        "overview_fire_binary",
+        "overview_damage",
+        "facility_condition",
+    }
     if args.task in classification_tasks:
         if not args.data.is_dir():
             raise FileNotFoundError(f"classification dataset root not found: {args.data}")

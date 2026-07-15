@@ -10,6 +10,10 @@ overview_fire:
     0: "fire1"
     1: "fire2"
     2: "nonfire"
+overview_fire_binary:
+  classes:
+    0: "fire"
+    1: "nonfire"
 overview_damage:
   # Separate top-view damage classifier; close-up facility_condition remains independent.
   classes:

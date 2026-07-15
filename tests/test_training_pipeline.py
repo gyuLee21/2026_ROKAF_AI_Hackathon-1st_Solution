@@ -12,6 +12,7 @@ from bda_pipeline.training.yolo_trainer import YoloTrainingPipeline
     ("task", "pretrained", "task_type"),
     (
         ("overview_fire", "models/pretrained/yolo26n-cls.pt", "classify"),
+        ("overview_fire_binary", "models/pretrained/yolo26n-cls.pt", "classify"),
         ("low_alt_hazards", "models/pretrained/yolo26m.pt", "detect"),
         ("facility_building", "models/pretrained/yolo26n.pt", "detect"),
         ("facility_condition", "models/pretrained/yolo26n-cls.pt", "classify"),
@@ -119,6 +120,19 @@ def test_overview_fire_accepts_train_only_classification_dataset(tmp_path):
     assert result.validation_mode == "train_only"
     assert result.selection_metric == "train_loss"
     assert result.completed_epochs is None
+
+
+def test_overview_fire_binary_uses_binary_classification_contract(tmp_path):
+    _write_classification_dataset(tmp_path, ("fire", "nonfire"))
+    pipeline = YoloTrainingPipeline("configs/training.yaml")
+    job = pipeline.build_job("overview_fire_binary", data_path=tmp_path)
+
+    pipeline.validate_job(job)
+
+    assert job.task_type == "classify"
+    assert job.epochs == 50
+    assert job.augmentations["degrees"] == 180.0
+    assert job.augmentations["erasing"] == 0.35
 
 
 def test_train_only_trainer_uses_lowest_training_loss_as_fitness():
