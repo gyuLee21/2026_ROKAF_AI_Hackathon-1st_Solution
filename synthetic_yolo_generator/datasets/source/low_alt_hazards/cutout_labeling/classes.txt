@@ -1,0 +1,6 @@
+cluster
+dumb
+missile
+crater_small
+crater_medium
+crater_big
