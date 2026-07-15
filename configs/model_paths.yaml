@@ -54,9 +54,9 @@ models:
     device: "cuda"
     precision: "fp16"
     class_thresholds:
-      cluster: 0.20
+      cluster: 0.49
       dumb: 0.20
-      missile: 0.20
+      missile: 0.53
       crater_small: 0.25
       crater_medium: 0.25
       crater_big: 0.25

@@ -116,10 +116,18 @@ def test_sahi_retries_cuda_oom_with_smaller_batches(monkeypatch, tmp_path):
         overlap_width_ratio,
         postprocess_match_threshold,
         verbose,
+        postprocess_class_agnostic=False,
         batch_size=1,
         perform_standard_pred=True,
     ):
-        calls.append((batch_size, perform_standard_pred))
+        calls.append(
+            (
+                batch_size,
+                perform_standard_pred,
+                postprocess_match_threshold,
+                postprocess_class_agnostic,
+            )
+        )
         if batch_size > 1:
             raise RuntimeError("CUDA out of memory")
         return SimpleNamespace(object_prediction_list=[])
@@ -140,13 +148,19 @@ def test_sahi_retries_cuda_oom_with_smaller_batches(monkeypatch, tmp_path):
             "min_batch_size": 1,
             "retry_on_cuda_oom": True,
             "perform_standard_pred": False,
+            "postprocess_match_threshold": 0.60,
+            "postprocess_class_agnostic": True,
         },
     )
     monkeypatch.setattr(engine, "_load_model", lambda: object())
     monkeypatch.setattr(engine, "_release_unused_cuda_cache", lambda: None)
 
     assert engine.predict_raw(np.zeros((64, 64, 3), dtype=np.uint8), "uxo.jpg") == []
-    assert calls == [(4, False), (2, False), (1, False)]
+    assert calls == [
+        (4, False, 0.60, True),
+        (2, False, 0.60, True),
+        (1, False, 0.60, True),
+    ]
     assert engine._last_effective_batch_size == 1
 
 

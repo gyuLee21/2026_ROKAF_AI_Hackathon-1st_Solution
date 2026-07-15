@@ -93,10 +93,14 @@ class SahiInferenceEngine:
                 "slice_width": int(self.config.get("slice_width", 1024)),
                 "overlap_height_ratio": float(self.config.get("overlap_height_ratio", 0.20)),
                 "overlap_width_ratio": float(self.config.get("overlap_width_ratio", 0.20)),
-                "postprocess_match_threshold": float(self.config.get("postprocess_match_threshold", 0.45)),
+                "postprocess_match_threshold": float(self.config.get("postprocess_match_threshold", 0.60)),
                 "verbose": 0,
             }
             parameters = inspect.signature(get_sliced_prediction).parameters
+            if "postprocess_class_agnostic" in parameters:
+                kwargs["postprocess_class_agnostic"] = bool(
+                    self.config.get("postprocess_class_agnostic", False)
+                )
             if "perform_standard_pred" in parameters:
                 kwargs["perform_standard_pred"] = bool(self.config.get("perform_standard_pred", False))
             result = self._predict_sliced_with_oom_retry(

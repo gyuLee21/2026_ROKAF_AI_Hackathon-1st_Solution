@@ -151,7 +151,10 @@ event_pipeline:
     slice_width: 1024
     overlap_height_ratio: 0.20
     overlap_width_ratio: 0.20
-    postprocess_match_threshold: 0.45
+    # Merge tile-overlap duplicates even when the model assigns different
+    # hazard classes. IOS 0.60 avoids aggressively merging nearby objects.
+    postprocess_match_threshold: 0.60
+    postprocess_class_agnostic: true
     # Start fast, then retry 4 -> 2 -> 1 automatically if CUDA runs out of memory.
     batch_size: 4
     min_batch_size: 1
