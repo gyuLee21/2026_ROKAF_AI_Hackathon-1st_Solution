@@ -64,14 +64,10 @@ pipeline:
   artifact_flush_timeout_sec: 30
   dummy_if_model_missing: false
 event_pipeline:
-  # Temporary live-test mode until the six-class UXO/crater detector is trained.
-  # SIFT and zone routing are real; one deterministic crater and UXO are emitted
-  # at the image center and sent through the normal JSON pipeline.
-  low_alt_hazards_mode: "dummy"  # real, dummy, or disabled
-  dummy_low_alt_hazards:
-    uxo_type: "missile"
-    crater_class: "crater_medium"
-    confidence: 0.99
+  # Run the six-class UXO/crater model after low-altitude SIFT registration.
+  # The mission fails before start.json if models/low_alt_hazards/best.pt is
+  # missing, empty, or exposes a different class order.
+  low_alt_hazards_mode: "real"  # real, dummy, or disabled
   watcher:
     stable_polls: 2
     queue_size: 0  # 0 means unbounded; every completed image is kept
@@ -119,6 +115,11 @@ event_pipeline:
     # Uses the six crops produced by overview_fire; no geometry is repeated.
     batch_size: 6
     uncertain_policy: "no_update"
+  overview_hazards:
+    # Infer only the RW/TW bounding region of the 5000x4000 pinned BEV, then
+    # restore boxes to full-BEV coordinates before world/zone mapping.
+    crop_to_rw_tw: true
+    crop_padding_cm: 0
   preprocessing:
     # Competition images are processed at their original resolution without a camera profile.
     undistort_enabled: false
@@ -158,6 +159,17 @@ event_pipeline:
     retry_on_cuda_oom: true
     # Low-altitude hazards are detected from high-resolution tiles. Skip the
     # extra downscaled full-frame pass to reduce duplicate compute and VRAM.
+    perform_standard_pred: false
+    fallback_to_full_frame: true
+  sahi_overview_hazards:
+    slice_height: 1024
+    slice_width: 1024
+    overlap_height_ratio: 0.20
+    overlap_width_ratio: 0.20
+    postprocess_match_threshold: 0.45
+    batch_size: 4
+    min_batch_size: 1
+    retry_on_cuda_oom: true
     perform_standard_pred: false
     fallback_to_full_frame: true
   state:

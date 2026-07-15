@@ -81,6 +81,9 @@ models/*
 !models/model_manifest.json
 !models/overview_damage/
 !models/overview_damage/.gitkeep
+!models/overview_hazards/
+models/overview_hazards/*
+!models/overview_hazards/.gitkeep
 !models/uxo/
 !models/uxo/.gitkeep
 !models/facility_building/

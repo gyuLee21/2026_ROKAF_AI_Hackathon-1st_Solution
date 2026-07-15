@@ -172,13 +172,17 @@ class MissionState:
         """Backward-compatible alias for callers that only provide fire results."""
         return self.update_overview_classifications(facilities)
 
-    def begin_low_alt_hazards_observation(self) -> set[str]:
-        """Publish zero-result baselines only after a valid RW/TW observation."""
+    def begin_hazards_observation(self) -> set[str]:
+        """Publish zero-result baselines after a valid overview or low-alt hazard pass."""
         if self.low_alt_hazards_observed:
             return set()
         self.low_alt_hazards_observed = True
         self.runway_available_length_m = RunwayAnalyzer(self.zone_mapper).available_length_m(self.craters)
         return set(CRATER_CHANGED_JSONS | UXO_CHANGED_JSONS)
+
+    def begin_low_alt_hazards_observation(self) -> set[str]:
+        """Backward-compatible alias for the original low-alt-only lifecycle."""
+        return self.begin_hazards_observation()
 
     @staticmethod
     def _crater_observation_score(detection: Detection) -> tuple[int, float, float]:
@@ -189,7 +193,7 @@ class MissionState:
         return inliers, float(detection.confidence), error_score
 
     def update_craters(self, detections: list[Detection]) -> set[str]:
-        """Monotonically merge geolocated low-altitude crater observations."""
+        """Monotonically merge geolocated overview and low-altitude crater observations."""
         old_craters = {_det_key(detection) for detection in self.craters}
         old_runway = self.runway_available_length_m
         merged: dict[str, Detection] = {

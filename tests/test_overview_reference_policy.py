@@ -91,7 +91,7 @@ def test_permanent_reference_preloads_geometry_without_fire_inference(monkeypatc
 
 
 def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
-    calls = {"build": 0, "observe": 0, "features": 0}
+    calls = {"build": 0, "observe": 0, "features": 0, "hazards": 0}
     worker_threads: dict[str, str] = {}
     sent: list[set[str]] = []
 
@@ -113,6 +113,7 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     pipeline = object.__new__(EventMissionPipeline)
     pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.config = {"class_map": load_yaml("configs/class_map.yaml")}
     pipeline.zone_mapper = mapper
     pipeline.overview_builder = _OverviewBuilder()
     def _build_features(bev, map_version):
@@ -140,6 +141,9 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
             to_dict=lambda: {"uncertain_zones": []},
         )
     )
+    pipeline.overview_hazards_detector = SimpleNamespace(
+        predict_raw=lambda *args: calls.__setitem__("hazards", calls["hazards"] + 1) or []
+    )
     pipeline.changed_sender = SimpleNamespace(send_changed=lambda changed: sent.append(set(changed)))
     pipeline.json_builder = SimpleNamespace()
     pipeline.report_generator = SimpleNamespace(
@@ -157,6 +161,7 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline.logger = logging.getLogger("test_overview_reference")
     pipeline._save_overview_debug = lambda *args: None
     pipeline._save_overview_observation_debug = lambda *args: None
+    pipeline._refresh_report_if_changed = lambda **kwargs: True
     monkeypatch.setattr(event_module, "draw_homography_debug", lambda *args: None)
     monkeypatch.setattr(event_module, "draw_overview_fire_classifications", lambda *args: None)
     image = np.zeros((100, 100, 3), dtype=np.uint8)
@@ -164,16 +169,26 @@ def test_only_first_overview_creates_reference_map(monkeypatch, tmp_path):
     pipeline._process_overview("overview_001", Path("one.jpg"), image, [])
     pipeline._process_overview("overview_002", Path("two.jpg"), image, [])
 
-    assert calls == {"build": 1, "observe": 1, "features": 1}
+    assert calls == {"build": 1, "observe": 1, "features": 1, "hazards": 2}
     assert worker_threads["features"].startswith("map-sift")
     assert worker_threads["features"] != worker_threads["classifier"]
     assert pipeline.state.map_version == 1
     assert pipeline.state.map_state is not None
     assert pipeline.state.map_state.source_image_id == "overview_001"
-    # Overview publishes only facility state. Crater/runway/report remain
-    # unknown until the first valid low-altitude RW/TW observation.
-    assert sent == [{"facility_status.json"}, set()]
-    assert pipeline.state.runway_available_length_m is None
+    # The first overview now publishes both facility and zero-result hazard baselines.
+    assert sent == [
+        {
+            "facility_status.json",
+            "uxo_detect.json",
+            "uxo_count.json",
+            "crater_detect.json",
+            "crater_count.json",
+            "runway_status.json",
+            "report.json",
+        },
+        set(),
+    ]
+    assert pipeline.state.runway_available_length_m is not None
     assert pipeline.state.craters == []
 
 

@@ -33,10 +33,25 @@ from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
 MISSION_CODE_PATTERN = re.compile(r"^[A-Za-z0-9]{8}$")
-MODEL_NAMES = ("overview_fire", "overview_damage", "low_alt_hazards", "facility_building", "facility_condition")
+MODEL_NAMES = (
+    "overview_fire",
+    "overview_damage",
+    "overview_hazards",
+    "low_alt_hazards",
+    "facility_building",
+    "facility_condition",
+)
 EXPECTED_CLASSES = {
     "overview_fire": ["fire1", "fire2", "nonfire"],
     "overview_damage": ["damage", "normal"],
+    "overview_hazards": [
+        "cluster",
+        "dumb",
+        "missile",
+        "crater_small",
+        "crater_medium",
+        "crater_big",
+    ],
     "low_alt_hazards": [
         "cluster",
         "dumb",
@@ -227,12 +242,21 @@ def _check_configuration(
     if len(report.errors) == threshold_errors_before:
         report.checks.append("model_class_thresholds")
 
-    for name in ("facility_building", "low_alt_hazards"):
+    for name in ("facility_building", "overview_hazards", "low_alt_hazards"):
         model_cfg = models.get(name, {})
         try:
             thresholds = normalize_class_thresholds(model_cfg.get("class_thresholds"))
             final_floor = inference_confidence_floor(
-                float(model_cfg.get("conf", 0.25 if name == "facility_building" else 0.20)),
+                float(
+                    model_cfg.get(
+                        "conf",
+                        {
+                            "facility_building": 0.25,
+                            "overview_hazards": 0.10,
+                            "low_alt_hazards": 0.20,
+                        }[name],
+                    )
+                ),
                 thresholds,
             )
             diagnostic_floor = float(model_cfg.get("diagnostic_conf", final_floor))
@@ -402,7 +426,8 @@ def _check_configuration(
 
         event_cfg = config.get("event_pipeline", {})
         strategy_configs = {
-            "low_alt_hazards": event_cfg.get("sahi_low_alt_hazards", {})
+            "overview_hazards": event_cfg.get("sahi_overview_hazards", {}),
+            "low_alt_hazards": event_cfg.get("sahi_low_alt_hazards", {}),
         }
         for name, strategy in strategy_configs.items():
             for key in ("imgsz", "conf", "device", "precision"):

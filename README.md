@@ -39,6 +39,8 @@ teamaf/
 │  └─ archive/
 ├─ models/                # 학습 완료 모델 best.pt
 │  ├─ overview_fire/
+│  ├─ overview_damage/
+│  ├─ overview_hazards/
 │  ├─ low_alt_hazards/
 │  ├─ facility_building/
 │  └─ facility_condition/
@@ -121,10 +123,10 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 7. 실전 입력 이미지가 없으면 오류 종료; 전용 `dry_run`만 synthetic image 사용
 8. ArUco marker 탐지 및 Homography 계산
 9. 실패 시 cache 또는 image-size fallback 사용
-10. route에 맞는 overview_fire/low_alt_hazards 또는 시설 2단계 추론 실행
+10. route에 맞는 overview_fire/overview_damage/overview_hazards, low_alt_hazards 또는 시설 2단계 추론 실행
 11. 모델 파일 누락/로드 실패 시 오류 종료; 가짜 탐지 결과 생성 금지
-12. overview는 FA zone 메타데이터가 붙은 6개 ROI를 분류하고, 저고도 bbox는 world coordinate로 변환
-13. 저고도 world coordinate를 polygon zone(RW/TW)으로 매핑
+12. overview는 FA zone ROI를 분류하고 RW/TW crop 검출 bbox를 world coordinate로 복원
+13. 고고도·저고도 world coordinate를 polygon zone(RW/TW)으로 매핑
 14. crater/runway/facility/uxo 분석 수행
 15. 규칙 기반 template을 즉시 확정하고, 비동기 Gemini worker가 같은 구조화 값으로 보고서를 생성·검증; 실패 시 template 유지
 16. 8개 JSON 생성
@@ -279,7 +281,11 @@ event mode의 판단 기준은 단순하게 유지합니다.
       -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
       -> FA-01~FA-06 중심의 80x80cm ROI 6개 crop
       -> 6개 crop을 overview_fire YOLO26n-cls에 batch 1회 입력
-      -> crop이 가진 zone과 fire/non_fire 결과를 결합해 facility_status만 초기 전송
+      -> 같은 6개 crop을 overview_damage YOLO26n-cls에 batch 1회 입력
+      -> BEV에서 RW/TW 5000x2400 영역만 crop
+      -> overview_hazards 모델로 1024x1024, overlap 20% SAHI 실행
+      -> crop 좌표를 전체 BEV/world 좌표로 복원하고 RW/TW 내부 결과만 병합
+      -> 시설, UXO, 폭파구, 활주로 상태 JSON 갱신
       -> 초기 crop 중 하나라도 confidence 기준 미달이면 overview 전체를 거부하고 재촬영
 -> ArUco 4개 미검출
    -> 시설 근접샷 target이 예약되어 있으면
@@ -308,6 +314,7 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - low-alt에서 Homography는 YOLO 결과 bbox 중심을 전체 map 좌표로 보내기 위한 좌표 변환용입니다.
 - 실전 event mode는 원본 이미지를 그대로 사용합니다. camera profile 파일이나 checkerboard 촬영은 필요하지 않습니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
+- 고고도 UXO/폭파구는 핀 5000x4000 BEV 전체가 아니라 RW/TW 구역의 합집합 경계인 5000x2400 crop만 `event_pipeline.sahi_overview_hazards`로 tiling합니다. 결과 좌표는 전체 BEV로 되돌린 뒤 동일한 RW/TW polygon 검사를 한 번 더 통과합니다.
 - UXO 3종과 폭파구 3종은 `event_pipeline.sahi_low_alt_hazards`의 단일 SAHI 추론을 공유합니다. 시설 근접샷은 full-frame building detection 후 선택 crop을 classification하며 SAHI를 사용하지 않습니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
@@ -459,10 +466,12 @@ python -m bda_pipeline.app.train_models --task facility_condition --data-path da
 python -m bda_pipeline.app.train_models --task all
 ```
 
-학습이 끝나면 각 모델의 `best.pt`가 자동으로 아래 위치에 복사됩니다.
+실행 시 필요한 각 모델의 `best.pt` 경로는 아래와 같습니다. `overview_hazards`는 별도로 학습한 weight를 직접 배치합니다.
 
 ```text
 models/overview_fire/best.pt
+models/overview_damage/best.pt
+models/overview_hazards/best.pt
 models/low_alt_hazards/best.pt
 models/facility_building/best.pt
 models/facility_condition/best.pt
@@ -475,13 +484,13 @@ models/facility_condition/best.pt
 1: non_fire
 ```
 
-`low_alt_hazards` 클래스는 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서입니다. 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정하며 world bbox 면적은 진단 metadata로만 기록합니다. 고고도 overview는 5000x4000 BEV의 고정 ROI 여섯 장을 batch classification하고 같은 BEV를 저고도 정합 기준 map으로 사용합니다.
+`overview_hazards`와 `low_alt_hazards` 클래스는 모두 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서입니다. 두 모델은 별도 weight를 사용합니다. 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정하며 world bbox 면적은 진단 metadata로만 기록합니다. 고고도 overview는 5000x4000 BEV의 고정 시설 ROI 여섯 장을 batch classification하고, RW/TW 5000x2400 crop을 별도 SAHI 검출에 사용하며, 같은 BEV를 저고도 정합 기준 map으로 유지합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 overview fire classifier `512`, low-alt hazards `1024`, building detector `640`, condition classifier `512`입니다. 기본 weight는 각각 `yolo26n-cls`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 overview는 실전과 같은 batch 6으로 `start.json` 전에 warm-up합니다.
+현재 입력 크기는 overview fire/damage classifier `512`, overview/low-alt hazards tile `1024`, building detector `640`, condition classifier `512`입니다. 모든 모델은 `start.json` 전에 실전 설정으로 warm-up합니다.
 
-네 모델을 임무 중 교체하지 않는 이유는 실제 VRAM 위험이 작은 resident weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
+여섯 모델을 임무 중 교체하지 않는 이유는 실제 VRAM 위험이 작은 resident weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
 
 4000x3000 저고도 사진은 20% overlap 기준 약 20개 tile로 나뉘며 원본 전체가 4000x3000 tensor로 GPU에 들어가지는 않습니다. batch 4는 한 번에 최대 네 tile을 처리하고, CUDA OOM이면 같은 사진을 batch 2, 1로 자동 재시도합니다. 작은 UXO에 도움이 적은 추가 full-frame pass는 끕니다. batch 1에서도 OOM이면 저정밀 full-frame 결과로 조용히 대체하지 않고 해당 사진을 실패 처리해 state 오염을 막습니다.
 
@@ -503,7 +512,7 @@ python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
 - `facility_closeup`: 원본 이미지 → building 검출 → 중앙 포함/최근접 bbox crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
-라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
+라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 여섯 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`와 `crops/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간과 batch 추론 시간이 즉시 표시됩니다.
 
@@ -524,7 +533,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 
 ## Server Send
 
-`--send`가 있을 때만 실제 서버에 전송합니다. 실전 모드에서는 event/watch, JSON schema 검증, 회차 격리가 강제됩니다. 모델 weight 4개, 카메라 profile, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema가 하나라도 준비되지 않으면 `start.json`을 보내기 전에 종료합니다.
+`--send`가 있을 때만 실제 서버에 전송합니다. 실전 모드에서는 event/watch, JSON schema 검증, 회차 격리가 강제됩니다. 모델 weight 6개, 카메라 profile, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema가 하나라도 준비되지 않으면 `start.json`을 보내기 전에 종료합니다.
 
 대회장에서는 먼저 예시 설정을 복사하고 배정값만 바꿉니다.
 
@@ -532,7 +541,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 Copy-Item configs/venue.example.yaml configs/venue.yaml
 ```
 
-수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. 저고도 모델 클래스와 공식 대시보드 전송값은 모두 `missile`을 사용합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
+수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 6개 경로, 카메라 profile 경로입니다. 고고도·저고도 hazard 모델 클래스와 공식 대시보드 전송값은 모두 `missile`을 사용합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
 
 ### 수동 JSON 생성 및 전송
 

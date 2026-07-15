@@ -15,6 +15,15 @@ overview_damage:
   classes:
     0: "damage"
     1: "normal"
+overview_hazards:
+  # Separate high-altitude model, applied to the pinned overview BEV.
+  classes:
+    0: "cluster"
+    1: "dumb"
+    2: "missile"
+    3: "crater_small"
+    4: "crater_medium"
+    5: "crater_big"
 low_alt_hazards:
   classes:
     0: "cluster"

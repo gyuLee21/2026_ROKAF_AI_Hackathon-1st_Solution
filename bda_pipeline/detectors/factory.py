@@ -14,6 +14,7 @@ from bda_pipeline.detectors.facility_closeup_detector import (
 from bda_pipeline.detectors.overview_fire_classifier import OverviewFireClassifier
 from bda_pipeline.detectors.overview_damage_classifier import OverviewDamageClassifier
 from bda_pipeline.detectors.sahi_low_alt_hazards_detector import SahiLowAltHazardsDetector
+from bda_pipeline.detectors.sahi_overview_hazards_detector import SahiOverviewHazardsDetector
 
 
 def _merged_inference_config(model_cfg: dict[str, Any], strategy_cfg: dict[str, Any]) -> dict[str, Any]:
@@ -86,6 +87,23 @@ def make_low_alt_hazards_detector(
         config=_merged_inference_config(
             model_cfg,
             config.get("event_pipeline", {}).get("sahi_low_alt_hazards", {}),
+        ),
+        dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
+        logger=logger,
+    )
+
+
+def make_overview_hazards_detector(
+    config: dict[str, Any],
+    logger: logging.Logger,
+) -> SahiOverviewHazardsDetector:
+    model_cfg = config.get("model_paths", {}).get("models", {}).get("overview_hazards", {})
+    return SahiOverviewHazardsDetector(
+        model_path=Path(model_cfg.get("path", "models/overview_hazards/best.pt")),
+        class_map=config.get("class_map", {}),
+        config=_merged_inference_config(
+            model_cfg,
+            config.get("event_pipeline", {}).get("sahi_overview_hazards", {}),
         ),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,

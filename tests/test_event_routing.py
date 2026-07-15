@@ -191,6 +191,69 @@ def test_low_alt_crater_outside_rw_tw_is_rejected():
     assert pipeline.state.low_alt_hazards_observed is True
 
 
+def test_overview_hazards_crop_rw_tw_strip_and_restore_bev_coordinates():
+    mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
+    map_state = OverviewMap(
+        map_version=1,
+        source_image_id="overview_reference",
+        bev_image_path=None,
+        width_px=5000,
+        height_px=4000,
+        scale_px_per_cm=10.0,
+        h_overview_to_world_cm=np.eye(3).tolist(),
+        h_overview_to_bev_px=np.eye(3).tolist(),
+        aruco_ids=[1, 2, 3, 4],
+    )
+    pipeline = object.__new__(EventMissionPipeline)
+    pipeline.state = MissionState("TEST1234", mapper, load_yaml("configs/class_map.yaml"))
+    pipeline.state.map_state = map_state
+    pipeline.zone_mapper = mapper
+    pipeline.config = {"class_map": load_yaml("configs/class_map.yaml")}
+    pipeline.event_cfg = {
+        "overview_hazards": {
+            "crop_to_rw_tw": True,
+            "crop_padding_cm": 0,
+        }
+    }
+    pipeline.overview_builder = SimpleNamespace(expected_aruco_ids=[1, 2, 3, 4])
+    pipeline.logger = logging.getLogger("test_overview_hazards")
+    observed_shapes: list[tuple[int, int]] = []
+
+    def _predict(crop, image_name):
+        observed_shapes.append(tuple(crop.shape[:2]))
+        return [
+            RawDetection("missile", 0.81, (100.0, 800.0, 200.0, 900.0)),
+            RawDetection("crater_small", 0.88, (1200.0, 800.0, 1300.0, 900.0)),
+        ]
+
+    pipeline.overview_hazards_detector = SimpleNamespace(predict_raw=_predict)
+    image_homography = SimpleNamespace(
+        used_marker_ids=[1, 2, 3, 4],
+        reprojection_error=0.25,
+    )
+
+    uxos, craters = pipeline._run_overview_hazards(
+        "overview_001",
+        Path("overview.jpg"),
+        np.zeros((4000, 5000, 3), dtype=np.uint8),
+        map_state,
+        image_homography,
+    )
+
+    assert observed_shapes == [(2400, 5000)]
+    assert [(observation.uxo_type, observation.zone) for observation in uxos] == [
+        ("missile", "RW-01")
+    ]
+    assert uxos[0].bbox_xyxy == (100.0, 1600.0, 200.0, 1700.0)
+    assert uxos[0].center_world_cm == (15.0, 165.0)
+    assert [(detection.size, detection.zone) for detection in craters] == [
+        ("small", "RW-03")
+    ]
+    assert craters[0].bbox_xyxy == (1200.0, 1600.0, 1300.0, 1700.0)
+    assert craters[0].center_world == (125.0, 165.0)
+    assert craters[0].metadata["source"] == "overview_hazards"
+
+
 def test_non_overview_is_rejected_until_reference_map_exists(monkeypatch, tmp_path):
     mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     pipeline = object.__new__(EventMissionPipeline)

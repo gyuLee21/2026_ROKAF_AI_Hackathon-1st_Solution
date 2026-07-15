@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from copy import deepcopy
@@ -26,6 +27,7 @@ from bda_pipeline.detectors.factory import (
     make_low_alt_hazards_detector,
     make_overview_damage_classifier,
     make_overview_fire_classifier,
+    make_overview_hazards_detector,
 )
 from bda_pipeline.detectors.crater_sizing import (
     crater_size_from_world_area,
@@ -38,6 +40,7 @@ from bda_pipeline.detectors.sahi_low_alt_hazards_detector import (
     UXO_LABELS,
     SahiLowAltHazardsDetector,
 )
+from bda_pipeline.detectors.sahi_overview_hazards_detector import SahiOverviewHazardsDetector
 from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
 from bda_pipeline.io.async_artifacts import AsyncArtifactWriter
 from bda_pipeline.io.drone_receiver import ADBDroneReceiver
@@ -197,6 +200,7 @@ class EventMissionPipeline:
         self.map_feature_cache = None
         self.overview_fire_classifier = self._make_overview_fire_classifier()
         self.overview_damage_classifier = self._make_overview_damage_classifier()
+        self.overview_hazards_detector = self._make_overview_hazards_detector()
         configured_low_alt_mode = self.event_cfg.get("low_alt_hazards_mode")
         if configured_low_alt_mode is None:
             configured_low_alt_mode = (
@@ -373,6 +377,7 @@ class EventMissionPipeline:
         detectors = [
             ("overview_fire", self.overview_fire_classifier),
             ("overview_damage", self.overview_damage_classifier),
+            ("overview_hazards", self.overview_hazards_detector),
             ("facility_building", self.facility_closeup_detector.building_detector),
             ("facility_condition", self.facility_closeup_detector.condition_classifier),
         ]
@@ -583,6 +588,8 @@ class EventMissionPipeline:
         feature_stage: FlowStage | None = None
         candidate_overview = None
         overview_result = None
+        overview_uxos: list[UxoObservation] = []
+        overview_craters: list[Detection] = []
         try:
             if reference_updated:
                 bev_stage = FlowStage(self.logger, "overview_homography_bev", image_id=image_id)
@@ -799,6 +806,14 @@ class EventMissionPipeline:
                 self.state.update_map(candidate_overview)
                 self._map_bev_image = bev
                 self._save_overview_debug(image_id, candidate_overview)
+
+            overview_uxos, overview_craters = self._run_overview_hazards(
+                image_id,
+                image_path,
+                detection_image,
+                detection_map,
+                image_homography,
+            )
         finally:
             if feature_executor is not None:
                 feature_executor.shutdown(wait=True)
@@ -807,9 +822,14 @@ class EventMissionPipeline:
         facility_results = [*overview_result.detections, *damage_result.detections]
         state_stage = FlowStage(self.logger, "overview_state_merge", image_id=image_id)
         changed = self.state.update_overview_classifications(facility_results)
+        changed |= self.state.begin_hazards_observation()
+        changed |= self.state.update_uxos(overview_uxos)
+        changed |= self.state.update_craters(overview_craters)
         self._overview_fire_observed = True
         if initial_fire_observation:
             changed |= FACILITY_CHANGED_JSONS
+        if changed & CRATER_CHANGED_JSONS and self._refresh_report_if_changed(force=True):
+            changed.add("report.json")
         state_stage.finish(changed=sorted(changed))
         self._save_map_trace(image_id, "90_final_map", title="overview state")
         # Queue scoring-critical deterministic JSON immediately. Gemini report
@@ -817,8 +837,6 @@ class EventMissionPipeline:
         json_stage = FlowStage(self.logger, "json_update", image_id=image_id, files=sorted(changed))
         self.changed_sender.send_changed(changed)
         json_stage.finish(files=sorted(changed))
-        if self.state.low_alt_hazards_observed and changed and self._refresh_report_if_changed(force=True):
-            self.changed_sender.send_changed({"report.json"})
         self.timings["last_overview_time"] = time.perf_counter() - started
         mission_clock = getattr(self, "_mission_clock_started", None)
         if mission_clock is not None and "first_overview_elapsed_sec" not in self.timings:
@@ -835,6 +853,129 @@ class EventMissionPipeline:
             for pending in self.state.pop_pending_low_alt():
                 self.logger.info("reprocess pending low-alt image=%s", pending)
                 self.process_image(pending)
+
+    def _run_overview_hazards(
+        self,
+        image_id: str,
+        image_path: Path,
+        detection_image,
+        detection_map,
+        image_homography,
+    ) -> tuple[list[UxoObservation], list[Detection]]:
+        crop, origin = self._overview_hazard_crop(detection_image, detection_map)
+        stage = FlowStage(self.logger, "overview_hazards_inference", image_id=image_id)
+        try:
+            if hasattr(self.overview_hazards_detector, "predict_with_diagnostics"):
+                raw_hazards, diagnostic_hazards = self.overview_hazards_detector.predict_with_diagnostics(
+                    crop,
+                    image_path.name,
+                )
+            else:
+                raw_hazards = self.overview_hazards_detector.predict_raw(crop, image_path.name)
+                diagnostic_hazards = list(raw_hazards)
+        except Exception as exc:
+            stage.fail(exc)
+            raise
+
+        raw_hazards = self._restore_overview_detection_coordinates(raw_hazards, origin)
+        diagnostic_hazards = self._restore_overview_detection_coordinates(diagnostic_hazards, origin)
+        self._record_active_stage(
+            "overview_hazards_inference_sec",
+            stage.finish(
+                accepted_threshold=len(raw_hazards),
+                diagnostic=len(diagnostic_hazards),
+                crop_origin=origin,
+                crop_shape=tuple(crop.shape[:2]),
+            ),
+        )
+
+        scale = float(detection_map.scale_px_per_cm)
+        marker_count = len(getattr(image_homography, "used_marker_ids", []))
+        expected_count = max(len(getattr(self.overview_builder, "expected_aruco_ids", [])), 1)
+        bev_geo = GeoMatchResult(
+            ok=True,
+            image_id=image_id,
+            registration_source="overview_bev",
+            h_low_to_world_cm=[
+                [1.0 / scale, 0.0, 0.0],
+                [0.0, 1.0 / scale, 0.0],
+                [0.0, 0.0, 1.0],
+            ],
+            h_low_to_bev_px=[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            inlier_count=max(marker_count, 1),
+            inlier_ratio=min(marker_count / expected_count, 1.0),
+            reprojection_error=getattr(image_homography, "reprojection_error", None),
+            footprint_ok=True,
+        )
+        raw_uxos = [detection for detection in raw_hazards if detection.label in UXO_LABELS]
+        raw_craters = [detection for detection in raw_hazards if detection.label in CRATER_SIZE_BY_LABEL]
+        accepted_uxos, rejected_uxos = self._map_and_filter_uxos(image_id, raw_uxos, bev_geo)
+        accepted_craters, rejected_craters = self._map_and_filter_craters(image_id, raw_craters, bev_geo)
+        self._save_overview_hazards_trace(
+            image_id,
+            detection_image,
+            bev_geo,
+            diagnostic_hazards,
+            raw_hazards,
+            origin,
+            tuple(crop.shape[:2]),
+        )
+        self.logger.info(
+            "overview hazards image_id=%s accepted_uxo=%s rejected_uxo=%s accepted_crater=%s rejected_crater=%s",
+            image_id,
+            len(accepted_uxos),
+            rejected_uxos,
+            len(accepted_craters),
+            rejected_craters,
+        )
+        return accepted_uxos, accepted_craters
+
+    def _overview_hazard_crop(self, bev, detection_map):
+        cfg = self.event_cfg.get("overview_hazards", {})
+        if not bool(cfg.get("crop_to_rw_tw", True)):
+            return bev, (0, 0)
+
+        scale = float(detection_map.scale_px_per_cm)
+        padding = max(float(cfg.get("crop_padding_cm", 0.0)), 0.0)
+        points: list[tuple[float, float]] = []
+        for zones in self.zone_mapper.zones.values():
+            for name, polygon in zones.items():
+                if name.startswith(("RW-", "TW-")):
+                    points.extend(polygon)
+        if not points:
+            return bev, (0, 0)
+
+        height, width = bev.shape[:2]
+        x1 = max(int(math.floor((min(point[0] for point in points) - padding) * scale)), 0)
+        y1 = max(int(math.floor((min(point[1] for point in points) - padding) * scale)), 0)
+        x2 = min(int(math.ceil((max(point[0] for point in points) + padding) * scale)), width)
+        y2 = min(int(math.ceil((max(point[1] for point in points) + padding) * scale)), height)
+        if x2 <= x1 or y2 <= y1:
+            return bev, (0, 0)
+        return bev[y1:y2, x1:x2], (x1, y1)
+
+    @staticmethod
+    def _restore_overview_detection_coordinates(
+        detections: list[RawDetection],
+        origin: tuple[int, int],
+    ) -> list[RawDetection]:
+        offset_x, offset_y = origin
+        restored: list[RawDetection] = []
+        for detection in detections:
+            x1, y1, x2, y2 = detection.bbox_xyxy
+            restored.append(
+                RawDetection(
+                    label=detection.label,
+                    confidence=detection.confidence,
+                    bbox_xyxy=(x1 + offset_x, y1 + offset_y, x2 + offset_x, y2 + offset_y),
+                    metadata={
+                        **detection.metadata,
+                        "source": "overview_hazards",
+                        "overview_crop_origin_xy": [offset_x, offset_y],
+                    },
+                )
+            )
+        return restored
 
     def _build_map_features_timed(self, bev, map_version: int):
         started = time.perf_counter()
@@ -1421,7 +1562,10 @@ class EventMissionPipeline:
                 continue
             metadata: dict[str, Any] = {
                 "mode": raw.metadata.get("mode", "sahi"),
-                "source": raw.metadata.get("source", "low_alt_hazards"),
+                "source": raw.metadata.get(
+                    "source",
+                    raw.metadata.get("task", "low_alt_hazards"),
+                ),
                 "source_class": raw.label,
                 "size_source": "model_class",
                 "map_version": self.state.map_version,
@@ -1801,6 +1945,54 @@ class EventMissionPipeline:
             },
         )
 
+    def _save_overview_hazards_trace(
+        self,
+        image_id: str,
+        image,
+        geo: GeoMatchResult,
+        diagnostic_detections: list[RawDetection],
+        threshold_accepted: list[RawDetection],
+        crop_origin: tuple[int, int],
+        crop_shape: tuple[int, int],
+    ) -> None:
+        if not getattr(self, "save_run_trace", False):
+            return
+        records = self._low_alt_trace_records(
+            diagnostic_detections,
+            threshold_accepted,
+            geo,
+        )
+        header = f"overview hazards crop={crop_origin} shape={crop_shape}"
+        self._queue_trace_artifact(
+            f"{image_id}:overview_hazards_predictions",
+            draw_low_alt_trace,
+            image,
+            records,
+            header,
+            self._trace_path(image_id, "23_overview_hazards_predictions"),
+        )
+        detector = getattr(self, "overview_hazards_detector", None)
+        engine = getattr(detector, "engine", None)
+        diagnostic_floor = None
+        if engine is not None and hasattr(engine, "model_confidence_floor"):
+            diagnostic_floor = engine.model_confidence_floor()
+        self._queue_trace_json(
+            image_id,
+            "24_overview_hazards_predictions",
+            {
+                "image_id": image_id,
+                "crop_origin_xy": crop_origin,
+                "crop_shape_hw": crop_shape,
+                "geo": geo.to_dict(),
+                "thresholds": {
+                    "default": getattr(detector, "conf", None),
+                    "classes": getattr(detector, "class_thresholds", {}),
+                    "diagnostic_floor": diagnostic_floor,
+                },
+                "detections": records,
+            },
+        )
+
     def _save_map_trace(
         self,
         image_id: str,
@@ -1850,6 +2042,9 @@ class EventMissionPipeline:
 
     def _make_overview_damage_classifier(self) -> OverviewDamageClassifier:
         return make_overview_damage_classifier(self.config, self.logger)
+
+    def _make_overview_hazards_detector(self) -> SahiOverviewHazardsDetector:
+        return make_overview_hazards_detector(self.config, self.logger)
 
     def _make_facility_closeup_detector(self) -> FacilityCloseupDetector:
         return make_facility_closeup_detector(self.config, self.logger)

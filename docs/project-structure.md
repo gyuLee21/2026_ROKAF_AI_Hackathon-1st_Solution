@@ -137,12 +137,12 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 
 ### `bda_pipeline/detectors/sahi_inference.py`
 
-저고도 UXO/폭파구 통합 resident YOLO/SAHI 실행 계층입니다.
+고고도·저고도 UXO/폭파구 detector가 공유하는 resident YOLO/SAHI 실행 계층입니다.
 
 - 한 원본 이미지를 overlap tile로 분할
 - 지원되는 SAHI 버전에서는 tile batch 추론
 - 시설 building detector와 condition classifier는 별도 resident wrapper를 사용
-- 네 모델을 mission 시작 전에 warm-up하고 이후 이미지에서 재사용
+- 여섯 모델을 mission 시작 전에 warm-up하고 이후 이미지에서 재사용
 - task별 class mapping은 wrapper detector에서 주입; dummy factory는 전용 dry-run에서만 활성화
 
 ### `bda_pipeline/reporting/async_report.py`

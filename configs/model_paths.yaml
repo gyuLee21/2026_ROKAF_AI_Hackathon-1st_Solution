@@ -1,6 +1,7 @@
 # Competition baseline model scales are fixed in configs/training.yaml:
 # overview_fire/overview_damage=yolo26n-cls, low_alt_hazards=yolo26m,
 # facility_building=yolo26n, facility_condition=yolo26n-cls.
+# overview_hazards is trained separately and supplied as a six-class detector.
 models:
   overview_fire:
     path: "models/overview_fire/best.pt"
@@ -24,6 +25,22 @@ models:
     class_thresholds:
       damage: 0.70
       normal: 0.70
+  overview_hazards:
+    path: "models/overview_hazards/best.pt"
+    imgsz: 1024
+    conf: 0.10
+    # Keep lower-confidence top-view detections in the run trace while the
+    # final per-class floor controls mission state and JSON output.
+    diagnostic_conf: 0.05
+    device: "cuda"
+    precision: "fp16"
+    class_thresholds:
+      cluster: 0.10
+      dumb: 0.10
+      missile: 0.10
+      crater_small: 0.10
+      crater_medium: 0.10
+      crater_big: 0.10
   facility_building:
     path: "models/facility_building/best.pt"
     imgsz: 640

@@ -25,6 +25,8 @@ model_paths:
       path: "models/overview_fire/best.pt"
     overview_damage:
       path: "models/overview_damage/best.pt"
+    overview_hazards:
+      path: "models/overview_hazards/best.pt"
     low_alt_hazards:
       path: "models/low_alt_hazards/best.pt"
     facility_building:

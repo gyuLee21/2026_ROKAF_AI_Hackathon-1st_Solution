@@ -15,6 +15,34 @@ def _ready_config(tmp_path: Path) -> dict:
     return config
 
 
+def test_default_mission_uses_real_low_alt_hazards_model():
+    config = load_all_configs("configs/mission.yaml")
+
+    assert config["event_pipeline"]["low_alt_hazards_mode"] == "real"
+    assert config["model_paths"]["models"]["low_alt_hazards"]["path"] == (
+        "models/low_alt_hazards/best.pt"
+    )
+    assert config["model_paths"]["models"]["overview_hazards"]["path"] == (
+        "models/overview_hazards/best.pt"
+    )
+    assert config["class_map"]["overview_hazards"]["classes"] == {
+        0: "cluster",
+        1: "dumb",
+        2: "missile",
+        3: "crater_small",
+        4: "crater_medium",
+        5: "crater_big",
+    }
+    assert config["class_map"]["low_alt_hazards"]["classes"] == {
+        0: "cluster",
+        1: "dumb",
+        2: "missile",
+        3: "crater_small",
+        4: "crater_medium",
+        5: "crater_big",
+    }
+
+
 def test_preflight_accepts_complete_configuration_without_environment_probe(tmp_path: Path):
     report = run_preflight(
         _ready_config(tmp_path),
