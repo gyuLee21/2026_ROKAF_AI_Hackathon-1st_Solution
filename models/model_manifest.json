@@ -25,6 +25,34 @@
       "validation_fire_f1": 1.0,
       "original_only_accuracy_top1": 1.0
     },
+    "overview_damage": {
+      "task": "classify",
+      "classes": [
+        "damage",
+        "normal"
+      ],
+      "path": "models/overview_damage/best.pt",
+      "size_bytes": 3198433,
+      "sha256": "2c7f6697f17ec2c5b47760dcd7cfaa7776b0d9fe43dbd7863db446fa9e83e8ac",
+      "imgsz": 512
+    },
+    "low_alt_hazards": {
+      "task": "detect",
+      "classes": [
+        "cluster",
+        "dumb",
+        "missile",
+        "crater_small",
+        "crater_medium",
+        "crater_big"
+      ],
+      "path": "models/low_alt_hazards/best.pt",
+      "size_bytes": 175210284,
+      "sha256": "183b3fb283674008e00794f068cefa67505c5483abb6dd783d2912b7703e8fce",
+      "imgsz": 1024,
+      "selected_epoch": 84,
+      "validation_map50_95": 0.92077
+    },
     "facility_building": {
       "task": "detect",
       "classes": [

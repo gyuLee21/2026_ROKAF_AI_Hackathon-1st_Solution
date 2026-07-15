@@ -85,6 +85,11 @@ models/overview_fire/*
 !models/overview_fire/best.pt
 !models/overview_damage/
 !models/overview_damage/.gitkeep
+!models/overview_damage/best.pt
+!models/low_alt_hazards/
+models/low_alt_hazards/*
+!models/low_alt_hazards/.gitkeep
+!models/low_alt_hazards/best.pt
 !models/uxo/
 !models/uxo/.gitkeep
 !models/facility_building/
