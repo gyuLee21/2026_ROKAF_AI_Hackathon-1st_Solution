@@ -13,7 +13,7 @@ from bda_pipeline.analysis.result_aggregator import ResultAggregator
 from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
 from bda_pipeline.core.config_loader import ensure_directories, load_all_configs
 from bda_pipeline.core.execution_settings import ExecutionSettings
-from bda_pipeline.core.logging_utils import FlowStage, log_flow, setup_logging
+from bda_pipeline.core.logging_utils import FlowStage, log_flow, log_operator, setup_logging
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.core.runtime_preflight import assert_operational_ready
 from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
@@ -137,8 +137,13 @@ def run_pipeline(args: argparse.Namespace) -> int:
     mission_code = config["mission"]["mission_code"]
     dry_run = not settings.send
     outbox = Path(config["paths"]["ai_outbox"])
-    archive = RunArchive(Path(config["paths"]["runs"]))
-    logger = setup_logging(archive.logs_dir / "pipeline.log", debug=settings.debug)
+    archive = RunArchive(Path(config["paths"]["runs"]), run_id=args.run_id)
+    logger = setup_logging(
+        archive.logs_dir / "pipeline.log",
+        debug=settings.debug,
+        concise_console=args.concise_console,
+    )
+    log_operator(logger, "[PREP] mission runtime preparation started")
     run_stage = FlowStage(
         logger,
         "mission_run",
@@ -186,6 +191,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
             raise
         preflight_stage.finish(checks=len(preflight.checks))
         logger.info("competition preflight passed checks=%s", ",".join(preflight.checks))
+        log_operator(logger, "[PREP] preflight passed | checks=%s", len(preflight.checks))
 
     if settings.event_mode:
         try:
@@ -203,6 +209,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
                 latest_only=settings.latest_only,
                 watch=settings.watch,
                 poll_sec=settings.poll_sec,
+                start_already_sent=args.start_already_sent,
+                mission_clock_started=args.start_sent_monotonic,
             )
         except Exception as exc:
             run_stage.fail(exc)
@@ -407,6 +415,10 @@ def build_parser() -> argparse.ArgumentParser:
     watch_group.add_argument("--no-watch", dest="watch", action="store_false", help="Override YAML and collect images once.")
     parser.add_argument("--poll-sec", type=float, default=None, help="Polling interval for --watch event mode.")
     parser.add_argument("--allow-dummy-models", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--start-already-sent", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--start-sent-monotonic", type=float, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--run-id", default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--concise-console", action="store_true", help=argparse.SUPPRESS)
     return parser
 
 

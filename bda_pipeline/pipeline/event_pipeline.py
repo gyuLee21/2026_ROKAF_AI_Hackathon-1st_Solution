@@ -12,7 +12,7 @@ from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
-from bda_pipeline.core.logging_utils import FlowStage, log_flow
+from bda_pipeline.core.logging_utils import FlowStage, log_flow, log_operator
 from bda_pipeline.core.models import Detection
 from bda_pipeline.core.mission_state import (
     CRATER_CHANGED_JSONS,
@@ -226,10 +226,19 @@ class EventMissionPipeline:
         self._map_bev_image = None
         self._preload_reference_overview()
 
-    def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
+    def run(
+        self,
+        source: str,
+        max_images: int,
+        latest_only: bool,
+        watch: bool = False,
+        poll_sec: float = 2.0,
+        *,
+        start_already_sent: bool = False,
+        mission_clock_started: float | None = None,
+    ) -> int:
         started = time.perf_counter()
         mission_started = False
-        mission_clock_started: float | None = None
         prepared_source = None
         uploads_flushed = True
         mission_incomplete = False
@@ -240,6 +249,7 @@ class EventMissionPipeline:
                 bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False)),
             )
             if not dummy_mode:
+                log_operator(self.logger, "[MODEL] loading and warming up models")
                 self._preload_models()
             else:
                 self.logger.info("explicit dummy mode: operational model warmup skipped")
@@ -247,19 +257,28 @@ class EventMissionPipeline:
                 # Snapshot pre-existing files before start.json so photos created
                 # after mission start are never mistaken for prior-round files.
                 prepared_source = self._prepare_watch_source(source)
-            mission_clock_started = time.monotonic()
+            if mission_clock_started is None:
+                mission_clock_started = time.monotonic()
             self._mission_clock_started = mission_clock_started
-            start_stage = FlowStage(self.logger, "start_json")
-            try:
-                self.changed_sender.send_start_once()
-            except Exception as exc:
-                start_stage.fail(exc)
-                raise
-            start_stage.finish(send=not self.dry_run)
-            if not self.dry_run and "start.json" in self.changed_sender.pending_filenames:
-                raise RuntimeError("start.json was not accepted by the dashboard server")
+            if start_already_sent:
+                self.logger.info("start.json send skipped because staged launcher already sent it")
+            else:
+                start_stage = FlowStage(self.logger, "start_json")
+                try:
+                    self.changed_sender.send_start_once()
+                except Exception as exc:
+                    start_stage.fail(exc)
+                    raise
+                start_stage.finish(send=not self.dry_run)
+                if not self.dry_run and "start.json" in self.changed_sender.pending_filenames:
+                    raise RuntimeError("start.json was not accepted by the dashboard server")
             mission_started = True
             if watch:
+                log_operator(
+                    self.logger,
+                    "[WATCH] waiting for new images | source=%s",
+                    self.config["paths"]["local_inbox"] if source == "local" else source,
+                )
                 watch_stage = FlowStage(self.logger, "image_watch", source=source)
                 try:
                     self._watch(
@@ -340,6 +359,12 @@ class EventMissionPipeline:
             uploads_flushed,
             self.archive.root,
         )
+        log_operator(
+            self.logger,
+            "[STOP] mission finished | processed=%s | archive=%s",
+            self.processed_count,
+            self.archive.root,
+        )
         return 1 if mission_incomplete else 0
 
     def _processing_deadline(self, mission_clock_started: float) -> float | None:
@@ -395,6 +420,12 @@ class EventMissionPipeline:
             len(detectors),
             self.timings["model_preload_time"],
         )
+        log_operator(
+            self.logger,
+            "[MODEL] ready | count=%s | elapsed=%.2fs",
+            len(detectors),
+            self.timings["model_preload_time"],
+        )
 
     @staticmethod
     def _gpu_memory_snapshot() -> dict[str, float]:
@@ -442,6 +473,7 @@ class EventMissionPipeline:
         image_started = time.perf_counter()
         image_id = self._make_image_id(image_path)
         self.processed_count += 1
+        log_operator(self.logger, "[IMAGE] processing | file=%s", image_path.name)
         if not hasattr(self, "image_timings"):
             self.image_timings = []
         image_flow = FlowStage(self.logger, "image_process", image_id=image_id, source=image_path.name)
@@ -544,6 +576,13 @@ class EventMissionPipeline:
                 markers=marker_ids,
             )
             stages["route"] = route.value
+            log_operator(
+                self.logger,
+                "[ROUTE] file=%s | type=%s | markers=%s",
+                image_path.name,
+                route.value,
+                marker_ids,
+            )
             if route is ImageRoute.OVERVIEW:
                 stages["overview_registration"] = "aruco_4" if is_overview else "sift_reference"
 
@@ -570,6 +609,13 @@ class EventMissionPipeline:
             self.image_timings.append(stages)
             self._queue_trace_json(image_id, "99_stages", {"stages": dict(stages)})
             self._active_image_stages = None
+            log_operator(
+                self.logger,
+                "[IMAGE] finished | file=%s | type=%s | elapsed=%.2fs",
+                image_path.name,
+                stages.get("route", "failed"),
+                stages["total_sec"],
+            )
 
     def _process_overview(self, image_id: str, image_path: Path, image, markers) -> None:
         started = time.perf_counter()

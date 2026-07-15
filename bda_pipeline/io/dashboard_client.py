@@ -9,6 +9,8 @@ from pathlib import Path
 
 import requests
 
+from bda_pipeline.core.logging_utils import log_operator
+
 
 def resolve_dashboard_json_url(url_template: str, mission_code: str) -> str:
     """Resolve the official per-mission POST endpoint without changing the UI URL."""
@@ -74,6 +76,12 @@ class DashboardClient:
                     filename,
                     response.status_code,
                     response_text,
+                )
+                log_operator(
+                    self.logger,
+                    "[SEND] %s accepted | HTTP %s",
+                    filename,
+                    response.status_code,
                 )
                 self._write_result(filename, content, True)
                 return True

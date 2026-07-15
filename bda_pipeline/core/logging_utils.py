@@ -9,6 +9,28 @@ from pathlib import Path
 from typing import Any
 
 
+OPERATOR_LOG_ATTRIBUTE = "operator_console"
+
+
+class _ConciseConsoleFilter(logging.Filter):
+    """Keep routine diagnostics in the file while showing actionable events."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return bool(getattr(record, OPERATOR_LOG_ATTRIBUTE, False)) or record.levelno >= logging.WARNING
+
+
+class _SingleLineFormatter(logging.Formatter):
+    """Avoid dumping tracebacks into the operator console."""
+
+    def formatException(self, exc_info) -> str:  # noqa: N802 - logging API name
+        return ""
+
+
+def log_operator(logger: logging.Logger, message: str, *args: Any, level: int = logging.INFO) -> None:
+    """Emit one operator-facing line and retain it in the detailed log."""
+    logger.log(level, message, *args, extra={OPERATOR_LOG_ATTRIBUTE: True})
+
+
 def log_flow(
     logger: logging.Logger,
     stage: str,
@@ -80,9 +102,16 @@ class FlowStage:
         return self.finish("failed", error=str(error), **details)
 
 
-def setup_logging(log_path: Path | None = None, debug: bool = False) -> logging.Logger:
+def setup_logging(
+    log_path: Path | None = None,
+    debug: bool = False,
+    concise_console: bool = False,
+) -> logging.Logger:
     logger = logging.getLogger("bda_pipeline")
     logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    logger.propagate = False
+    for handler in logger.handlers:
+        handler.close()
     logger.handlers.clear()
 
     formatter = logging.Formatter(
@@ -92,7 +121,11 @@ def setup_logging(log_path: Path | None = None, debug: bool = False) -> logging.
 
     stream = logging.StreamHandler()
     stream.setLevel(logging.DEBUG if debug else logging.INFO)
-    stream.setFormatter(formatter)
+    if concise_console:
+        stream.addFilter(_ConciseConsoleFilter())
+        stream.setFormatter(_SingleLineFormatter("%(message)s"))
+    else:
+        stream.setFormatter(formatter)
     logger.addHandler(stream)
 
     if log_path is not None:

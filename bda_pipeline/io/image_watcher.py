@@ -12,6 +12,7 @@ from typing import Callable
 
 from bda_pipeline.io.image_queue import ImageQueue
 from bda_pipeline.io.local_image_source import IMAGE_SUFFIXES
+from bda_pipeline.core.logging_utils import log_operator
 
 
 @dataclass(frozen=True)
@@ -137,6 +138,12 @@ class ImageWatchService:
                             self.queue.put(path, timeout=min(self.poll_sec, 0.5))
                             stats.discovered += 1
                             self.logger.info("image queued path=%s queue_size=%s", path, self.queue.qsize())
+                            log_operator(
+                                self.logger,
+                                "[QUEUE] image received | file=%s | waiting=%s",
+                                path.name,
+                                self.queue.qsize(),
+                            )
                             break
                         except Full:
                             self.logger.warning("image queue full; waiting path=%s", path)
