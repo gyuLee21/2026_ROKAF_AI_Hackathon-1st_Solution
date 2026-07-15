@@ -12,17 +12,7 @@ from bda_pipeline.core.models import MissionResult
 
 REPORT_MIN_LENGTH = 50
 REPORT_MAX_LENGTH = 100
-REPORT_TIME_PATTERN = re.compile(r"\d{4}년\s*\d{2}월\s*\d{2}일\s*\d{2}시\d{2}분")
-
-# The official PDF uses a narrative operational judgment, not a terse list.
-# Keep that style while following the authoritative status table; its 1,200 m
-# example wording conflicts with the table and slightly exceeds the 100-char cap.
-OPERATION_REPORT_CLAUSES = {
-    "사용 가능": "사용 가능하다고 판단된다",
-    "제한적 사용 가능": "제한적 사용이 가능하다고 판단된다",
-    "사용 가능 여부 검토": "사용 여부 검토가 필요하다고 판단된다",
-    "사용 불가(폐쇄)": "폐쇄가 필요하다고 판단된다",
-}
+REPORT_TIME_PATTERN = re.compile(r"\d{4}년 \d{2}월 \d{2}일 \d{2}시\d{2}분")
 
 
 def runway_status_for_length(available_length_m: float) -> tuple[str, str]:
@@ -32,12 +22,7 @@ def runway_status_for_length(available_length_m: float) -> tuple[str, str]:
         return "제한 운용", "제한적 사용 가능"
     if available_length_m >= 900:
         return "비상 운용", "사용 가능 여부 검토"
-    return "운용 불가", "사용 불가(폐쇄)"
-
-
-def operation_report_clause(operation: str) -> str:
-    """Return the official-style sentence ending for a canonical operation value."""
-    return OPERATION_REPORT_CLAUSES.get(operation, f"{operation}으로 판단된다")
+    return "운용 불가", "사용 불가능"
 
 
 def validate_report_text(report: str) -> None:
@@ -54,13 +39,12 @@ def validate_report_against_summary(report: str, summary: dict) -> None:
     """Ensure Gemini preserved every deterministic competition report value."""
     validate_report_text(report)
     data = summary.get("summary", {})
-    operation = str(data.get("runway_operation", ""))
     required_fragments = [
         str(data.get("report_time", "")),
         "폭파구",
         f"{int(data.get('runway_crater_count', 0))}개",
         str(data.get("runway_condition", "")),
-        operation_report_clause(operation),
+        str(data.get("runway_operation", "")),
     ]
     missing = [fragment for fragment in required_fragments if fragment and fragment not in report]
     available_length = int(data.get("runway_available_length_m", 0))
@@ -109,13 +93,13 @@ class ReportBuilder:
 
     @staticmethod
     def current_report_time() -> str:
-        return datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y년 %m월%d일%H시%M분")
+        return datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y년 %m월 %d일 %H시%M분")
 
     def report_time(self) -> str:
         if self._now is None:
             return self.current_report_time()
         value = self._now()
-        return value.strftime("%Y년 %m월%d일%H시%M분")
+        return value.strftime("%Y년 %m월 %d일 %H시%M분")
 
     def summarize(
         self,
@@ -136,11 +120,10 @@ class ReportBuilder:
         crater_count = int(data.get("runway_crater_count", 0))
         available_length = int(data.get("runway_available_length_m", 0))
         condition = str(data.get("runway_condition", "운용 불가"))
-        operation = str(data.get("runway_operation", "사용 불가(폐쇄)"))
+        operation = str(data.get("runway_operation", "사용 불가능"))
         report = (
-            f"{report_time} 기준, 활주로 구역에서 폭파구 {crater_count}개가 탐지됐고 "
-            f"가용 길이는 {available_length:,}미터다. 활주로는 {condition} 상태로 "
-            f"{operation_report_clause(operation)}."
+            f"{report_time} 기준, 활주로 폭파구 {crater_count}개, "
+            f"가용 길이 {available_length:,}m. 활주로 {condition}, {operation}."
         )
         validate_report_text(report)
         return report
