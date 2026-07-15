@@ -1,6 +1,30 @@
 {
   "updated_at": "2026-07-15",
   "models": {
+    "overview_fire": {
+      "task": "classify",
+      "classes": [
+        "fire1",
+        "fire2",
+        "nonfire"
+      ],
+      "path": "models/overview_fire/best.pt",
+      "size_bytes": 3201633,
+      "sha256": "f660ffbeaac67ae9ed67da3ad8b7da6dbe1888e202c0b54f58c3515b41271a63",
+      "dataset_manifest": "data/datasets/overview_fire_comparison/augmentation_manifest.json",
+      "imgsz": 512,
+      "selected_epoch": 30,
+      "selection_policy": [
+        "top1_accuracy",
+        "fire_recall",
+        "fire_f1",
+        "lowest_val_loss"
+      ],
+      "validation_accuracy_top1": 0.9666666666666667,
+      "validation_fire_recall": 1.0,
+      "validation_fire_f1": 1.0,
+      "original_only_accuracy_top1": 1.0
+    },
     "facility_building": {
       "task": "detect",
       "classes": [

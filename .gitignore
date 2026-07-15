@@ -79,6 +79,10 @@ data/datasets/**/*.cache
 models/*
 !models/.gitkeep
 !models/model_manifest.json
+!models/overview_fire/
+models/overview_fire/*
+!models/overview_fire/.gitkeep
+!models/overview_fire/best.pt
 !models/overview_damage/
 !models/overview_damage/.gitkeep
 !models/uxo/
