@@ -137,7 +137,7 @@ class ChangedJsonSender:
             elif current_inflight in {None, digest}:
                 self.pending_filenames.add(name)
         if not ok:
-            self.logger.warning("JSON remains pending after send failure: %s", name)
+            self.logger.info("JSON remains pending after send failure: %s", name)
 
     def _payload_hash(self, payload: dict) -> str:
         encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")

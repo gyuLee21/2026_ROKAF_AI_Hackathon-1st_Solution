@@ -3,7 +3,9 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from bda_pipeline.app.live_mission import StartContext, run_staged
+from unittest.mock import patch
+
+from bda_pipeline.app.live_mission import StartContext, run_staged, send_start_only
 from bda_pipeline.core.logging_utils import log_operator, setup_logging
 
 
@@ -76,6 +78,38 @@ def test_cancel_after_start_does_not_prepare_runtime(tmp_path):
 
     assert result == 0
     assert called == ["send"]
+
+
+def test_start_send_failure_is_logged_but_returns_context(tmp_path):
+    config = {
+        "mission": {"mission_code": "TEST1234"},
+        "paths": {
+            "runs": str(tmp_path / "runs"),
+            "ai_outbox": str(tmp_path / "outbox"),
+            "sent": str(tmp_path / "sent"),
+            "failed": str(tmp_path / "failed"),
+        },
+        "schema_dir": str(Path("configs/schemas").resolve()),
+        "server": {
+            "dashboard_json_url": "http://example.test/{mission_code}",
+            "timeout_sec": 1,
+            "retry_count": 1,
+            "retry_sleep_sec": 0,
+            "multipart_field": "file",
+        },
+    }
+
+    with (
+        patch("bda_pipeline.core.config_loader.load_config", return_value=config),
+        patch("bda_pipeline.io.dashboard_client.DashboardClient.send_json_file", return_value=False),
+    ):
+        context = send_start_only("unused.yaml", run_id="send_failure")
+
+    assert context.mission_code == "TEST1234"
+    assert context.start_path.is_file()
+    log_text = context.log_path.read_text(encoding="utf-8")
+    assert "start.json was not accepted" in log_text
+    assert "send failed; continuing" in log_text
 
 
 def test_concise_console_hides_detail_but_file_keeps_it(tmp_path, capsys):

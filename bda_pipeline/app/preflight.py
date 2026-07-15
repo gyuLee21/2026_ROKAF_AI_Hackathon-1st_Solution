@@ -9,6 +9,16 @@ from bda_pipeline.core.config_loader import load_all_configs
 from bda_pipeline.core.runtime_preflight import run_preflight
 
 
+def _load_dotenv() -> None:
+    """Load the same repository-local environment used by the mission runner."""
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except Exception:
+        return
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Validate configuration, JSON contracts, models, native libraries, and CUDA."
@@ -27,6 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    _load_dotenv()
     config = load_all_configs(args.config)
     if args.mission_code:
         config.setdefault("mission", {})["mission_code"] = args.mission_code

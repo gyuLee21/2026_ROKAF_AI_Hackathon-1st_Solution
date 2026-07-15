@@ -68,14 +68,23 @@ def send_start_only(
         failed_dir=Path(config["paths"]["failed"]),
         logger=logger,
     )
-    if not dashboard.send_json_file(start_path):
-        raise RuntimeError("start.json was not accepted by the dashboard server")
+    start_send_ok = dashboard.send_json_file(start_path)
+    if not start_send_ok:
+        logger.warning(
+            "[SEND] start.json was not accepted; continuing because dashboard availability "
+            "must not block local mission processing"
+        )
 
     archive_json = run_root / "json"
     archive_json.mkdir(parents=True, exist_ok=True)
     shutil.copy2(start_path, archive_json / start_path.name)
     sent_at = time.monotonic()
-    log_operator(logger, "[READY 1/2] start.json sent only | mission=%s", mission_code)
+    log_operator(
+        logger,
+        "[READY 1/2] start.json %s | mission=%s",
+        "sent" if start_send_ok else "send failed; continuing",
+        mission_code,
+    )
     return StartContext(
         run_id=current_run_id,
         mission_code=mission_code,

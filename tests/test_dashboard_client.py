@@ -1,6 +1,9 @@
 ﻿from pathlib import Path
 from unittest.mock import Mock, patch
 
+import json
+import logging
+
 from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
 from bda_pipeline.io.json_store import atomic_write_json
 
@@ -80,3 +83,48 @@ def test_dashboard_client_retries_failure(tmp_path: Path):
     with patch("bda_pipeline.io.dashboard_client.requests.post", side_effect=RuntimeError("boom")) as post:
         assert client.send_json_file(path) is False
         assert post.call_count == 2
+
+
+def test_dashboard_client_rejects_http_200_ignored_response(tmp_path: Path, caplog):
+    path = atomic_write_json(tmp_path / "start.json", {"mission_code": "TEST1234"})
+    sent_dir = tmp_path / "sent"
+    failed_dir = tmp_path / "failed"
+    response = Mock(
+        status_code=200,
+        text=json.dumps(
+            {
+                "ok": True,
+                "saved": {
+                    "ignored": True,
+                    "reason": "a different team is selected",
+                },
+            }
+        ),
+    )
+    response.raise_for_status.return_value = None
+    client = DashboardClient(
+        "http://example.test/dashboard_json",
+        dry_run=False,
+        retry_count=1,
+        sent_dir=sent_dir,
+        failed_dir=failed_dir,
+    )
+
+    caplog.set_level(logging.INFO)
+    with patch("bda_pipeline.io.dashboard_client.requests.post", return_value=response):
+        assert client.send_json_file(path) is False
+
+    assert not (sent_dir / "start.json").exists()
+    assert (failed_dir / "start.json").exists()
+    visible_failures = [record.message for record in caplog.records if record.levelno >= logging.WARNING]
+    assert visible_failures == ["[SEND] start.json failed after 1 attempts; continuing"]
+
+
+def test_dashboard_client_rejects_http_200_ok_false_response(tmp_path: Path):
+    path = atomic_write_json(tmp_path / "report.json", {"mission_code": "TEST1234"})
+    response = Mock(status_code=200, text=json.dumps({"ok": False, "message": "invalid report"}))
+    response.raise_for_status.return_value = None
+    client = DashboardClient("http://example.test/dashboard_json", dry_run=False, retry_count=1)
+
+    with patch("bda_pipeline.io.dashboard_client.requests.post", return_value=response):
+        assert client.send_json_file(path) is False

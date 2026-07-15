@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -10,6 +11,26 @@ from pathlib import Path
 import requests
 
 from bda_pipeline.core.logging_utils import log_operator
+
+
+def _dashboard_rejection_reason(response_text: str) -> str | None:
+    try:
+        payload = json.loads(response_text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+
+    saved = payload.get("saved")
+    saved_payload = saved if isinstance(saved, dict) else {}
+    if payload.get("ok") is False or payload.get("ignored") is True or saved_payload.get("ignored") is True:
+        return str(
+            payload.get("reason")
+            or saved_payload.get("reason")
+            or payload.get("message")
+            or "dashboard rejected or ignored the payload"
+        )
+    return None
 
 
 def resolve_dashboard_json_url(url_template: str, mission_code: str) -> str:
@@ -70,7 +91,11 @@ class DashboardClient:
                     timeout=self.timeout_sec,
                 )
                 response.raise_for_status()
-                response_text = str(getattr(response, "text", ""))[:500]
+                full_response_text = str(getattr(response, "text", ""))
+                rejection_reason = _dashboard_rejection_reason(full_response_text)
+                if rejection_reason is not None:
+                    raise RuntimeError(f"dashboard ignored or rejected {filename}: {rejection_reason}")
+                response_text = full_response_text[:500]
                 self.logger.info(
                     "sent %s: status=%s response=%s",
                     filename,
@@ -87,7 +112,7 @@ class DashboardClient:
                 return True
             except Exception as exc:  # requests exposes several transport errors.
                 last_error = exc
-                self.logger.warning(
+                self.logger.info(
                     "send failed for %s attempt %s/%s: %s",
                     filename,
                     attempt,
@@ -98,7 +123,12 @@ class DashboardClient:
                     time.sleep(self.retry_sleep_sec)
 
         self._write_result(filename, content, False)
-        self.logger.error("failed to send %s: %s", filename, last_error)
+        self.logger.info("failed to send %s detail=%s", filename, last_error)
+        self.logger.warning(
+            "[SEND] %s failed after %s attempts; continuing",
+            filename,
+            self.retry_count,
+        )
         return False
 
     def send_json_files(self, paths: list[Path]) -> dict[str, bool]:
