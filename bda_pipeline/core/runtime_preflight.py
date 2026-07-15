@@ -16,7 +16,11 @@ from urllib.parse import urlparse
 
 from bda_pipeline.calibration.camera_profile import load_camera_profile
 from bda_pipeline.core.models import MissionResult
-from bda_pipeline.detectors.base_detector import normalize_class_thresholds, precision_predict_kwargs
+from bda_pipeline.detectors.base_detector import (
+    inference_confidence_floor,
+    normalize_class_thresholds,
+    precision_predict_kwargs,
+)
 from bda_pipeline.io.dashboard_client import resolve_dashboard_json_url
 from bda_pipeline.reporting.json_builder import (
     JSON_FILENAMES,
@@ -208,6 +212,24 @@ def _check_configuration(
                 )
     if len(report.errors) == threshold_errors_before:
         report.checks.append("model_class_thresholds")
+
+    for name in ("facility_building", "low_alt_hazards"):
+        model_cfg = models.get(name, {})
+        try:
+            thresholds = normalize_class_thresholds(model_cfg.get("class_thresholds"))
+            final_floor = inference_confidence_floor(
+                float(model_cfg.get("conf", 0.25 if name == "facility_building" else 0.20)),
+                thresholds,
+            )
+            diagnostic_floor = float(model_cfg.get("diagnostic_conf", final_floor))
+            if not 0.0 <= diagnostic_floor <= final_floor:
+                raise ValueError(
+                    f"must be between zero and the final inference floor {final_floor}"
+                )
+        except (TypeError, ValueError) as exc:
+            report.errors.append(f"invalid diagnostic_conf for {name}: {exc}")
+    if not any("diagnostic_conf" in error for error in report.errors):
+        report.checks.append("prediction_diagnostic_thresholds")
 
     overview_model = models.get("overview_fire", {})
     overview_input_mode = str(overview_model.get("input_mode", "square_pad")).strip().lower()

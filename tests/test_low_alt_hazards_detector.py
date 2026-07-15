@@ -46,7 +46,10 @@ def test_combined_detector_accepts_six_classes_and_applies_per_class_threshold()
         logger=SimpleNamespace(warning=lambda *args: None),
     )
 
-    accepted = detector.predict_raw(np.zeros((32, 32, 3), dtype=np.uint8), "low.jpg")
+    accepted, diagnostic = detector.predict_with_diagnostics(
+        np.zeros((32, 32, 3), dtype=np.uint8),
+        "low.jpg",
+    )
 
     assert [detection.label for detection in accepted] == [
         "cluster",
@@ -55,6 +58,7 @@ def test_combined_detector_accepts_six_classes_and_applies_per_class_threshold()
         "crater_small",
         "crater_medium",
     ]
+    assert diagnostic == detections
 
 
 def test_combined_detector_warmup_delegates_to_one_sahi_engine():

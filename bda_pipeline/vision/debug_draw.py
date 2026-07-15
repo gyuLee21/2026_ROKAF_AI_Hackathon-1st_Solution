@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -31,6 +32,183 @@ def draw_detections(image: np.ndarray, detections: list[Detection], out_path: Pa
 
 def draw_homography_debug(image: np.ndarray, result: HomographyResult, out_path: Path) -> None:
     save_image(out_path, image)
+
+
+def draw_aruco_trace(image: np.ndarray, markers: list[Any], out_path: Path) -> None:
+    """Draw every detected expected ArUco marker and the selected reference point."""
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = image.copy()
+    for marker in markers:
+        points = np.asarray(marker.corners_px, dtype=np.int32).reshape((-1, 1, 2))
+        cv2.polylines(canvas, [points], True, (0, 255, 255), 4)
+        center = tuple(int(round(value)) for value in marker.center_px)
+        cv2.drawMarker(canvas, center, (255, 0, 255), cv2.MARKER_CROSS, 30, 3)
+        cv2.putText(
+            canvas,
+            f"ArUco {marker.marker_id}",
+            (center[0] + 10, max(center[1] - 10, 25)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.8,
+            (0, 0, 0),
+            4,
+        )
+        cv2.putText(
+            canvas,
+            f"ArUco {marker.marker_id}",
+            (center[0] + 10, max(center[1] - 10, 25)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.8,
+            (255, 255, 255),
+            2,
+        )
+    save_image(out_path, canvas)
+
+
+def draw_low_alt_trace(
+    image: np.ndarray,
+    records: list[dict[str, Any]],
+    header: str,
+    out_path: Path,
+) -> None:
+    """Draw diagnostic-floor detections and explain every acceptance decision."""
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = image.copy()
+    cv2.putText(canvas, header, (16, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.82, (0, 0, 0), 5)
+    cv2.putText(canvas, header, (16, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.82, (255, 255, 255), 2)
+    for index, record in enumerate(records):
+        x1, y1, x2, y2 = (int(round(v)) for v in record["bbox_xyxy"])
+        decision = str(record.get("decision", "detected"))
+        if decision == "mapped":
+            color = (0, 0, 255) if str(record.get("label", "")).startswith("crater_") else (0, 255, 0)
+        elif decision == "below_threshold":
+            color = (0, 165, 255)
+        else:
+            color = (160, 160, 160)
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), color, 3)
+        text = (
+            f"{record.get('label')} {float(record.get('confidence', 0.0)):.3f} "
+            f"{record.get('zone') or '?'} {decision}"
+        )
+        font_scale = 0.52
+        thickness = 2
+        text_size, baseline = cv2.getTextSize(
+            text,
+            cv2.FONT_HERSHEY_SIMPLEX,
+            font_scale,
+            thickness,
+        )
+        text_y = max(y1 - 8 - (index % 4) * (text_size[1] + 8), text_size[1] + 8)
+        text_x = min(max(x1, 0), max(canvas.shape[1] - text_size[0] - 6, 0))
+        cv2.rectangle(
+            canvas,
+            (text_x - 3, text_y - text_size[1] - 4),
+            (text_x + text_size[0] + 3, text_y + baseline + 3),
+            (0, 0, 0),
+            -1,
+        )
+        cv2.putText(
+            canvas,
+            text,
+            (text_x, text_y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            font_scale,
+            color,
+            thickness,
+        )
+    save_image(out_path, canvas)
+
+
+def draw_mission_map_trace(
+    bev_image: np.ndarray,
+    zone_mapper: Any,
+    state: Any,
+    out_path: Path,
+    geo: Any | None = None,
+    source_image_shape: tuple[int, int] | None = None,
+    title: str = "",
+) -> None:
+    """Draw zone geometry, current-image footprint, and accumulated mission state."""
+    try:
+        import cv2
+    except Exception:
+        return
+    canvas = bev_image.copy()
+    map_state = getattr(state, "map_state", None)
+    scale = float(getattr(map_state, "scale_px_per_cm", 1.0) or 1.0)
+    zone_colors = {
+        "RW-": (255, 180, 0),
+        "TW-": (255, 255, 0),
+        "FA-": (255, 0, 255),
+    }
+    for zones in zone_mapper.zones.values():
+        for zone, polygon in zones.items():
+            points = np.asarray(
+                [[int(round(x * scale)), int(round(y * scale))] for x, y in polygon],
+                dtype=np.int32,
+            ).reshape((-1, 1, 2))
+            color = next((value for prefix, value in zone_colors.items() if zone.startswith(prefix)), (200, 200, 200))
+            cv2.polylines(canvas, [points], True, color, 3)
+            cx, cy = zone_mapper.zone_center(zone)
+            cv2.putText(
+                canvas,
+                zone,
+                (int(cx * scale) - 35, int(cy * scale)),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.58,
+                color,
+                2,
+            )
+
+    if geo is not None and getattr(geo, "h_low_to_bev_px", None) is not None and source_image_shape:
+        h, w = source_image_shape
+        corners = np.asarray([[[0, 0], [w, 0], [w, h], [0, h]]], dtype=np.float32)
+        matrix = np.asarray(geo.h_low_to_bev_px, dtype=np.float64)
+        footprint = cv2.perspectiveTransform(corners, matrix)[0].astype(np.int32).reshape((-1, 1, 2))
+        cv2.polylines(canvas, [footprint], True, (255, 255, 255), 6)
+        cv2.putText(
+            canvas,
+            "current image footprint",
+            tuple(int(v) for v in footprint[0, 0]),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.72,
+            (255, 255, 255),
+            3,
+        )
+
+    for crater in getattr(state, "craters", []):
+        if crater.center_world is None:
+            continue
+        px = tuple(int(round(value * scale)) for value in crater.center_world)
+        cv2.circle(canvas, px, 26, (0, 0, 255), -1)
+        cv2.putText(canvas, f"crater {crater.size} {crater.zone}", (px[0] + 30, px[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.66, (0, 0, 255), 3)
+    for cluster in getattr(state, "uxo_clusters", []):
+        px = tuple(int(round(value * scale)) for value in cluster.center_world_cm)
+        cv2.drawMarker(canvas, px, (0, 255, 0), cv2.MARKER_TILTED_CROSS, 42, 6)
+        cv2.putText(canvas, f"{cluster.uxo_type} {cluster.zone}", (px[0] + 28, px[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.66, (0, 255, 0), 3)
+    for facility in getattr(state, "facilities", []):
+        if not facility.zone:
+            continue
+        cx, cy = zone_mapper.zone_center(facility.zone)
+        px = (int(round(cx * scale)), int(round(cy * scale)))
+        color = (0, 0, 255) if facility.status in {"fire", "destroy"} else (0, 255, 0)
+        cv2.circle(canvas, px, 22, color, -1)
+        cv2.putText(canvas, f"{facility.zone} {facility.status}", (px[0] + 26, px[1]), cv2.FONT_HERSHEY_SIMPLEX, 0.66, color, 3)
+
+    header = title or "mission map state"
+    summary = (
+        f"{header} | crater={len(getattr(state, 'craters', []))} "
+        f"uxo={len(getattr(state, 'uxo_clusters', []))} "
+        f"runway={getattr(state, 'runway_available_length_m', None)}m"
+    )
+    cv2.putText(canvas, summary, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 0, 0), 6)
+    cv2.putText(canvas, summary, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (255, 255, 255), 3)
+    save_image(out_path, canvas)
 
 
 def draw_overview_fire_classifications(
@@ -133,16 +311,28 @@ def draw_facility_closeup_selection(
         (255, 0, 255),
         2,
     )
-    for candidate in result.building_candidates:
+    displayed_candidates = (
+        result.building_diagnostic_candidates
+        if result.building_diagnostic_candidates
+        else result.building_candidates
+    )
+    accepted_keys = {
+        (candidate.bbox_xyxy, round(float(candidate.confidence), 6))
+        for candidate in result.building_candidates
+    }
+    for candidate in displayed_candidates:
         x1, y1, x2, y2 = (int(round(value)) for value in candidate.bbox_xyxy)
-        cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 255, 255), 2)
+        accepted = (candidate.bbox_xyxy, round(float(candidate.confidence), 6)) in accepted_keys
+        candidate_color = (0, 255, 255) if accepted else (0, 165, 255)
+        decision = "accepted" if accepted else "below-threshold"
+        cv2.rectangle(canvas, (x1, y1), (x2, y2), candidate_color, 2)
         cv2.putText(
             canvas,
-            f"building {candidate.confidence:.2f}",
+            f"building {candidate.confidence:.3f} {decision}",
             (x1, max(y1 - 6, 0)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.55,
-            (0, 0, 0),
+            candidate_color,
             2,
         )
     if result.selected_bbox is not None:

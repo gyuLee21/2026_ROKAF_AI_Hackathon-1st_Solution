@@ -182,12 +182,16 @@ class FacilityCloseupResult:
     timings: dict[str, float] = field(default_factory=dict)
     classification_padding: tuple[int, int, int, int] = (0, 0, 0, 0)
     classification_crop: Any | None = field(default=None, repr=False, compare=False)
+    building_diagnostic_candidates: list[RawDetection] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "image_name": self.image_name,
             "target": self.target.to_dict(),
             "building_candidates": [candidate.to_dict() for candidate in self.building_candidates],
+            "building_diagnostic_candidates": [
+                candidate.to_dict() for candidate in self.building_diagnostic_candidates
+            ],
             "selected_bbox": self.selected_bbox,
             "crop_bbox": self.crop_bbox,
             "fallback_used": self.fallback_used,

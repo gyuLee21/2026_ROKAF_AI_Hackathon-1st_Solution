@@ -28,6 +28,8 @@ models:
     path: "models/facility_building/best.pt"
     imgsz: 640
     conf: 0.25
+    # Keep near-threshold boxes in the run trace without changing final scoring.
+    diagnostic_conf: 0.10
     device: "cuda"
     precision: "fp16"
     class_thresholds:
@@ -46,6 +48,9 @@ models:
     path: "models/low_alt_hazards/best.pt"
     imgsz: 1024
     conf: 0.20
+    # SAHI runs down to this floor for trace diagnostics; class_thresholds below
+    # still decide which detections enter mission state and JSON.
+    diagnostic_conf: 0.10
     device: "cuda"
     precision: "fp16"
     class_thresholds:

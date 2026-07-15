@@ -105,6 +105,7 @@ def make_facility_building_detector(
         device=str(model_cfg.get("device", "cuda")),
         precision=str(model_cfg.get("precision", "fp32")),
         class_thresholds=model_cfg.get("class_thresholds"),
+        diagnostic_conf=float(model_cfg.get("diagnostic_conf", model_cfg.get("conf", 0.25))),
         dummy_if_missing=bool(config.get("pipeline", {}).get("dummy_if_model_missing", False)),
         logger=logger,
     )

@@ -17,6 +17,9 @@ class RunArchive:
         self.input_dir = self.root / "input"
         self.warped_dir = self.root / "warped"
         self.debug_dir = self.root / "debug"
+        # Created lazily only for operational-model event runs. The explicit
+        # dummy dry-run must not look like a real inference trace.
+        self.trace_dir = self.root / "trace"
         self.json_dir = self.root / "json"
         self.logs_dir = self.root / "logs"
         for path in [

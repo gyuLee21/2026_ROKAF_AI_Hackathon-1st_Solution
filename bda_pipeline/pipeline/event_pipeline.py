@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from bda_pipeline.core.event_models import FacilityCloseupTarget, GeoMatchResult, RawDetection, UxoObservation
 from bda_pipeline.core.exceptions import InitialOverviewRequiredError
+from bda_pipeline.core.logging_utils import FlowStage, log_flow
 from bda_pipeline.core.models import Detection
 from bda_pipeline.core.mission_state import (
     CRATER_CHANGED_JSONS,
@@ -55,8 +57,11 @@ from bda_pipeline.vision.aruco_homography import (
     detect_expected_markers,
 )
 from bda_pipeline.vision.debug_draw import (
+    draw_aruco_trace,
     draw_facility_closeup_selection,
     draw_homography_debug,
+    draw_low_alt_trace,
+    draw_mission_map_trace,
     draw_overview_damage_classifications,
     draw_overview_fire_classifications,
 )
@@ -98,6 +103,19 @@ class EventMissionPipeline:
         self.event_cfg = config.get("event_pipeline", {})
         self.save_debug_images = bool(config.get("pipeline", {}).get("save_debug_images", False))
         self.save_input_images = bool(config.get("pipeline", {}).get("save_input_images", True))
+        self.dummy_mode = bool(config.get("pipeline", {}).get("dummy_if_model_missing", False))
+        self.save_run_trace = (
+            bool(config.get("pipeline", {}).get("save_run_trace", True))
+            and not self.dummy_mode
+        )
+        if self.save_run_trace:
+            self.archive.trace_dir.mkdir(parents=True, exist_ok=True)
+            log_flow(
+                logger,
+                "trace_archive",
+                "ready",
+                path=self.archive.trace_dir,
+            )
         self.preprocessor = ImagePreprocessor(self.event_cfg.get("preprocessing", {}), logger=logger)
         self.artifact_writer = AsyncArtifactWriter(logger)
         self.zone_mapper = ZoneMapper(
@@ -194,6 +212,7 @@ class EventMissionPipeline:
         self._latest_report_requested = 0
         self._mission_clock_started: float | None = None
         self._overview_fire_observed = False
+        self._map_bev_image = None
         self._preload_reference_overview()
 
     def run(self, source: str, max_images: int, latest_only: bool, watch: bool = False, poll_sec: float = 2.0) -> int:
@@ -204,7 +223,11 @@ class EventMissionPipeline:
         uploads_flushed = True
         mission_incomplete = False
         try:
-            dummy_mode = bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False))
+            dummy_mode = getattr(
+                self,
+                "dummy_mode",
+                bool(self.config.get("pipeline", {}).get("dummy_if_model_missing", False)),
+            )
             if not dummy_mode:
                 self._preload_models()
             else:
@@ -215,21 +238,36 @@ class EventMissionPipeline:
                 prepared_source = self._prepare_watch_source(source)
             mission_clock_started = time.monotonic()
             self._mission_clock_started = mission_clock_started
-            self.changed_sender.send_start_once()
+            start_stage = FlowStage(self.logger, "start_json")
+            try:
+                self.changed_sender.send_start_once()
+            except Exception as exc:
+                start_stage.fail(exc)
+                raise
+            start_stage.finish(send=not self.dry_run)
             if not self.dry_run and "start.json" in self.changed_sender.pending_filenames:
                 raise RuntimeError("start.json was not accepted by the dashboard server")
             mission_started = True
             if watch:
-                self._watch(
-                    source,
-                    max_images,
-                    latest_only,
-                    poll_sec,
-                    prepared_source,
-                    self._processing_deadline(mission_clock_started),
-                )
+                watch_stage = FlowStage(self.logger, "image_watch", source=source)
+                try:
+                    self._watch(
+                        source,
+                        max_images,
+                        latest_only,
+                        poll_sec,
+                        prepared_source,
+                        self._processing_deadline(mission_clock_started),
+                    )
+                except Exception as exc:
+                    watch_stage.fail(exc)
+                    raise
+                watch_stage.finish(processed=self.processed_count)
             else:
-                for path in self._collect_once(source, max_images, latest_only):
+                collection_stage = FlowStage(self.logger, "image_collection", source=source)
+                paths = self._collect_once(source, max_images, latest_only)
+                collection_stage.finish(count=len(paths))
+                for path in paths:
                     self._dispatch_image(path)
         finally:
             report_flushed = self._finalize_async_report()
@@ -254,10 +292,18 @@ class EventMissionPipeline:
             artifact_writer = getattr(self, "artifact_writer", None)
             artifact_flushed = True
             if artifact_writer is not None:
+                artifact_stage = FlowStage(
+                    self.logger,
+                    "artifact_flush",
+                    pending=getattr(artifact_writer, "_queue", None).unfinished_tasks
+                    if getattr(artifact_writer, "_queue", None) is not None
+                    else None,
+                )
                 artifact_flushed = artifact_writer.flush(
                     float(self.config.get("pipeline", {}).get("artifact_flush_timeout_sec", 3.0))
                 )
                 artifact_writer.close()
+                artifact_stage.finish(flushed=artifact_flushed)
             self.timings["artifacts_flushed"] = artifact_flushed
             self.timings["total_time"] = time.perf_counter() - started
             if mission_clock_started is not None:
@@ -315,9 +361,13 @@ class EventMissionPipeline:
             ("facility_condition", self.facility_closeup_detector.condition_classifier),
         )
         for name, detector in detectors:
-            model_started = time.perf_counter()
-            detector.warmup()
-            self.timings[f"model_preload_{name}_time"] = time.perf_counter() - model_started
+            stage = FlowStage(self.logger, "model_preload", model=name)
+            try:
+                detector.warmup()
+            except Exception as exc:
+                stage.fail(exc, model=name)
+                raise
+            self.timings[f"model_preload_{name}_time"] = stage.finish(model=name)
             snapshot = self._gpu_memory_snapshot()
             for metric, value in snapshot.items():
                 self.timings[f"model_preload_{name}_{metric}"] = value
@@ -370,72 +420,112 @@ class EventMissionPipeline:
         image_started = time.perf_counter()
         image_id = self._make_image_id(image_path)
         self.processed_count += 1
-        mission_clock = getattr(self, "_mission_clock_started", None)
-        if mission_clock is not None and "first_image_elapsed_sec" not in self.timings:
-            self.timings["first_image_elapsed_sec"] = time.monotonic() - mission_clock
+        if not hasattr(self, "image_timings"):
+            self.image_timings = []
+        image_flow = FlowStage(self.logger, "image_process", image_id=image_id, source=image_path.name)
         stages: dict[str, Any] = {"image_id": image_id, "source": str(image_path)}
-        stage_started = time.perf_counter()
-        image = load_image(image_path)
-        stages["decode_sec"] = time.perf_counter() - stage_started
-        stage_started = time.perf_counter()
-        if getattr(self, "save_input_images", True):
-            writer = getattr(self, "artifact_writer", None)
-            if writer is None:
-                self.archive.copy_input(image_path)
-            else:
-                writer.submit_copy(image_path, self.archive.input_dir / image_path.name)
-        stages["archive_queue_sec"] = time.perf_counter() - stage_started
-        stage_started = time.perf_counter()
-        preprocessor = getattr(self, "preprocessor", None)
-        image = (
-            preprocessor.process(image)
-            if preprocessor is not None
-            else undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
-        )
-        stages["undistort_sec"] = time.perf_counter() - stage_started
-        stage_started = time.perf_counter()
-        overview_cfg = self.event_cfg.get("overview", {})
-        full_marker_count = int(overview_cfg.get("min_expected_markers", 4))
-        marker_requirement = (
-            recovery_min_expected_markers(self.config)
-            if self.state.has_valid_map() and recovery_enabled(self.config)
-            else full_marker_count
-        )
-        markers = detect_expected_markers(
-            image,
-            self.aruco_estimator,
-            self.overview_builder.expected_aruco_ids,
-            minimum_expected=marker_requirement,
-        )
-        stages["aruco_sec"] = time.perf_counter() - stage_started
-        self.logger.info("image_id=%s markers=%s", image_id, sorted(m.marker_id for m in markers))
-        is_overview = self.overview_builder.is_overview(markers)
-        is_recovered_overview = (
-            self.state.has_valid_map()
-            and not is_overview
-            and is_recoverable_overview(
-                markers,
-                self.overview_builder.expected_aruco_ids,
-                self.config,
-            )
-        )
-        if not self.state.has_valid_map() and not is_overview:
-            raise InitialOverviewRequiredError(
-                f"initial overview required before other images: image_id={image_id}"
-            )
-        route = self.image_router.route(
-            is_overview=is_overview or is_recovered_overview,
-            facility_closeup_pending=self.state.pending_facility_closeup is not None,
-        )
-        self.logger.info("image_id=%s route=%s", image_id, route.value)
-        stages["route"] = route.value
-        if route is ImageRoute.OVERVIEW:
-            stages["overview_registration"] = (
-                "aruco_4" if is_overview else "sift_reference"
-            )
-        stage_started = time.perf_counter()
         self._active_image_stages = stages
         try:
+            mission_clock = getattr(self, "_mission_clock_started", None)
+            if mission_clock is not None and "first_image_elapsed_sec" not in self.timings:
+                self.timings["first_image_elapsed_sec"] = time.monotonic() - mission_clock
+            self._queue_trace_copy(image_id, "00_raw", image_path)
+
+            decode_stage = FlowStage(self.logger, "image_decode", image_id=image_id)
+            try:
+                image = load_image(image_path)
+            except Exception as exc:
+                decode_stage.fail(exc)
+                raise
+            stages["decode_sec"] = decode_stage.finish(shape=f"{image.shape[1]}x{image.shape[0]}")
+
+            archive_stage = FlowStage(self.logger, "input_archive", image_id=image_id)
+            if getattr(self, "save_input_images", True):
+                writer = getattr(self, "artifact_writer", None)
+                if writer is None:
+                    self.archive.copy_input(image_path)
+                else:
+                    writer.submit_copy(image_path, self.archive.input_dir / image_path.name)
+            stages["archive_queue_sec"] = archive_stage.finish()
+
+            preprocess_stage = FlowStage(self.logger, "preprocess", image_id=image_id)
+            preprocessor = getattr(self, "preprocessor", None)
+            try:
+                image = (
+                    preprocessor.process(image)
+                    if preprocessor is not None
+                    else undistort_if_configured(image, self.event_cfg.get("preprocessing", {}), logger=self.logger)
+                )
+            except Exception as exc:
+                preprocess_stage.fail(exc)
+                raise
+            stages["undistort_sec"] = preprocess_stage.finish()
+            self._queue_trace_artifact(
+                f"{image_id}:preprocessed",
+                save_image,
+                self._trace_path(image_id, "01_preprocessed"),
+                image,
+            )
+
+            aruco_stage = FlowStage(self.logger, "aruco_detect", image_id=image_id)
+            overview_cfg = self.event_cfg.get("overview", {})
+            full_marker_count = int(overview_cfg.get("min_expected_markers", 4))
+            marker_requirement = (
+                recovery_min_expected_markers(self.config)
+                if self.state.has_valid_map() and recovery_enabled(self.config)
+                else full_marker_count
+            )
+            try:
+                markers = detect_expected_markers(
+                    image,
+                    self.aruco_estimator,
+                    self.overview_builder.expected_aruco_ids,
+                    minimum_expected=marker_requirement,
+                )
+            except Exception as exc:
+                aruco_stage.fail(exc)
+                raise
+            marker_ids = sorted(marker.marker_id for marker in markers)
+            stages["aruco_sec"] = aruco_stage.finish(markers=marker_ids)
+            self._queue_trace_artifact(
+                f"{image_id}:aruco",
+                draw_aruco_trace,
+                image,
+                markers,
+                self._trace_path(image_id, "02_aruco"),
+            )
+
+            is_overview = self.overview_builder.is_overview(markers)
+            is_recovered_overview = (
+                self.state.has_valid_map()
+                and not is_overview
+                and is_recoverable_overview(
+                    markers,
+                    self.overview_builder.expected_aruco_ids,
+                    self.config,
+                )
+            )
+            if not self.state.has_valid_map() and not is_overview:
+                raise InitialOverviewRequiredError(
+                    f"initial overview required before other images: image_id={image_id}"
+                )
+            route = self.image_router.route(
+                is_overview=is_overview or is_recovered_overview,
+                facility_closeup_pending=self.state.pending_facility_closeup is not None,
+            )
+            log_flow(
+                self.logger,
+                "route",
+                "selected",
+                image_id=image_id,
+                route=route.value,
+                markers=marker_ids,
+            )
+            stages["route"] = route.value
+            if route is ImageRoute.OVERVIEW:
+                stages["overview_registration"] = "aruco_4" if is_overview else "sift_reference"
+
+            route_stage = FlowStage(self.logger, f"route_{route.value}", image_id=image_id)
             if route is ImageRoute.OVERVIEW:
                 self._process_overview(image_id, image_path, image, markers)
             elif route is ImageRoute.FACILITY_CLOSEUP:
@@ -444,10 +534,19 @@ class EventMissionPipeline:
                     self._process_facility_closeup(image_id, image_path, image, target)
             else:
                 self._process_low_alt(image_id, image_path, image)
+            stages["route_processing_sec"] = route_stage.finish()
+        except Exception as exc:
+            route_stage = locals().get("route_stage")
+            if isinstance(route_stage, FlowStage):
+                route_stage.fail(exc)
+            image_flow.fail(exc)
+            raise
+        else:
+            image_flow.finish(route=stages.get("route"))
         finally:
-            stages["route_processing_sec"] = time.perf_counter() - stage_started
             stages["total_sec"] = time.perf_counter() - image_started
             self.image_timings.append(stages)
+            self._queue_trace_json(image_id, "99_stages", {"stages": dict(stages)})
             self._active_image_stages = None
 
     def _process_overview(self, image_id: str, image_path: Path, image, markers) -> None:
@@ -459,11 +558,12 @@ class EventMissionPipeline:
         initial_fire_observation = not getattr(self, "_overview_fire_observed", False)
         feature_executor: ThreadPoolExecutor | None = None
         feature_future = None
+        feature_stage: FlowStage | None = None
         candidate_overview = None
         overview_result = None
         try:
             if reference_updated:
-                bev_started = time.perf_counter()
+                bev_stage = FlowStage(self.logger, "overview_homography_bev", image_id=image_id)
                 candidate_overview, bev = self.overview_builder.build(
                     image_id=image_id,
                     image=image,
@@ -471,7 +571,12 @@ class EventMissionPipeline:
                     out_dir=self.archive.warped_dir,
                     map_version=self.state.map_version + 1,
                 )
-                self._record_active_stage("bev_build_sec", time.perf_counter() - bev_started)
+                self._record_active_stage(
+                    "bev_build_sec",
+                    bev_stage.finish(
+                        map_version=getattr(candidate_overview, "map_version", None),
+                    ),
+                )
                 if candidate_overview is None or bev is None:
                     self.logger.warning("initial overview failed image_id=%s", image_id)
                     return
@@ -479,6 +584,7 @@ class EventMissionPipeline:
                 # Build both from the same immutable BEV and wait before the map
                 # becomes authoritative.
                 feature_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-sift")
+                feature_stage = FlowStage(self.logger, "overview_map_sift", image_id=image_id)
                 feature_future = feature_executor.submit(
                     self._build_map_features_timed,
                     bev,
@@ -503,11 +609,12 @@ class EventMissionPipeline:
                     self.logger.warning("overview observation BEV warp failed image_id=%s", image_id)
                     return
                 self._save_overview_observation_debug(image_id, image_homography)
+
                 assert self.state.map_state is not None
                 detection_map = self.state.map_state
             else:
                 assert self.state.map_state is not None
-                recovery_started = time.perf_counter()
+                recovery_stage = FlowStage(self.logger, "overview_sift_recovery", image_id=image_id)
                 match, detection_image = recover_overview_bev(
                     image_id,
                     image,
@@ -517,7 +624,7 @@ class EventMissionPipeline:
                 )
                 self._record_active_stage(
                     "overview_sift_recovery_sec",
-                    time.perf_counter() - recovery_started,
+                    recovery_stage.finish(ok=detection_image is not None, reason=match.reason),
                 )
                 if detection_image is None:
                     self.logger.warning(
@@ -535,6 +642,13 @@ class EventMissionPipeline:
                 detection_map = self.state.map_state
                 self._save_overview_observation_debug(image_id, image_homography)
 
+            self._queue_trace_artifact(
+                f"{image_id}:overview_bev",
+                save_image,
+                self._trace_path(image_id, "10_overview_bev"),
+                detection_image,
+            )
+
             self._queue_debug_artifact(
                 f"{image_id}:overview_homography",
                 draw_homography_debug,
@@ -543,10 +657,19 @@ class EventMissionPipeline:
                 self.archive.debug_dir / f"{image_id}_overview_homography.jpg",
             )
 
-            overview_result = self.overview_fire_classifier.predict(
-                detection_image,
-                image_path.name,
-                detection_map,
+            fire_stage = FlowStage(self.logger, "overview_fire_classification", image_id=image_id)
+            try:
+                overview_result = self.overview_fire_classifier.predict(
+                    detection_image,
+                    image_path.name,
+                    detection_map,
+                )
+            except Exception as exc:
+                fire_stage.fail(exc)
+                raise
+            fire_stage.finish(
+                complete=overview_result.complete,
+                uncertain=overview_result.uncertain_zones,
             )
             for timing_name, elapsed in overview_result.timings.items():
                 self._record_active_stage(timing_name, elapsed)
@@ -557,6 +680,13 @@ class EventMissionPipeline:
                 overview_result,
                 self.archive.debug_dir / f"{image_id}_overview_fire_classifications.jpg",
             )
+            self._queue_trace_artifact(
+                f"{image_id}:overview_fire_classifications",
+                draw_overview_fire_classifications,
+                detection_image,
+                overview_result,
+                self._trace_path(image_id, "20_overview_fire_predictions"),
+            )
             for crop in overview_result.crops:
                 self._queue_debug_artifact(
                     f"{image_id}:overview_fire_crop:{crop.zone}",
@@ -564,12 +694,30 @@ class EventMissionPipeline:
                     self.archive.debug_dir / f"{image_id}_{crop.zone}_overview_fire_crop.jpg",
                     crop.image,
                 )
+                prediction = crop.classification
+                label = prediction.label if prediction is not None else "no_result"
+                confidence = prediction.confidence if prediction is not None else 0.0
+                self._queue_trace_artifact(
+                    f"{image_id}:overview_crop:{crop.zone}",
+                    save_image,
+                    self._trace_path(
+                        image_id,
+                        f"30_{crop.zone}_crop_{label}_{confidence:.3f}",
+                    ),
+                    crop.image,
+                )
             self._save_overview_fire_debug(image_id, overview_result)
-            damage_result = self.overview_damage_classifier.predict_crops(
-                overview_result.crops,
-                image_path.name,
-                detection_map,
-            )
+            damage_stage = FlowStage(self.logger, "overview_damage_classification", image_id=image_id)
+            try:
+                damage_result = self.overview_damage_classifier.predict_crops(
+                    overview_result.crops,
+                    image_path.name,
+                    detection_map,
+                )
+            except Exception as exc:
+                damage_stage.fail(exc)
+                raise
+            damage_stage.finish(uncertain=damage_result.uncertain_zones)
             for timing_name, elapsed in damage_result.timings.items():
                 self._record_active_stage(timing_name, elapsed)
             self._queue_debug_artifact(
@@ -580,8 +728,31 @@ class EventMissionPipeline:
                 damage_result,
                 self.archive.debug_dir / f"{image_id}_overview_damage_classifications.jpg",
             )
+            self._queue_trace_artifact(
+                f"{image_id}:overview_damage_classifications",
+                draw_overview_damage_classifications,
+                detection_image,
+                overview_result,
+                damage_result,
+                self._trace_path(image_id, "21_overview_damage_predictions"),
+            )
+            self._queue_trace_json(
+                image_id,
+                "22_overview_predictions",
+                {
+                    "image_id": image_id,
+                    "homography": image_homography.to_dict(),
+                    "fire": overview_result.to_dict(),
+                    "damage": damage_result.to_dict(),
+                },
+            )
             self._save_overview_damage_debug(image_id, damage_result)
             if initial_fire_observation and not overview_result.complete:
+                self._save_map_trace(
+                    image_id,
+                    "90_final_map",
+                    title="overview rejected: uncertain fire",
+                )
                 self.logger.warning(
                     "initial current overview rejected: uncertain fire zones=%s image_id=%s",
                     overview_result.uncertain_zones,
@@ -590,6 +761,10 @@ class EventMissionPipeline:
                 return
             if feature_future is not None:
                 candidate_cache, feature_elapsed = feature_future.result()
+                if feature_stage is not None:
+                    feature_stage.finish(
+                        features=getattr(candidate_cache, "feature_count", 0),
+                    )
                 self._record_active_stage("map_sift_sec", feature_elapsed)
                 if candidate_cache is None:
                     self.logger.warning(
@@ -600,6 +775,7 @@ class EventMissionPipeline:
                 self.map_feature_cache = candidate_cache
                 assert candidate_overview is not None
                 self.state.update_map(candidate_overview)
+                self._map_bev_image = bev
                 self._save_overview_debug(image_id, candidate_overview)
         finally:
             if feature_executor is not None:
@@ -607,13 +783,18 @@ class EventMissionPipeline:
 
         assert overview_result is not None
         facility_results = [*overview_result.detections, *damage_result.detections]
+        state_stage = FlowStage(self.logger, "overview_state_merge", image_id=image_id)
         changed = self.state.update_overview_classifications(facility_results)
         self._overview_fire_observed = True
         if initial_fire_observation:
             changed |= FACILITY_CHANGED_JSONS
+        state_stage.finish(changed=sorted(changed))
+        self._save_map_trace(image_id, "90_final_map", title="overview state")
         # Queue scoring-critical deterministic JSON immediately. Gemini report
         # generation may take tens of seconds and must not delay these files.
+        json_stage = FlowStage(self.logger, "json_update", image_id=image_id, files=sorted(changed))
         self.changed_sender.send_changed(changed)
+        json_stage.finish(files=sorted(changed))
         if self.state.low_alt_hazards_observed and changed and self._refresh_report_if_changed(force=True):
             self.changed_sender.send_changed({"report.json"})
         self.timings["last_overview_time"] = time.perf_counter() - started
@@ -649,19 +830,44 @@ class EventMissionPipeline:
         if not path.is_file():
             raise FileNotFoundError(f"overview reference image not found: {path}")
 
-        started = time.perf_counter()
-        image = self.preprocessor.process(load_image(path))
+        reference_id = "0000_reference"
+        preload_stage = FlowStage(self.logger, "reference_preload", image_id=reference_id, source=path.name)
+        self._queue_trace_copy(reference_id, "00_raw", path)
+        load_stage = FlowStage(self.logger, "reference_decode_preprocess", image_id=reference_id)
+        try:
+            image = self.preprocessor.process(load_image(path))
+        except Exception as exc:
+            load_stage.fail(exc)
+            preload_stage.fail(exc)
+            raise
+        load_stage.finish()
+        self._queue_trace_artifact(
+            f"{reference_id}:preprocessed",
+            save_image,
+            self._trace_path(reference_id, "01_preprocessed"),
+            image,
+        )
+        aruco_stage = FlowStage(self.logger, "reference_aruco", image_id=reference_id)
         markers = detect_expected_markers(
             image,
             self.aruco_estimator,
             self.overview_builder.expected_aruco_ids,
             minimum_expected=self.overview_builder.min_expected_markers,
         )
+        aruco_stage.finish(markers=sorted(marker.marker_id for marker in markers))
+        self._queue_trace_artifact(
+            f"{reference_id}:aruco",
+            draw_aruco_trace,
+            image,
+            markers,
+            self._trace_path(reference_id, "02_aruco"),
+        )
         if not self.overview_builder.is_overview(markers):
             raise RuntimeError(
                 "permanent overview reference requires all expected ArUco markers: "
                 f"path={path}, detected={sorted(marker.marker_id for marker in markers)}"
             )
+        bev_stage = FlowStage(self.logger, "reference_homography_bev", image_id=reference_id)
         map_state, bev = self.overview_builder.build(
             image_id=f"preloaded_reference_{path.stem}",
             image=image,
@@ -669,15 +875,38 @@ class EventMissionPipeline:
             out_dir=self.archive.warped_dir,
             map_version=1,
         )
+        bev_stage.finish()
         if map_state is None or bev is None:
             raise RuntimeError(f"failed to build permanent overview reference: {path}")
+        self._queue_trace_artifact(
+            f"{reference_id}:bev",
+            save_image,
+            self._trace_path(reference_id, "10_bev"),
+            bev,
+        )
+        sift_stage = FlowStage(self.logger, "reference_sift", image_id=reference_id)
         features = self.map_feature_builder.build(bev, map_state.map_version)
+        sift_stage.finish(features=getattr(features, "feature_count", 0))
         if features is None:
             raise RuntimeError(f"permanent overview reference has no SIFT features: {path}")
         self.state.update_map(map_state)
         self.map_feature_cache = features
-        self.timings["reference_preload_sec"] = time.perf_counter() - started
+        self._map_bev_image = bev
+        self.timings["reference_preload_sec"] = preload_stage.finish(
+            markers=sorted(marker.marker_id for marker in markers),
+            features=features.feature_count,
+        )
         self.timings["reference_image"] = str(path)
+        self._queue_trace_json(
+            reference_id,
+            "20_reference_map",
+            {
+                "source": str(path),
+                "map": map_state.to_dict(),
+                "feature_count": features.feature_count,
+            },
+        )
+        self._save_map_trace(reference_id, "90_final_map", title="preloaded reference")
         self._save_overview_debug(map_state.source_image_id, map_state)
         self.logger.info(
             "permanent overview reference loaded path=%s markers=%s features=%s time=%.3fs",
@@ -762,26 +991,88 @@ class EventMissionPipeline:
         started = time.perf_counter()
         if not self.state.has_valid_map() or self.state.map_state is None or self.map_feature_cache is None:
             self.state.add_pending_low_alt(image_path)
+            self._save_low_alt_trace(
+                image_id,
+                image,
+                None,
+                [],
+                [],
+                outcome="pending_no_map",
+                center_zone=None,
+            )
             self.logger.warning("low-alt pending image_id=%s reason=no_valid_overview_map", image_id)
             return
 
-        registration_started = time.perf_counter()
-        geo = self.registrar.estimate(image_id, image, self.map_feature_cache, self.state.map_state)
-        self._record_active_stage("registration_sec", time.perf_counter() - registration_started)
+        registration_stage = FlowStage(self.logger, "low_alt_registration", image_id=image_id)
+        try:
+            geo = self.registrar.estimate(image_id, image, self.map_feature_cache, self.state.map_state)
+        except Exception as exc:
+            registration_stage.fail(exc)
+            raise
+        self._record_active_stage(
+            "registration_sec",
+            registration_stage.finish(
+                ok=geo.ok,
+                reason=geo.reason,
+                inliers=geo.inlier_count,
+                reprojection_error=geo.reprojection_error,
+            ),
+        )
         if not geo.ok:
             self._save_low_alt_debug(image_id, geo, [], [], [], 0, 0)
+            self._save_low_alt_trace(
+                image_id,
+                image,
+                geo,
+                [],
+                [],
+                outcome=f"geo_failed:{geo.reason}",
+                center_zone=None,
+            )
+            self._save_map_trace(
+                image_id,
+                "90_final_map",
+                geo=geo,
+                source_image_shape=image.shape[:2],
+                title=f"geo failed: {geo.reason}",
+            )
             self.logger.warning("low-alt geo failed image_id=%s reason=%s", image_id, geo.reason)
             self.timings["last_low_alt_time"] = time.perf_counter() - started
             return
 
         position = self._image_center_position(image, geo)
         if position is None:
+            self._save_low_alt_trace(
+                image_id,
+                image,
+                geo,
+                [],
+                [],
+                outcome="missing_world_transform",
+                center_zone=None,
+            )
             self.logger.warning("low-alt missing world transform image_id=%s", image_id)
             return
         world, zone = position
         if zone is not None and zone.startswith("FA-"):
             target = self.state.arm_facility_closeup(zone, world, image_id)
             self._save_facility_target_debug(image_id, geo, target)
+            self._save_low_alt_trace(
+                image_id,
+                image,
+                geo,
+                [],
+                [],
+                outcome="facility_closeup_armed",
+                center_zone=zone,
+            )
+            self._save_map_trace(
+                image_id,
+                "90_final_map",
+                geo=geo,
+                source_image_shape=image.shape[:2],
+                title=f"facility target {zone}",
+            )
             self.timings["last_low_alt_time"] = time.perf_counter() - started
             self.logger.info(
                 "facility position confirmed image_id=%s zone=%s; next non-overview image is close-up",
@@ -791,23 +1082,60 @@ class EventMissionPipeline:
             return
         if zone is None or not zone.startswith(("RW-", "TW-")):
             self._save_low_alt_debug(image_id, geo, [], [], [], 0, 0)
+            self._save_low_alt_trace(
+                image_id,
+                image,
+                geo,
+                [],
+                [],
+                outcome="ignored_outside_hazard_zone",
+                center_zone=zone,
+            )
+            self._save_map_trace(
+                image_id,
+                "90_final_map",
+                geo=geo,
+                source_image_shape=image.shape[:2],
+                title=f"ignored center={zone}",
+            )
             self.timings["last_low_alt_time"] = time.perf_counter() - started
             self.logger.info("low-alt ignored image_id=%s center_zone=%s", image_id, zone)
             return
 
-        inference_started = time.perf_counter()
-        raw_hazards = self.low_alt_hazards_detector.predict_raw(image, image_path.name)
-        self._record_active_stage("low_alt_hazards_inference_sec", time.perf_counter() - inference_started)
+        inference_stage = FlowStage(self.logger, "low_alt_hazards_inference", image_id=image_id)
+        try:
+            if hasattr(self.low_alt_hazards_detector, "predict_with_diagnostics"):
+                raw_hazards, diagnostic_hazards = self.low_alt_hazards_detector.predict_with_diagnostics(
+                    image,
+                    image_path.name,
+                )
+            else:
+                raw_hazards = self.low_alt_hazards_detector.predict_raw(image, image_path.name)
+                diagnostic_hazards = list(raw_hazards)
+        except Exception as exc:
+            inference_stage.fail(exc)
+            raise
+        self._record_active_stage(
+            "low_alt_hazards_inference_sec",
+            inference_stage.finish(
+                accepted_threshold=len(raw_hazards),
+                diagnostic=len(diagnostic_hazards),
+            ),
+        )
         raw_uxos = [detection for detection in raw_hazards if detection.label in UXO_LABELS]
         raw_craters = [detection for detection in raw_hazards if detection.label in CRATER_SIZE_BY_LABEL]
         accepted_uxos, rejected_uxos = self._map_and_filter_uxos(image_id, raw_uxos, geo)
         accepted_craters, rejected_craters = self._map_and_filter_craters(image_id, raw_craters, geo)
+        state_stage = FlowStage(self.logger, "low_alt_state_merge", image_id=image_id)
         changed = self.state.begin_low_alt_hazards_observation()
         changed |= self.state.update_uxos(accepted_uxos)
         changed |= self.state.update_craters(accepted_craters)
         if changed & CRATER_CHANGED_JSONS and self._refresh_report_if_changed(force=True):
             changed.add("report.json")
+        state_stage.finish(changed=sorted(changed))
+        json_stage = FlowStage(self.logger, "json_update", image_id=image_id, files=sorted(changed))
         self.changed_sender.send_changed(changed)
+        json_stage.finish(files=sorted(changed))
         self._save_low_alt_debug(
             image_id,
             geo,
@@ -816,6 +1144,22 @@ class EventMissionPipeline:
             accepted_craters,
             rejected_uxos,
             rejected_craters,
+        )
+        self._save_low_alt_trace(
+            image_id,
+            image,
+            geo,
+            diagnostic_hazards,
+            raw_hazards,
+            outcome="hazards_processed",
+            center_zone=zone,
+        )
+        self._save_map_trace(
+            image_id,
+            "90_final_map",
+            geo=geo,
+            source_image_shape=image.shape[:2],
+            title=f"low-alt {zone}",
         )
         self.timings["last_low_alt_time"] = time.perf_counter() - started
         self.logger.info(
@@ -848,11 +1192,20 @@ class EventMissionPipeline:
         image,
         target: FacilityCloseupTarget,
     ) -> None:
-        inference_started = time.perf_counter()
-        result = self.facility_closeup_detector.predict(image, image_path.name, target)
+        inference_stage = FlowStage(self.logger, "facility_closeup_inference", image_id=image_id)
+        try:
+            result = self.facility_closeup_detector.predict(image, image_path.name, target)
+        except Exception as exc:
+            inference_stage.fail(exc)
+            raise
         self._record_active_stage(
             "facility_inference_sec",
-            time.perf_counter() - inference_started,
+            inference_stage.finish(
+                target=target.zone,
+                buildings=len(result.building_candidates),
+                diagnostic_buildings=len(result.building_diagnostic_candidates),
+                classification=result.classification.label if result.classification else None,
+            ),
         )
         for key, value in result.timings.items():
             self._record_active_stage(f"facility_{key}", value)
@@ -863,6 +1216,13 @@ class EventMissionPipeline:
             result,
             self.archive.debug_dir / f"{image_id}_facility_closeup_selection.jpg",
         )
+        self._queue_trace_artifact(
+            f"{image_id}:facility_selection",
+            draw_facility_closeup_selection,
+            image,
+            result,
+            self._trace_path(image_id, "20_facility_building_and_condition"),
+        )
         if result.classification_crop is not None:
             self._queue_debug_artifact(
                 f"{image_id}:facility_crop",
@@ -870,16 +1230,37 @@ class EventMissionPipeline:
                 self.archive.debug_dir / f"{image_id}_facility_closeup_crop.jpg",
                 result.classification_crop,
             )
+            label = result.classification.label if result.classification else "no_result"
+            confidence = result.classification.confidence if result.classification else 0.0
+            self._queue_trace_artifact(
+                f"{image_id}:facility_crop",
+                save_image,
+                self._trace_path(
+                    image_id,
+                    f"30_facility_condition_crop_{label}_{confidence:.3f}",
+                ),
+                result.classification_crop,
+            )
         changed: set[str] = set()
         det = result.final_detection
+        state_stage = FlowStage(self.logger, "facility_state_merge", image_id=image_id)
         if det is not None and det.status == "destroy":
             if det.zone is None:
                 self.logger.info("facility_closeup no zone resolved image_id=%s", image_id)
             else:
                 changed |= self.state.apply_facility_closeup(det.zone, "destroy")
+        state_stage.finish(changed=sorted(changed))
         if changed:
+            json_stage = FlowStage(self.logger, "json_update", image_id=image_id, files=sorted(changed))
             self.changed_sender.send_changed(changed)
+            json_stage.finish(files=sorted(changed))
         self._save_facility_closeup_debug(image_id, result)
+        self._queue_trace_json(
+            image_id,
+            "21_facility_predictions",
+            {"image_id": image_id, **result.to_dict()},
+        )
+        self._save_map_trace(image_id, "90_final_map", title=f"facility {target.zone}")
         self.logger.info(
             "facility_closeup processed image_id=%s target_zone=%s buildings=%s "
             "fallback=%s classification=%s changed=%s",
@@ -1195,6 +1576,168 @@ class EventMissionPipeline:
 
     def _queue_bev_image(self, path: Path, image) -> None:
         self.artifact_writer.submit(f"bev:{path.name}", save_image, path, image)
+
+    def _trace_path(self, image_id: str, step: str, suffix: str = ".jpg") -> Path:
+        safe_step = "".join(ch if ch.isalnum() or ch in ("-", "_", ".") else "_" for ch in step)
+        trace_dir = getattr(getattr(self, "archive", None), "trace_dir", Path("unused_trace"))
+        return trace_dir / f"{image_id}_{safe_step}{suffix}"
+
+    def _queue_trace_copy(self, image_id: str, step: str, source: Path) -> None:
+        if not getattr(self, "save_run_trace", False):
+            return
+        suffix = source.suffix.lower() or ".bin"
+        destination = self._trace_path(image_id, step, suffix)
+        writer = getattr(self, "artifact_writer", None)
+        if writer is None:
+            import shutil
+
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+        else:
+            writer.submit_copy(source, destination)
+
+    def _queue_trace_artifact(self, name: str, callback, *args) -> None:
+        if not getattr(self, "save_run_trace", False):
+            return
+        writer = getattr(self, "artifact_writer", None)
+        if writer is None:
+            callback(*args)
+        else:
+            writer.submit(f"trace:{name}", callback, *args)
+
+    def _queue_trace_json(self, image_id: str, step: str, data: dict[str, Any]) -> None:
+        if not getattr(self, "save_run_trace", False):
+            return
+        path = self._trace_path(image_id, step, ".json")
+        self._queue_trace_artifact(
+            f"{image_id}:{step}:json",
+            atomic_write_json,
+            path,
+            deepcopy(data),
+        )
+
+    @staticmethod
+    def _raw_detection_key(detection: RawDetection) -> tuple[Any, ...]:
+        return (
+            detection.label,
+            round(float(detection.confidence), 6),
+            tuple(round(float(value), 3) for value in detection.bbox_xyxy),
+        )
+
+    def _low_alt_trace_records(
+        self,
+        diagnostic_detections: list[RawDetection],
+        threshold_accepted: list[RawDetection],
+        geo: GeoMatchResult | None,
+    ) -> list[dict[str, Any]]:
+        accepted_keys = {
+            self._raw_detection_key(detection) for detection in threshold_accepted
+        }
+        records: list[dict[str, Any]] = []
+        for detection in diagnostic_detections:
+            x1, y1, x2, y2 = detection.bbox_xyxy
+            center_low = ((x1 + x2) / 2.0, (y1 + y2) / 2.0)
+            world = None
+            zone = None
+            if geo is not None and geo.h_low_to_world_cm is not None:
+                world = transform_point(geo.h_low_to_world_cm, center_low)
+                zone = self.zone_mapper.point_to_zone(*world)
+            threshold_passed = self._raw_detection_key(detection) in accepted_keys
+            if not threshold_passed:
+                decision = "below_threshold"
+            elif zone is None or not zone.startswith(("RW-", "TW-")):
+                decision = "zone_rejected"
+            else:
+                decision = "mapped"
+            records.append(
+                {
+                    **detection.to_dict(),
+                    "center_low_xy": center_low,
+                    "center_world_cm": world,
+                    "zone": zone,
+                    "threshold_passed": threshold_passed,
+                    "decision": decision,
+                }
+            )
+        return records
+
+    def _save_low_alt_trace(
+        self,
+        image_id: str,
+        image,
+        geo: GeoMatchResult | None,
+        diagnostic_detections: list[RawDetection],
+        threshold_accepted: list[RawDetection],
+        *,
+        outcome: str,
+        center_zone: str | None,
+    ) -> None:
+        if not getattr(self, "save_run_trace", False):
+            return
+        records = self._low_alt_trace_records(
+            diagnostic_detections,
+            threshold_accepted,
+            geo,
+        )
+        header = (
+            f"{outcome} center={center_zone or '?'} "
+            f"geo={'ok' if geo is not None and geo.ok else 'failed'}"
+        )
+        self._queue_trace_artifact(
+            f"{image_id}:low_alt_predictions",
+            draw_low_alt_trace,
+            image,
+            records,
+            header,
+            self._trace_path(image_id, "20_low_alt_predictions"),
+        )
+        detector = getattr(self, "low_alt_hazards_detector", None)
+        engine = getattr(detector, "engine", None)
+        diagnostic_floor = None
+        if engine is not None and hasattr(engine, "model_confidence_floor"):
+            diagnostic_floor = engine.model_confidence_floor()
+        self._queue_trace_json(
+            image_id,
+            "21_low_alt_predictions",
+            {
+                "image_id": image_id,
+                "outcome": outcome,
+                "center_zone": center_zone,
+                "geo": geo.to_dict() if geo is not None else None,
+                "thresholds": {
+                    "default": getattr(detector, "conf", None),
+                    "classes": getattr(detector, "class_thresholds", {}),
+                    "diagnostic_floor": diagnostic_floor,
+                },
+                "detections": records,
+            },
+        )
+
+    def _save_map_trace(
+        self,
+        image_id: str,
+        step: str,
+        *,
+        geo: GeoMatchResult | None = None,
+        source_image_shape: tuple[int, int] | None = None,
+        title: str = "",
+    ) -> None:
+        if not getattr(self, "save_run_trace", False):
+            return
+        bev = getattr(self, "_map_bev_image", None)
+        if bev is None:
+            return
+        self._queue_trace_artifact(
+            f"{image_id}:map_state",
+            draw_mission_map_trace,
+            bev,
+            self.zone_mapper,
+            deepcopy(self.state),
+            self._trace_path(image_id, step),
+            deepcopy(geo),
+            source_image_shape,
+            title,
+        )
 
     def _queue_debug_artifact(self, name: str, callback, *args) -> None:
         if not getattr(self, "save_debug_images", False):

@@ -13,7 +13,7 @@ from bda_pipeline.analysis.result_aggregator import ResultAggregator
 from bda_pipeline.analysis.runway_analyzer import RunwayAnalyzer
 from bda_pipeline.core.config_loader import ensure_directories, load_all_configs
 from bda_pipeline.core.execution_settings import ExecutionSettings
-from bda_pipeline.core.logging_utils import setup_logging
+from bda_pipeline.core.logging_utils import FlowStage, log_flow, setup_logging
 from bda_pipeline.core.models import MissionResult
 from bda_pipeline.core.runtime_preflight import assert_operational_ready
 from bda_pipeline.io.dashboard_client import DashboardClient, resolve_dashboard_json_url
@@ -58,7 +58,7 @@ def _load_dotenv() -> None:
 
 
 def _state(logger: logging.Logger, name: str) -> None:
-    logger.info("STATE %s", name)
+    log_flow(logger, name.lower(), "done")
 
 
 def _collect_images(config: dict[str, Any], source: str, max_images: int, latest_only: bool, logger: logging.Logger) -> list[Path]:
@@ -139,6 +139,13 @@ def run_pipeline(args: argparse.Namespace) -> int:
     outbox = Path(config["paths"]["ai_outbox"])
     archive = RunArchive(Path(config["paths"]["runs"]))
     logger = setup_logging(archive.logs_dir / "pipeline.log", debug=settings.debug)
+    run_stage = FlowStage(
+        logger,
+        "mission_run",
+        mode=settings.mode,
+        source=settings.source,
+        send=settings.send,
+    )
     logger.info(
         "execution mode=%s source=%s watch=%s send=%s max_images=%s",
         settings.mode,
@@ -147,6 +154,16 @@ def run_pipeline(args: argparse.Namespace) -> int:
         settings.send,
         settings.max_images,
     )
+    log_flow(
+        logger,
+        "run_start",
+        "done",
+        mode=settings.mode,
+        source=settings.source,
+        watch=settings.watch,
+        send=settings.send,
+        archive=archive.root,
+    )
     if not settings.event_mode:
         logger.warning(
             "batch mode is schema/offline smoke only; staged overview/low-alt state policy requires event mode"
@@ -154,31 +171,44 @@ def run_pipeline(args: argparse.Namespace) -> int:
     _state(logger, "IDLE")
 
     if settings.send:
-        preflight = assert_operational_ready(
-            config,
-            require_gemini=(
-                bool(config.get("gemini", {}).get("enabled", False))
-                and not settings.skip_gemini
-            ),
-        )
+        preflight_stage = FlowStage(logger, "operational_preflight")
+        try:
+            preflight = assert_operational_ready(
+                config,
+                require_gemini=(
+                    bool(config.get("gemini", {}).get("enabled", False))
+                    and not settings.skip_gemini
+                ),
+            )
+        except Exception as exc:
+            preflight_stage.fail(exc)
+            run_stage.fail(exc)
+            raise
+        preflight_stage.finish(checks=len(preflight.checks))
         logger.info("competition preflight passed checks=%s", ",".join(preflight.checks))
 
     if settings.event_mode:
-        pipeline = EventMissionPipeline(
-            config=config,
-            archive=archive,
-            logger=logger,
-            dry_run=dry_run,
-            skip_validation=settings.skip_validation,
-            skip_gemini=settings.skip_gemini,
-        )
-        return pipeline.run(
-            source=settings.source,
-            max_images=settings.max_images,
-            latest_only=settings.latest_only,
-            watch=settings.watch,
-            poll_sec=settings.poll_sec,
-        )
+        try:
+            pipeline = EventMissionPipeline(
+                config=config,
+                archive=archive,
+                logger=logger,
+                dry_run=dry_run,
+                skip_validation=settings.skip_validation,
+                skip_gemini=settings.skip_gemini,
+            )
+            exit_code = pipeline.run(
+                source=settings.source,
+                max_images=settings.max_images,
+                latest_only=settings.latest_only,
+                watch=settings.watch,
+                poll_sec=settings.poll_sec,
+            )
+        except Exception as exc:
+            run_stage.fail(exc)
+            raise
+        run_stage.finish(exit_code=exit_code, archive=archive.root)
+        return exit_code
 
     timings: dict[str, float] = {}
     total_start = time.perf_counter()
@@ -193,11 +223,11 @@ def run_pipeline(args: argparse.Namespace) -> int:
     )
     validator = SchemaValidator(Path(config.get("schema_dir", "configs/schemas")))
 
-    start_t = time.perf_counter()
+    start_stage = FlowStage(logger, "start_json")
     start_payload = {"mission_code": mission_code}
     start_path = atomic_write_json(outbox / "start.json", start_payload)
     archive.copy_json(start_path)
-    timings["start_json_time"] = time.perf_counter() - start_t
+    timings["start_json_time"] = start_stage.finish(path=start_path)
     _state(logger, "START_JSON_CREATED")
 
     if not settings.skip_validation:
@@ -219,7 +249,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         dashboard.send_json_file(start_path)
 
     _state(logger, "WAITING_IMAGE")
-    image_t = time.perf_counter()
+    image_stage = FlowStage(logger, "image_collection", source=settings.source)
     try:
         images = _collect_images(
             config,
@@ -231,7 +261,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     except Exception as exc:
         logger.warning("image collection failed; using synthetic image: %s", exc)
         images = []
-    timings["image_wait_time"] = time.perf_counter() - image_t
+    timings["image_wait_time"] = image_stage.finish(count=len(images))
 
     synthetic = False
     if not images and not args.allow_dummy_models:
@@ -266,63 +296,75 @@ def run_pipeline(args: argparse.Namespace) -> int:
     detection_time = 0.0
     for item in process_items:
         image_name = "synthetic_field.png" if item is None else item.name
+        item_stage = FlowStage(logger, "batch_image", image_id=image_name)
         image = create_synthetic_field_image() if item is None else load_image(item)
         if item is not None:
             archive.copy_input(item)
 
-        h_start = time.perf_counter()
+        homography_stage = FlowStage(logger, "homography", image_id=image_name)
         homography = estimator.estimate(image)
-        homography_time += time.perf_counter() - h_start
+        homography_elapsed = homography_stage.finish(
+            markers=homography.used_marker_ids,
+            reprojection_error=homography.reprojection_error,
+        )
+        homography_time += homography_elapsed
         warnings.extend(homography.warnings)
         _state(logger, "HOMOGRAPHY_READY")
         if config["pipeline"].get("save_debug_images", True):
             draw_homography_debug(image, homography, archive.debug_dir / f"{image_name}_homography.jpg")
 
-        d_start = time.perf_counter()
+        detection_stage = FlowStage(logger, "detection", image_id=image_name)
         image_detections = []
         for detector in detectors:
             image_detections.extend(detector.predict(image, image_name, homography, zone_mapper))
-        detection_time += time.perf_counter() - d_start
+        detection_time += detection_stage.finish(count=len(image_detections))
         all_craters.extend([d for d in image_detections if d.task == "crater"])
         all_facilities.extend([d for d in image_detections if d.task == "facility"])
         all_uxos.extend([d for d in image_detections if d.task == "uxo"])
         if config["pipeline"].get("save_debug_images", True):
             draw_detections(image, image_detections, archive.debug_dir / f"{image_name}_detections.jpg")
+        item_stage.finish(detections=len(image_detections))
 
     timings["homography_time"] = homography_time
     timings["detection_time"] = detection_time
     _state(logger, "DETECTION_DONE")
 
-    analysis_t = time.perf_counter()
+    analysis_stage = FlowStage(logger, "analysis")
     result = ResultAggregator().build_result(mission_code, all_craters, all_facilities, all_uxos, warnings)
     result.runway_available_length_m = RunwayAnalyzer(zone_mapper).available_length_m(result.craters)
-    timings["analysis_time"] = time.perf_counter() - analysis_t
+    timings["analysis_time"] = analysis_stage.finish(
+        craters=len(result.craters),
+        facilities=len(result.facilities),
+        uxos=len(result.uxos),
+    )
     _state(logger, "ANALYSIS_DONE")
 
-    report_t = time.perf_counter()
+    report_stage = FlowStage(logger, "report")
     result.report_text = MissionReportGenerator(
         config,
         skip_gemini=settings.skip_gemini,
         logger=logger,
     ).generate(result, json_builder)
-    timings["gemini_report_time"] = time.perf_counter() - report_t
+    timings["gemini_report_time"] = report_stage.finish()
     _state(logger, "REPORT_DONE")
 
-    write_t = time.perf_counter()
+    write_stage = FlowStage(logger, "json_write")
     json_paths = json_builder.write_all(result, outbox)
     for path in json_paths:
         archive.copy_json(path)
-    timings["json_write_time"] = time.perf_counter() - write_t
+    timings["json_write_time"] = write_stage.finish(count=len(json_paths))
     _state(logger, "JSON_WRITTEN")
 
     if not settings.skip_validation:
+        validation_stage = FlowStage(logger, "json_validation")
         validator.validate_files(json_paths)
+        validation_stage.finish(count=len(json_paths))
         _state(logger, "JSON_VALIDATED")
 
-    send_t = time.perf_counter()
+    send_stage = FlowStage(logger, "json_send", enabled=settings.send)
     send_paths = [outbox / name for name in JSON_FILENAMES]
     dashboard.send_json_files(send_paths if settings.send else [])
-    timings["send_time"] = time.perf_counter() - send_t
+    timings["send_time"] = send_stage.finish(count=len(send_paths) if settings.send else 0)
     if settings.send:
         _state(logger, "SENT")
 
@@ -334,6 +376,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
     logger.info("run archive: %s", archive.root)
     logger.info("total time %.3fs", timings["total_time"])
     _state(logger, "DONE")
+    run_stage.finish(exit_code=0, archive=archive.root)
     return 0
 
 

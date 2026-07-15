@@ -58,7 +58,10 @@ adb:
 pipeline:
   save_debug_images: false
   save_input_images: true
-  artifact_flush_timeout_sec: 3
+  # Operational event runs keep a chronological visual trace even when --debug
+  # is off. The explicit dummy dry-run never creates this folder.
+  save_run_trace: true
+  artifact_flush_timeout_sec: 30
   dummy_if_model_missing: false
 event_pipeline:
   watcher:

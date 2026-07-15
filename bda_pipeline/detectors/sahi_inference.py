@@ -51,6 +51,18 @@ class SahiInferenceEngine:
         self._plain_model = None
         self._last_effective_batch_size: int | None = None
 
+    def model_confidence_floor(self) -> float:
+        """Return the low diagnostic floor used before final class thresholds."""
+        class_thresholds = normalize_class_thresholds(self.config.get("class_thresholds"))
+        final_floor = inference_confidence_floor(
+            float(self.config.get("conf", 0.20)),
+            class_thresholds,
+        )
+        diagnostic_floor = float(self.config.get("diagnostic_conf", final_floor))
+        if not 0.0 <= diagnostic_floor <= 1.0:
+            raise ValueError(f"{self.task_name} diagnostic_conf must be between zero and one")
+        return min(final_floor, diagnostic_floor)
+
     def predict_full_frame_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
         """Run the resident Ultralytics model once over the complete image."""
         started = time.perf_counter()
@@ -193,11 +205,7 @@ class SahiInferenceEngine:
             os.environ.setdefault("YOLO_CONFIG_DIR", str(Path(tempfile.gettempdir()) / "bda_pipeline_ultralytics"))
             from sahi import AutoDetectionModel
 
-            class_thresholds = normalize_class_thresholds(self.config.get("class_thresholds"))
-            model_conf = inference_confidence_floor(
-                float(self.config.get("conf", 0.20)),
-                class_thresholds,
-            )
+            model_conf = self.model_confidence_floor()
             self._model = AutoDetectionModel.from_pretrained(
                 model_type="ultralytics",
                 model_path=str(self.model_path),
@@ -249,13 +257,9 @@ class SahiInferenceEngine:
                 self._load_model()
             if self._plain_model is None:
                 raise RuntimeError("loaded SAHI wrapper does not expose its Ultralytics model")
-            class_thresholds = normalize_class_thresholds(self.config.get("class_thresholds"))
             predict_kwargs = {
                 "imgsz": int(self.config.get("imgsz", self.config.get("slice_width", 1024))),
-                "conf": inference_confidence_floor(
-                    float(self.config.get("conf", 0.20)),
-                    class_thresholds,
-                ),
+                "conf": self.model_confidence_floor(),
                 "verbose": False,
                 "device": str(self.config.get("device", "cuda")),
             }

@@ -43,6 +43,7 @@ class FacilityBuildingDetector:
         device: str = "cuda",
         precision: str = "fp32",
         class_thresholds: dict[str, float] | None = None,
+        diagnostic_conf: float | None = None,
         dummy_if_missing: bool = False,
         logger: logging.Logger | None = None,
     ):
@@ -50,6 +51,9 @@ class FacilityBuildingDetector:
         self.conf = float(conf)
         self.class_names = _ordered_classes(class_map, self.task_name)
         self.class_thresholds = normalize_class_thresholds(class_thresholds)
+        self.diagnostic_conf = float(self.conf if diagnostic_conf is None else diagnostic_conf)
+        if not 0.0 <= self.diagnostic_conf <= 1.0:
+            raise ValueError("facility building diagnostic_conf must be between zero and one")
         self.logger = logger or logging.getLogger("bda_pipeline")
         self.runtime = ResidentUltralyticsModel(
             task_name=self.task_name,
@@ -63,9 +67,18 @@ class FacilityBuildingDetector:
         )
 
     def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
+        accepted, _ = self.predict_with_diagnostics(image, image_name)
+        return accepted
+
+    def predict_with_diagnostics(
+        self,
+        image: np.ndarray,
+        image_name: str,
+    ) -> tuple[list[RawDetection], list[RawDetection]]:
         started = time.perf_counter()
         detections: list[RawDetection] = []
-        for result in self.runtime.predict(image, conf=self.conf):
+        inference_floor = min(self.conf, self.diagnostic_conf)
+        for result in self.runtime.predict(image, conf=inference_floor):
             boxes = getattr(result, "boxes", None)
             if boxes is None:
                 continue
@@ -73,12 +86,7 @@ class FacilityBuildingDetector:
                 class_id = int(box.cls[0])
                 label = self.class_names.get(class_id, str(class_id)).lower()
                 confidence = float(box.conf[0])
-                if label != "building" or not passes_class_threshold(
-                    label,
-                    confidence,
-                    self.class_thresholds,
-                    self.conf,
-                ):
+                if label != "building":
                     continue
                 detections.append(
                     RawDetection(
@@ -88,13 +96,24 @@ class FacilityBuildingDetector:
                         metadata={"mode": "full_frame", "task": self.task_name, "image_name": image_name},
                     )
                 )
+        accepted = [
+            detection
+            for detection in detections
+            if passes_class_threshold(
+                detection.label,
+                detection.confidence,
+                self.class_thresholds,
+                self.conf,
+            )
+        ]
         self.logger.info(
-            "facility building detections=%s time=%.3fs image=%s",
+            "facility building detections=%s diagnostic=%s time=%.3fs image=%s",
+            len(accepted),
             len(detections),
             time.perf_counter() - started,
             image_name,
         )
-        return detections
+        return accepted, detections
 
     def preload(self) -> None:
         self.runtime.preload()
@@ -203,7 +222,14 @@ class FacilityCloseupDetector:
         total_started = time.perf_counter()
         height, width = image.shape[:2]
         detection_started = time.perf_counter()
-        candidates = self.building_detector.predict_raw(image, image_name)
+        if hasattr(self.building_detector, "predict_with_diagnostics"):
+            candidates, diagnostic_candidates = self.building_detector.predict_with_diagnostics(
+                image,
+                image_name,
+            )
+        else:
+            candidates = self.building_detector.predict_raw(image, image_name)
+            diagnostic_candidates = list(candidates)
         detection_time = time.perf_counter() - detection_started
         selection = select_center_nearest_building_bbox(candidates, width, height)
         fallback_used = selection is None
@@ -256,6 +282,7 @@ class FacilityCloseupDetector:
             },
             classification_padding=classification_padding,
             classification_crop=classification_input,
+            building_diagnostic_candidates=diagnostic_candidates,
         )
 
     @staticmethod

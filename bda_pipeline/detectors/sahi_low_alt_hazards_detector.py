@@ -48,6 +48,15 @@ class SahiLowAltHazardsDetector:
         )
 
     def predict_raw(self, image: np.ndarray, image_name: str) -> list[RawDetection]:
+        accepted, _ = self.predict_with_diagnostics(image, image_name)
+        return accepted
+
+    def predict_with_diagnostics(
+        self,
+        image: np.ndarray,
+        image_name: str,
+    ) -> tuple[list[RawDetection], list[RawDetection]]:
+        """Return final accepted detections and all diagnostic-floor detections."""
         detections = self.engine.predict_raw(image, image_name)
         accepted = [
             detection
@@ -65,7 +74,7 @@ class SahiLowAltHazardsDetector:
                 "discarded %s low-altitude hazard detections with unsupported labels or low confidence",
                 len(detections) - len(accepted),
             )
-        return accepted
+        return accepted, detections
 
     def preload(self) -> None:
         if self.engine._load_model() is None:

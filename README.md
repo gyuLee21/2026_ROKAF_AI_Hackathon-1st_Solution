@@ -171,6 +171,51 @@ python -m bda_pipeline.app.dry_run --mission-code TEST1234
 
 `run_mission` 운영 경로에서는 dummy를 허용하지 않습니다. 모델 없는 종단간 검증은 반드시 위 `bda_pipeline.app.dry_run`을 사용합니다.
 
+## 실행 단계 로그와 실제 추론 Trace
+
+CLI와 `runs/<실행시각>/logs/pipeline.log`에는 모든 주요 단계가 동일한
+`[FLOW]` 형식으로 기록됩니다. 시작 로그에는 `started_at`, 완료·실패
+로그에는 동일한 시작 시각과 `elapsed`가 포함됩니다.
+
+```text
+[FLOW] stage=low_alt_registration status=start image=... started_at=...
+[FLOW] stage=low_alt_registration status=done image=... started_at=... elapsed=0.842s inliers=...
+```
+
+실제 모델을 사용하는 event 실행은 `--send` 여부와 관계없이 다음 한
+폴더에 전체 이미지 처리 과정을 시간순으로 보존합니다.
+
+```text
+runs/<실행시각>/trace/
+├─ 0000_reference_00_raw.jpg
+├─ 0000_reference_02_aruco.jpg
+├─ 0000_reference_10_bev.jpg
+├─ <image_id>_00_raw.jpg
+├─ <image_id>_01_preprocessed.jpg
+├─ <image_id>_02_aruco.jpg
+├─ <image_id>_10_overview_bev.jpg
+├─ <image_id>_20_*_predictions.jpg
+├─ <image_id>_21_*_predictions.json
+├─ <image_id>_30_*_crop_*.jpg
+├─ <image_id>_90_final_map.jpg
+└─ <image_id>_99_stages.json
+```
+
+- overview trace에는 ArUco, Homography/BEV, FA ROI 입력 crop, 클래스별 확률,
+  accepted 여부와 누적 MAP 결과가 남습니다.
+- low-alt trace에는 SIFT/MAGSAC 품질, 현재 사진 footprint, SAHI bbox,
+  confidence, zone, threshold/zone 거절 사유와 누적 MAP 결과가 남습니다.
+- facility trace에는 diagnostic building 후보 전체, 최종 선택 bbox,
+  classification 입력 crop과 `damage/normal` 전체 확률이 남습니다.
+- `diagnostic_conf` 이상이지만 최종 class threshold 미만인 bbox는 주황색
+  `below_threshold`로만 기록하며 임무 상태와 JSON에는 반영하지 않습니다.
+- 명시적 dummy 진입점인 `bda_pipeline.app.dry_run`은 실제 예측으로 오해하지
+  않도록 `trace/`를 만들지 않습니다.
+
+기본 diagnostic floor는 building과 low-alt hazards 모두 `0.10`이며
+`configs/model_paths.yaml`에서 조절합니다. `pipeline.save_run_trace: false`로
+운영 trace를 끌 수 있지만 현장 threshold 조정 전에는 기본값 `true`를 권장합니다.
+
 ## Local Image Test
 
 이미지를 `data/local_inbox/`에 넣고 실행합니다.
