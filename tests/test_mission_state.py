@@ -63,7 +63,7 @@ def test_mission_state_merges_nearby_uxo_observations():
     assert result.uxos[0].metadata["cluster_id"] == "UXO-001"
 
 
-def test_mission_state_keeps_one_uxo_per_zone_even_when_positions_and_types_differ():
+def test_uxo_confidence_outranks_registration_quality_in_same_zone():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, {}, uxo_one_per_zone=True)
 
@@ -83,7 +83,8 @@ def test_mission_state_keeps_one_uxo_per_zone_even_when_positions_and_types_diff
 
     result = state.to_mission_result()
     assert len(result.uxos) == 1
-    assert result.uxos[0].label == "missile"
+    assert result.uxos[0].label == "cluster"
+    assert result.uxos[0].confidence == 0.80
     assert result.uxos[0].metadata["source_images"] == ["low_001", "low_002"]
 
 
@@ -241,7 +242,7 @@ def test_low_alt_miss_does_not_delete_confirmed_crater():
     assert [(det.zone, det.size) for det in state.craters] == [("RW-02", "small")]
 
 
-def test_better_registered_crater_observation_replaces_same_zone_size():
+def test_crater_confidence_outranks_registration_quality_in_same_zone():
     zone_mapper = ZoneMapper(load_yaml("configs/field_map.yaml"))
     state = MissionState("TEST1234", zone_mapper, CLASS_MAP)
     state.update_craters([_crater_det("RW-02", "small", 0.95, inlier_count=30)])
@@ -250,9 +251,9 @@ def test_better_registered_crater_observation_replaces_same_zone_size():
         [_crater_det("RW-02", "big", 0.90, inlier_count=60)]
     )
 
-    assert changed == {"crater_detect.json", "crater_count.json", "runway_status.json"}
+    assert changed == set()
     assert [(det.zone, det.size, det.confidence) for det in state.craters] == [
-        ("RW-02", "big", 0.90)
+        ("RW-02", "small", 0.95)
     ]
 
 

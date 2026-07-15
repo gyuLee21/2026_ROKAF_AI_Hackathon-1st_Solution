@@ -148,8 +148,8 @@ def test_sahi_retries_cuda_oom_with_smaller_batches(monkeypatch, tmp_path):
             "min_batch_size": 1,
             "retry_on_cuda_oom": True,
             "perform_standard_pred": False,
-            "postprocess_match_threshold": 0.60,
-            "postprocess_class_agnostic": True,
+            "postprocess_match_threshold": 0.45,
+            "postprocess_class_agnostic": False,
         },
     )
     monkeypatch.setattr(engine, "_load_model", lambda: object())
@@ -157,9 +157,9 @@ def test_sahi_retries_cuda_oom_with_smaller_batches(monkeypatch, tmp_path):
 
     assert engine.predict_raw(np.zeros((64, 64, 3), dtype=np.uint8), "uxo.jpg") == []
     assert calls == [
-        (4, False, 0.60, True),
-        (2, False, 0.60, True),
-        (1, False, 0.60, True),
+        (4, False, 0.45, False),
+        (2, False, 0.45, False),
+        (1, False, 0.45, False),
     ]
     assert engine._last_effective_batch_size == 1
 

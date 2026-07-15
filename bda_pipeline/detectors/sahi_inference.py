@@ -93,7 +93,7 @@ class SahiInferenceEngine:
                 "slice_width": int(self.config.get("slice_width", 1024)),
                 "overlap_height_ratio": float(self.config.get("overlap_height_ratio", 0.20)),
                 "overlap_width_ratio": float(self.config.get("overlap_width_ratio", 0.20)),
-                "postprocess_match_threshold": float(self.config.get("postprocess_match_threshold", 0.60)),
+                "postprocess_match_threshold": float(self.config.get("postprocess_match_threshold", 0.45)),
                 "verbose": 0,
             }
             parameters = inspect.signature(get_sliced_prediction).parameters

@@ -181,12 +181,12 @@ class MissionState:
         return set(CRATER_CHANGED_JSONS | UXO_CHANGED_JSONS)
 
     @staticmethod
-    def _crater_observation_score(detection: Detection) -> tuple[int, float, float]:
+    def _crater_observation_score(detection: Detection) -> tuple[float, int, float]:
         metadata = detection.metadata
         inliers = int(metadata.get("inlier_count", 0))
         reprojection_error = metadata.get("reprojection_error")
         error_score = -float(reprojection_error if reprojection_error is not None else 999.0)
-        return inliers, float(detection.confidence), error_score
+        return float(detection.confidence), inliers, error_score
 
     def update_craters(self, detections: list[Detection]) -> set[str]:
         """Monotonically merge geolocated low-altitude crater observations."""
@@ -274,8 +274,8 @@ class MissionState:
         return None
 
     def _is_better_uxo_observation(self, obs: UxoObservation, current: UxoObservation) -> bool:
-        obs_score = (obs.inlier_count, obs.confidence, -float(obs.reprojection_error or 999.0))
-        cur_score = (current.inlier_count, current.confidence, -float(current.reprojection_error or 999.0))
+        obs_score = (obs.confidence, obs.inlier_count, -float(obs.reprojection_error or 999.0))
+        cur_score = (current.confidence, current.inlier_count, -float(current.reprojection_error or 999.0))
         return obs_score > cur_score
 
     def to_mission_result(self) -> MissionResult:
