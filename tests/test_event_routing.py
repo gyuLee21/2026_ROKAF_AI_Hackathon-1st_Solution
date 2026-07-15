@@ -132,6 +132,46 @@ def test_combined_low_alt_pass_maps_uxo_and_crater_with_same_homography():
     assert "bbox_world_area_cm2" in crater.metadata
 
 
+def test_dummy_low_alt_hazards_use_normal_mapping_and_json_flow():
+    events: list[str] = []
+    pipeline = _pipeline(_geo_with_translation(150.0), events)
+    pipeline.low_alt_hazards_mode = "dummy"
+    pipeline.low_alt_hazards_detector = None
+    pipeline.event_cfg = {
+        "dummy_low_alt_hazards": {
+            "uxo_type": "missile",
+            "crater_class": "crater_medium",
+            "confidence": 0.99,
+        }
+    }
+
+    pipeline._process_low_alt(
+        "low_dummy",
+        Path("dummy.jpg"),
+        np.zeros((100, 100, 3), dtype=np.uint8),
+    )
+
+    result = pipeline.state.to_mission_result()
+    assert events == ["sift"]
+    assert [(detection.label, detection.zone) for detection in result.uxos] == [
+        ("missile", "RW-01")
+    ]
+    assert [(detection.size, detection.zone) for detection in result.craters] == [
+        ("medium", "RW-01")
+    ]
+    assert result.uxos[0].metadata["registration_source"].startswith("dummy:")
+    assert result.craters[0].metadata["source"] == "dummy_low_alt_hazards"
+    assert pipeline.state.low_alt_hazards_observed is True
+    assert pipeline.changed_sender.calls[-1] == {
+        "crater_detect.json",
+        "crater_count.json",
+        "runway_status.json",
+        "uxo_detect.json",
+        "uxo_count.json",
+        "report.json",
+    }
+
+
 def test_low_alt_crater_outside_rw_tw_is_rejected():
     events: list[str] = []
     pipeline = _pipeline(_geo_with_translation(150.0), events)

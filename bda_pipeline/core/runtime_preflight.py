@@ -50,6 +50,20 @@ EXPECTED_CLASSES = {
 }
 
 
+def _low_alt_hazards_mode(config: dict[str, Any]) -> str:
+    event = config.get("event_pipeline", {})
+    if "low_alt_hazards_mode" in event:
+        return str(event.get("low_alt_hazards_mode", "real")).strip().lower()
+    return "real" if bool(event.get("low_alt_hazards_enabled", True)) else "disabled"
+
+
+def _enabled_model_names(config: dict[str, Any]) -> tuple[str, ...]:
+    low_alt_model_enabled = _low_alt_hazards_mode(config) == "real"
+    return tuple(
+        name for name in MODEL_NAMES if low_alt_model_enabled or name != "low_alt_hazards"
+    )
+
+
 @dataclass
 class PreflightReport:
     checks: list[str] = field(default_factory=list)
@@ -346,7 +360,30 @@ def _check_configuration(
     if not any("facility_closeup" in error or "facility_condition" in error for error in report.errors):
         report.checks.append("facility_two_stage_policy")
 
+    low_alt_mode = _low_alt_hazards_mode(config)
+    if low_alt_mode not in {"real", "dummy", "disabled"}:
+        report.errors.append(
+            "event_pipeline.low_alt_hazards_mode must be real, dummy, or disabled"
+        )
+    if low_alt_mode == "dummy":
+        dummy_cfg = config.get("event_pipeline", {}).get("dummy_low_alt_hazards", {})
+        if str(dummy_cfg.get("uxo_type", "missile")) not in {"cluster", "dumb", "missile"}:
+            report.errors.append("dummy_low_alt_hazards.uxo_type is invalid")
+        if str(dummy_cfg.get("crater_class", "crater_medium")) not in {
+            "crater_small",
+            "crater_medium",
+            "crater_big",
+        }:
+            report.errors.append("dummy_low_alt_hazards.crater_class is invalid")
+        try:
+            confidence = float(dummy_cfg.get("confidence", 0.99))
+        except (TypeError, ValueError):
+            confidence = -1.0
+        if not 0.0 <= confidence <= 1.0:
+            report.errors.append("dummy_low_alt_hazards.confidence must be between zero and one")
+
     if check_models:
+        enabled_models = set(_enabled_model_names(config))
         for name in MODEL_NAMES:
             model_cfg = models.get(name, {})
             raw_path = model_cfg.get("path")
@@ -354,7 +391,7 @@ def _check_configuration(
                 report.errors.append(f"model path is missing for {name}")
                 continue
             path = _resolve(root, raw_path)
-            if not path.is_file() or path.stat().st_size <= 0:
+            if name in enabled_models and (not path.is_file() or path.stat().st_size <= 0):
                 report.errors.append(f"model file is missing or empty for {name}: {path}")
             try:
                 precision_predict_kwargs(model_cfg.get("precision", "fp32"))
@@ -507,7 +544,10 @@ def run_environment_smoke(
 
 def _cuda_required(config: dict[str, Any]) -> bool:
     models = config.get("model_paths", {}).get("models", {})
-    devices = [str(models.get(name, {}).get("device", "cpu")) for name in MODEL_NAMES]
+    devices = [
+        str(models.get(name, {}).get("device", "cpu"))
+        for name in _enabled_model_names(config)
+    ]
     return any(device.lower().startswith("cuda") for device in devices)
 
 

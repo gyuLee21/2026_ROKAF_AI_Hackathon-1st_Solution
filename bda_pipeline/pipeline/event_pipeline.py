@@ -197,7 +197,18 @@ class EventMissionPipeline:
         self.map_feature_cache = None
         self.overview_fire_classifier = self._make_overview_fire_classifier()
         self.overview_damage_classifier = self._make_overview_damage_classifier()
-        self.low_alt_hazards_detector = self._make_low_alt_hazards_detector()
+        configured_low_alt_mode = self.event_cfg.get("low_alt_hazards_mode")
+        if configured_low_alt_mode is None:
+            configured_low_alt_mode = (
+                "real" if bool(self.event_cfg.get("low_alt_hazards_enabled", True)) else "disabled"
+            )
+        self.low_alt_hazards_mode = str(configured_low_alt_mode).strip().lower()
+        self.low_alt_hazards_enabled = self.low_alt_hazards_mode != "disabled"
+        self.low_alt_hazards_detector = (
+            self._make_low_alt_hazards_detector()
+            if self.low_alt_hazards_mode == "real"
+            else None
+        )
         self.facility_closeup_detector = self._make_facility_closeup_detector()
         self.report_coordinator = (
             AsyncReportCoordinator(self.report_generator, logger)
@@ -273,7 +284,13 @@ class EventMissionPipeline:
             report_flushed = self._finalize_async_report()
             self.timings["gemini_report_flushed"] = report_flushed
             if mission_started:
-                if self.state.low_alt_hazards_observed:
+                if not getattr(self, "low_alt_hazards_enabled", True):
+                    self.logger.info(
+                        "mission finalized without low-altitude hazards by configuration"
+                    )
+                    if self.state.has_valid_map():
+                        self.changed_sender.send_changed(set(FACILITY_CHANGED_JSONS))
+                elif self.state.low_alt_hazards_observed:
                     # A valid low-altitude zero detection is still a result.
                     self.changed_sender.send_changed(set(JSON_FILENAMES) - {"start.json"})
                 else:
@@ -353,13 +370,14 @@ class EventMissionPipeline:
 
     def _preload_models(self) -> None:
         started = time.perf_counter()
-        detectors = (
+        detectors = [
             ("overview_fire", self.overview_fire_classifier),
             ("overview_damage", self.overview_damage_classifier),
-            ("low_alt_hazards", self.low_alt_hazards_detector),
             ("facility_building", self.facility_closeup_detector.building_detector),
             ("facility_condition", self.facility_closeup_detector.condition_classifier),
-        )
+        ]
+        if self.low_alt_hazards_detector is not None:
+            detectors.insert(2, ("low_alt_hazards", self.low_alt_hazards_detector))
         for name, detector in detectors:
             stage = FlowStage(self.logger, "model_preload", model=name)
             try:
@@ -372,7 +390,11 @@ class EventMissionPipeline:
             for metric, value in snapshot.items():
                 self.timings[f"model_preload_{name}_{metric}"] = value
         self.timings["model_preload_time"] = time.perf_counter() - started
-        self.logger.info("all five model weights preloaded in %.3fs", self.timings["model_preload_time"])
+        self.logger.info(
+            "%s model weights preloaded in %.3fs",
+            len(detectors),
+            self.timings["model_preload_time"],
+        )
 
     @staticmethod
     def _gpu_memory_snapshot() -> dict[str, float]:
@@ -1102,19 +1124,80 @@ class EventMissionPipeline:
             self.logger.info("low-alt ignored image_id=%s center_zone=%s", image_id, zone)
             return
 
+        low_alt_mode = getattr(self, "low_alt_hazards_mode", "real")
+        if low_alt_mode == "disabled":
+            self._save_low_alt_debug(image_id, geo, [], [], [], 0, 0)
+            self._save_low_alt_trace(
+                image_id,
+                image,
+                geo,
+                [],
+                [],
+                outcome="hazards_disabled",
+                center_zone=zone,
+            )
+            self._save_map_trace(
+                image_id,
+                "90_final_map",
+                geo=geo,
+                source_image_shape=image.shape[:2],
+                title=f"hazards disabled center={zone}",
+            )
+            self.timings["last_low_alt_time"] = time.perf_counter() - started
+            self.logger.info(
+                "low-alt registration only image_id=%s center_zone=%s reason=hazards_disabled",
+                image_id,
+                zone,
+            )
+            return
+
         inference_stage = FlowStage(self.logger, "low_alt_hazards_inference", image_id=image_id)
-        try:
-            if hasattr(self.low_alt_hazards_detector, "predict_with_diagnostics"):
-                raw_hazards, diagnostic_hazards = self.low_alt_hazards_detector.predict_with_diagnostics(
-                    image,
-                    image_path.name,
-                )
-            else:
-                raw_hazards = self.low_alt_hazards_detector.predict_raw(image, image_path.name)
-                diagnostic_hazards = list(raw_hazards)
-        except Exception as exc:
-            inference_stage.fail(exc)
-            raise
+        if low_alt_mode == "dummy":
+            h, w = image.shape[:2]
+            half = max(12.0, min(h, w) * 0.04)
+            bbox = (
+                w / 2.0 - half,
+                h / 2.0 - half,
+                w / 2.0 + half,
+                h / 2.0 + half,
+            )
+            dummy_cfg = self.event_cfg.get("dummy_low_alt_hazards", {})
+            confidence = float(dummy_cfg.get("confidence", 0.99))
+            raw_hazards = [
+                RawDetection(
+                    label=str(dummy_cfg.get("uxo_type", "missile")),
+                    confidence=confidence,
+                    bbox_xyxy=bbox,
+                    metadata={"mode": "dummy", "source": "dummy_low_alt_hazards"},
+                ),
+                RawDetection(
+                    label=str(dummy_cfg.get("crater_class", "crater_medium")),
+                    confidence=confidence,
+                    bbox_xyxy=bbox,
+                    metadata={"mode": "dummy", "source": "dummy_low_alt_hazards"},
+                ),
+            ]
+            diagnostic_hazards = list(raw_hazards)
+            self.logger.warning(
+                "[LIVE] DUMMY low-alt hazards image_id=%s zone=%s uxo=%s crater=%s",
+                image_id,
+                zone,
+                raw_hazards[0].label,
+                raw_hazards[1].label,
+            )
+        else:
+            try:
+                if hasattr(self.low_alt_hazards_detector, "predict_with_diagnostics"):
+                    raw_hazards, diagnostic_hazards = self.low_alt_hazards_detector.predict_with_diagnostics(
+                        image,
+                        image_path.name,
+                    )
+                else:
+                    raw_hazards = self.low_alt_hazards_detector.predict_raw(image, image_path.name)
+                    diagnostic_hazards = list(raw_hazards)
+            except Exception as exc:
+                inference_stage.fail(exc)
+                raise
         self._record_active_stage(
             "low_alt_hazards_inference_sec",
             inference_stage.finish(
@@ -1301,7 +1384,11 @@ class EventMissionPipeline:
                     zone=zone,
                     source_image=image_id,
                     map_version=self.state.map_version,
-                    registration_source=geo.registration_source,
+                    registration_source=(
+                        f"dummy:{geo.registration_source}"
+                        if det.metadata.get("mode") == "dummy"
+                        else geo.registration_source
+                    ),
                     inlier_count=geo.inlier_count,
                     inlier_ratio=geo.inlier_ratio,
                     reprojection_error=geo.reprojection_error,
@@ -1334,7 +1421,7 @@ class EventMissionPipeline:
                 continue
             metadata: dict[str, Any] = {
                 "mode": raw.metadata.get("mode", "sahi"),
-                "source": "low_alt_hazards",
+                "source": raw.metadata.get("source", "low_alt_hazards"),
                 "source_class": raw.label,
                 "size_source": "model_class",
                 "map_version": self.state.map_version,
@@ -1422,6 +1509,7 @@ class EventMissionPipeline:
                 watcher=watcher,
                 poll_sec=poll_sec,
                 queue_size=int(watcher_cfg.get("queue_size", 0)),
+                status_interval_sec=float(watcher_cfg.get("status_interval_sec", 10.0)),
                 logger=self.logger,
             )
             stop_event = threading.Event()

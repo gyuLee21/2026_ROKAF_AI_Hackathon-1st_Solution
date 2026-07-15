@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, Full
@@ -104,6 +105,7 @@ class ImageWatchService:
         watcher: DirectoryImageWatcher,
         poll_sec: float = 1.0,
         queue_size: int = 0,
+        status_interval_sec: float = 10.0,
         logger: logging.Logger | None = None,
     ):
         if poll_sec <= 0:
@@ -113,6 +115,7 @@ class ImageWatchService:
         self.watcher = watcher
         self.poll_sec = poll_sec
         self.queue = ImageQueue(maxsize=queue_size)
+        self.status_interval_sec = max(float(status_interval_sec), 0.0)
         self.logger = logger or logging.getLogger("bda_pipeline")
 
     def run(
@@ -124,6 +127,7 @@ class ImageWatchService:
     ) -> ImageWatchStats:
         stop = stop_event or threading.Event()
         stats = ImageWatchStats()
+        last_status = time.monotonic()
 
         def produce() -> None:
             while not stop.is_set():
@@ -150,6 +154,17 @@ class ImageWatchService:
                             idle_handler()
                         except Exception:
                             self.logger.exception("image watcher idle handler failed")
+                    now = time.monotonic()
+                    if self.status_interval_sec and now - last_status >= self.status_interval_sec:
+                        self.logger.info(
+                            "[LIVE] watching inbox=%s queue=%s discovered=%s processed=%s failed=%s",
+                            self.watcher.directory,
+                            self.queue.qsize(),
+                            stats.discovered,
+                            stats.processed,
+                            stats.failed,
+                        )
+                        last_status = now
                     continue
                 try:
                     handler(path)

@@ -61,6 +61,34 @@ def test_preflight_rejects_invalid_model_precision(tmp_path: Path):
     assert any("invalid inference precision for low_alt_hazards" in error for error in report.errors)
 
 
+def test_preflight_dummy_mode_does_not_require_low_alt_weights(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    low_alt_path = Path(config["model_paths"]["models"]["low_alt_hazards"]["path"])
+    low_alt_path.unlink()
+    config["event_pipeline"]["low_alt_hazards_mode"] = "dummy"
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert report.ok, report.errors
+
+
+def test_preflight_rejects_invalid_dummy_hazard_configuration(tmp_path: Path):
+    config = _ready_config(tmp_path)
+    config["event_pipeline"]["low_alt_hazards_mode"] = "dummy"
+    config["event_pipeline"]["dummy_low_alt_hazards"] = {
+        "uxo_type": "unknown",
+        "crater_class": "crater_huge",
+        "confidence": "not-a-number",
+    }
+
+    report = run_preflight(config, root=Path.cwd(), check_environment=False)
+
+    assert not report.ok
+    assert "dummy_low_alt_hazards.uxo_type is invalid" in report.errors
+    assert "dummy_low_alt_hazards.crater_class is invalid" in report.errors
+    assert any("dummy_low_alt_hazards.confidence" in error for error in report.errors)
+
+
 def test_preflight_rejects_unknown_facility_building_selection_policy(tmp_path: Path):
     config = _ready_config(tmp_path)
     config["event_pipeline"]["facility_closeup"]["selection_policy"] = "largest"
