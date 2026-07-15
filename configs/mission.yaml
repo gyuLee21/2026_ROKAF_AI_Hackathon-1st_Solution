@@ -67,7 +67,7 @@ event_pipeline:
   # Temporary live-test mode until the six-class UXO/crater detector is trained.
   # SIFT and zone routing are real; one deterministic crater and UXO are emitted
   # at the image center and sent through the normal JSON pipeline.
-  low_alt_hazards_mode: "dummy"  # real, dummy, or disabled
+  low_alt_hazards_mode: "real"  # real, dummy, or disabled
   dummy_low_alt_hazards:
     uxo_type: "missile"
     crater_class: "crater_medium"
