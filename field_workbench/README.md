@@ -4,19 +4,29 @@
 독립 도구입니다. 결과는 `runs/field_workbench/<시각>/` 아래에 저장하며 서버 전송,
 MissionState, Gemini, inbox 감시는 실행하지 않습니다.
 
+## 설정 준비
+
+clean clone에는 로컬 현장 설정인 `configs/venue.yaml`이 없습니다. 아래 명령으로 예시를 복사해 현장 값만 수정하거나, 각 명령의 `--config`에 `configs/mission.yaml`을 지정합니다.
+
+```powershell
+Copy-Item configs/venue.example.yaml configs/venue.yaml
+```
+
 ## 권장 순서
 
 ```text
 1. tile-low-alt-hazards    저고도 통합 데이터셋을 SAHI 크기로 분할
 2. prepare-facility-crops  시설 classification용 crop 생성
-3. train                   모델별 학습 또는 dry-run
-4. model-val               base YOLO 정량 평가
-5. model-check             실전 full-frame/SAHI 추론 확인
-6. overview-check          ArUco와 고고도 BEV 확인
-7. registration-check      저고도 SIFT 정합 확인
-8. low-alt-hazards-map-check 통합 탐지의 world 좌표와 zone 확인
-9. routing-check           촬영 순서별 route 확인
-10. runtime preflight 후 event mission 실행
+3. overview-fire-prepare / overview-fire-finalize / overview-fire-compare
+4. overview-damage-prepare / overview-damage-finalize
+5. train                   모델별 학습 또는 dry-run
+6. model-val               base YOLO 정량 평가
+7. model-check             실전 full-frame/SAHI 추론 확인
+8. overview-check          ArUco와 고고도 BEV 확인
+9. registration-check      저고도 SIFT 정합 확인
+10. low-alt-hazards-map-check 통합 탐지의 world 좌표와 zone 확인
+11. routing-check          촬영 순서별 route 확인
+12. runtime preflight 후 event mission 실행
 ```
 
 ## 1. 저고도 통합 데이터셋 tiling
@@ -50,10 +60,12 @@ python -m bda_pipeline.app.prepare_facility_crops `
 
 ```powershell
 python -m field_workbench train --task overview_fire --data data/datasets/overview_fire
+python -m field_workbench train --task overview_damage --data data/datasets/overview_damage
 python -m field_workbench train --task low_alt_hazards --data data/datasets/low_alt_hazards_tiled/data.yaml
 python -m field_workbench train --task facility_building --data data/datasets/facility_building/data.yaml
 python -m field_workbench train --task facility_condition --data data/datasets/facility_condition
 ```
+`overview_fire_binary`는 비교 실험용이며 자동 배포 대상이 아닙니다.
 
 학습과 분리된 test split 평가 결과를 저장하려면:
 
@@ -81,6 +93,7 @@ python -m field_workbench model-check --config configs/venue.yaml --task low_alt
 추론 전략은 다음과 같습니다.
 
 ```text
+overview_fire + overview_damage: shared_bev_facility_roi_batch_classification
 overview_fire: bev_facility_roi_batch_classification
 low_alt_hazards: sahi
 facility_building: full_frame_building_detection
@@ -91,6 +104,8 @@ facility_closeup: building_detect_center_nearest_crop_classify
 `facility_building model-val`은 운영 `predict`와 같은 단일 이미지 최소 직사각형
 padding으로 측정합니다. 다른 `model-val`은 base YOLO 지표를 측정하고 `model-check`는
 mission과 같은 6-crop classification, SAHI 또는 full-frame 경로를 시각적으로 검증합니다.
+`overview-fire-infer`는 BEV와 6개 crop을 한 번 만든 뒤 화재와 overview 파손 모델의
+구역별 확률 및 결합 상태를 함께 기록합니다.
 
 ## 5. ArUco/BEV와 저고도 정합
 

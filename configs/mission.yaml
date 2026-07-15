@@ -64,9 +64,8 @@ pipeline:
   artifact_flush_timeout_sec: 30
   dummy_if_model_missing: false
 event_pipeline:
-  # Temporary live-test mode until the six-class UXO/crater detector is trained.
-  # SIFT and zone routing are real; one deterministic crater and UXO are emitted
-  # at the image center and sent through the normal JSON pipeline.
+  # Operational runs use the deployed six-class UXO/crater model. The dummy
+  # payload below is retained only for explicitly selected test mode.
   low_alt_hazards_mode: "real"  # real, dummy, or disabled
   dummy_low_alt_hazards:
     uxo_type: "missile"
@@ -151,10 +150,10 @@ event_pipeline:
     slice_width: 1024
     overlap_height_ratio: 0.20
     overlap_width_ratio: 0.20
-    # Merge tile-overlap duplicates even when the model assigns different
-    # hazard classes. IOS 0.60 avoids aggressively merging nearby objects.
-    postprocess_match_threshold: 0.60
-    postprocess_class_agnostic: true
+    # Keep overlapping predictions from different hazard classes separate.
+    # Matching predictions of the same class are merged at IOS 0.45.
+    postprocess_match_threshold: 0.45
+    postprocess_class_agnostic: false
     # Start fast, then retry 4 -> 2 -> 1 automatically if CUDA runs out of memory.
     batch_size: 4
     min_batch_size: 1
@@ -179,6 +178,7 @@ homography:
 gemini:
   enabled: true
   model: "gemini-2.5-flash"
+  thinking_budget: 0
   timeout_sec: 20
   async_flush_timeout_sec: 25
   fallback_to_template: true

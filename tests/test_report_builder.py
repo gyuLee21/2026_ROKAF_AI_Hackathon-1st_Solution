@@ -12,7 +12,7 @@ from bda_pipeline.reporting.report_builder import (
     validate_report_against_summary,
     validate_report_text,
 )
-from bda_pipeline.reporting.report_service import MissionReportGenerator
+from bda_pipeline.reporting.report_service import DEFAULT_GEMINI_MODEL, MissionReportGenerator
 from bda_pipeline.vision.zone_mapper import ZoneMapper
 
 
@@ -46,6 +46,12 @@ def _json_builder() -> MissionJsonBuilder:
 
 def _fixed_builder() -> ReportBuilder:
     return ReportBuilder(now=lambda: datetime(2026, 7, 16, 14, 27))
+
+
+def test_default_gemini_model_matches_deployed_config():
+    assert DEFAULT_GEMINI_MODEL == "gemini-2.5-flash"
+    assert load_yaml("configs/mission.yaml")["gemini"]["model"] == DEFAULT_GEMINI_MODEL
+    assert load_yaml("configs/mission.yaml")["gemini"]["thinking_budget"] == 0
 
 
 @pytest.mark.parametrize(

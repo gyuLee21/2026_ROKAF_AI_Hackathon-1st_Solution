@@ -54,7 +54,7 @@ thresholds under `event_pipeline.overview` in `configs/mission.yaml`.
 - `pipeline/image_router.py`: 현재 이미지가 들어갈 1차 flow만 결정
 - `pipeline/event_pipeline.py`: flow 간 실행 순서와 state transition 조정
 - `vision/`: ArUco, Homography, BEV, SIFT/MAGSAC, 좌표 변환, polygon 판정
-- `detectors/`: 고고도 통합 모델, UXO, 건물 검출, 시설 상태 분류와 crop 정책
+- `detectors/`: overview 화재/파손 분류, 저고도 hazard, 건물 검출, 시설 상태 분류와 crop 정책
 - `core/mission_state.py`: 지금까지 확정된 임무 결과와 다음 촬영 예약 상태 관리
 - `reporting/`: state를 8개 대회 JSON 형식으로 변환하고 schema 검증
 - `pipeline/changed_sender.py`: payload hash 비교, 변경 전송, 실패 재시도
@@ -63,37 +63,40 @@ thresholds under `event_pipeline.overview` in `configs/mission.yaml`.
 
 ### 2. 프로그램 시작과 첫 이미지 규칙
 
-준비 시간에 프로그램을 시작하면 strict preflight와 모델 weight 4개 선로딩을 끝내고, 기존 inbox/ADB 사진을 이전 회차 기준으로 먼저 표시합니다. 그 다음 `start.json`을 생성·검증·동기 전송한 뒤 새 이미지 처리를 시작합니다.
+실전 `run_live_mission.bat`은 두 단계로 시작합니다. 첫 확인은 `start.json`만 생성·검증·동기 전송하며 설정 검사, 기준맵, 모델, watcher를 준비하지 않습니다. 두 번째 확인 뒤 strict preflight, 영구 기준맵 로딩, 모델 weight 5개 warm-up, inbox 감시를 시작합니다.
 
-대회 촬영 절차상 **첫 번째 입력 이미지는 반드시 고고도 overview 사진**이어야 합니다.
+현재 임무의 시설 상태를 빠르게 초기화하려면 **첫 번째 입력 이미지를 고고도 overview로 촬영하는 것을 권장**합니다. 다만 영구 기준맵은 runtime 준비 때 이미 로드되므로 코드가 첫 사진을 overview로 강제하지는 않습니다.
 
 ```text
 first image
 -> 원본 이미지 전처리
--> 예상 ArUco ID 4개 검출
--> 성공: overview flow 및 기준 map 초기화
--> 실패: 첫 overview 실패로 기록하고 재촬영 필요
+-> 예상 ArUco ID 4개: 직접 ArUco overview
+-> 예상 ArUco ID 2-3개: 영구 기준 BEV에 SIFT 복구한 overview
+-> 예상 ArUco ID 0-1개: pending target에 따라 facility-closeup 또는 geolocation
 ```
 
-첫 overview는 확정된 운영 규칙이므로 flag가 아닙니다. 유효한 기준 map이 없는 상태에서 ArUco 4개가 보이지 않는 이미지는 항상 처리하지 않고 명시적으로 실패시킵니다. 파일 감시는 계속되며, 다음 유효 overview 사진으로 다시 시도할 수 있습니다.
+영구 기준 이미지가 누락되거나 4개 마커로 BEV를 만들지 못하면 runtime 준비가 실패합니다. 현재 관측의 첫 overview는 기준 map을 만들기 위한 것이 아니라 시설 상태를 초기화하기 위한 것입니다.
 
 ### 3. 중앙 ImageRouter
 
 특정 경로에 사진이 들어오면 `DirectoryImageWatcher`가 파일 크기와 수정 시간이 안정됐는지 확인합니다. 완성된 이미지만 `ImageQueue`에 넣고, `EventMissionPipeline.process_image()`가 한 장씩 `ImageRouter`로 전달합니다.
 
-1차 라우팅 입력은 두 가지뿐입니다.
+1차 라우팅 입력은 다음과 같습니다.
 
-- 현재 이미지에서 예상 ArUco marker 4개가 모두 검출됐는가
+- 현재 이미지에서 예상 ArUco marker가 4개 또는 복구 가능한 2-3개 검출됐는가
 - `MissionState.pending_facility_closeup`에 직전 시설 위치 확인샷이 예약한 target이 있는가
 
 ```text
 ArUco 4개 검출
--> OVERVIEW
+-> OVERVIEW (direct ArUco)
 
-ArUco 4개 미검출 + facility target 있음
+ArUco 2-3개 검출
+-> OVERVIEW (SIFT recovery)
+
+ArUco 0-1개 + facility target 있음
 -> FACILITY_CLOSEUP
 
-ArUco 4개 미검출 + facility target 없음
+ArUco 0-1개 + facility target 없음
 -> GEOLOCATE
 ```
 
@@ -127,23 +130,22 @@ ArUco 4개 미검출 + facility target 없음
 
 BEV map은 실제로 평면화하고 resampling한 NumPy/OpenCV 이미지이며, 단순히 좌표 이름만 정하는 것이 아닙니다. DJI Neo 2 원본 최대 사진은 4000x3000이고, world 좌표 `500cm x 400cm`에 기본 scale 10을 적용해 width 5000px x height 4000px 출력 배열을 만듭니다. 보간으로 원본에 없던 디테일이 생기지는 않습니다.
 
-처음 성공한 overview 한 장만 저고도 정합의 **기준 map**으로 등록합니다. 이때 전체 BEV의 SIFT descriptor와 FLANN index를 한 번 생성하며, 이후 overview가 다시 들어와도 기준 map과 정합 cache는 교체하지 않습니다. 최초 overview에서는 이 CPU 작업을 GPU 6-crop classification과 동시에 시작하고, SIFT와 여섯 분류가 모두 성공한 뒤에만 기준 map과 시설 결과를 반영합니다.
+영구 이미지 `data/reference/overview/DJI_20260714155146_0073_D.JPG`만 저고도 정합의 **기준 map**으로 사용합니다. runtime 준비 때 5000x4000 BEV와 SIFT descriptor/FLANN index를 한 번 생성하며 임무 중 기준 map과 cache를 교체하지 않습니다. 이 이미지의 과거 화재·파손 상태는 사용하지 않습니다.
 
 ```text
-첫 유효 overview
--> 5000x4000 기준 BEV 생성
--> CPU: 전체 BEV SIFT descriptor/FLANN index 1회 생성
-   + GPU: FA-01~FA-06 80x80cm crop을 YOLO26n-cls batch 1회 실행
--> SIFT와 6개 crop 분류가 모두 성공하면 기준 map과 시설 결과 확정
+runtime 준비
+-> 영구 4-marker 이미지에서 5000x4000 기준 BEV 생성
+-> 전체 BEV SIFT descriptor/FLANN index 1회 생성
 
-후속 overview
--> 현재 이미지의 ArUco Homography만 계산
--> 고정 좌표계와 같은 5000x4000 임시 BEV 생성
--> overview_fire 6-crop classification만 다시 실행
+현재 overview
+-> 4 marker이면 ArUco, 2-3 marker이면 SIFT/MAGSAC으로 기준 좌표계에 정합
+-> 같은 5000x4000 좌표계의 임시 BEV 생성
+-> FA-01~FA-06 80x80cm crop 6개를 한 번 생성
+-> overview_fire와 overview_damage가 같은 crop batch를 각각 분류
 -> 기준 BEV, map version, SIFT/FLANN cache는 유지
 ```
 
-고고도 학습 모델 `overview_fire`는 건물 종류와 zone을 학습하지 않고 두 상태만 분류합니다.
+고고도 `overview_fire` 모델은 건물 종류와 zone을 학습하지 않고 세 시각 클래스를 분류합니다.
 
 ```text
 class 0: fire1
@@ -153,9 +155,10 @@ class 2: nonfire
 
 - crop은 생성 시점부터 `FA-01~FA-06` zone metadata를 가지며 모델 결과와 zone을 bbox 위치로 다시 추정하지 않습니다.
 - `fire1`과 `fire2`는 해당 zone의 상태를 `fire`, `nonfire`는 `normal` 관측으로 변환합니다. confidence 0.60 미만은 uncertain이며 첫 overview에서는 전체 촬영을 거부하고, 후속 overview에서는 해당 zone을 갱신하지 않습니다.
-- 건물 외벽 `destroy`는 이 모델이 아니라 별도의 2장 촬영 `facility_closeup` flow에서 판정합니다.
+- `overview_damage`는 같은 crop을 `damage/normal`로 분류하며 confidence 0.70 미만이면 해당 zone을 갱신하지 않습니다. 두 결과와 기존 상태는 `fire > destroy > normal`로 병합합니다.
+- 별도의 2장 촬영 `facility_closeup` flow도 외벽 `damage`를 판정하며 기존 `fire`를 낮추지 않습니다.
 
-고고도 overview에는 SAHI나 tile inference를 사용하지 않으며 5000x4000 BEV에서 80x80cm ROI 여섯 장을 추출해 `imgsz=512`, batch 6으로 한 번 분류합니다. 이 흐름은 기준 map 생성과 시설 화재 상태만 담당하고 폭파구 상태나 활주로 길이를 갱신하지 않습니다.
+고고도 overview에는 SAHI나 tile inference를 사용하지 않으며 5000x4000 BEV에서 80x80cm ROI 여섯 장을 한 번 추출해 두 classifier에 전달합니다. 이 흐름은 시설 화재·파손 상태만 담당하고 폭파구, UXO, 활주로 길이를 갱신하지 않습니다.
 
 classification threshold는 `configs/model_paths.yaml`의 `fire1`, `fire2`, `nonfire` 값으로 각각 적용합니다. Top-1 label의 confidence가 해당 threshold보다 낮으면 정상으로 강제하지 않고 uncertain으로 남깁니다.
 
@@ -288,10 +291,11 @@ facility close-up에는 SAHI를 사용하지 않습니다. building은 작은 �
 
 ### 7. resident 모델과 역할 분리
 
-네 weight는 서로 독립적이며 `start.json` 전에 각각 한 번 로드하고 warm-up합니다.
+5개 weight는 서로 독립적이며 2단계 launcher의 두 번째 확인 뒤 각각 한 번 로드하고 warm-up합니다.
 
 ```text
 overview_fire       models/overview_fire/best.pt
+overview_damage     models/overview_damage/best.pt
 low_alt_hazards     models/low_alt_hazards/best.pt
 facility_building   models/facility_building/best.pt
 facility_condition  models/facility_condition/best.pt
@@ -299,7 +303,7 @@ facility_condition  models/facility_condition/best.pt
 
 저고도 UXO/폭파구 통합 tile 생성과 병합은 `SahiInferenceEngine`이 담당합니다. 시설 두 모델은 `ResidentUltralyticsModel`을 통해 full-frame detection과 crop classification을 수행합니다.
 
-기본 lifecycle은 네 모델을 모두 resident로 유지합니다. overview fire n-cls + low-alt hazards m + building n + condition n-cls 조합이며, 저고도 SAHI activation이 idle model weight보다 큰 변동 요인입니다.
+기본 lifecycle은 5개 모델을 모두 resident로 유지합니다. overview fire/damage n-cls + low-alt hazards m + building n + condition n-cls 조합이며, 저고도 SAHI activation이 idle model weight보다 큰 변동 요인입니다.
 
 4000x3000 이미지는 1024 tile, overlap 20%에서 대략 20개 tile이 되고, batch 4면 약 5번의 tile forward로 처리됩니다. SAHI는 batch 4에서 CUDA OOM이 나면 2와 1로 자동 재시도하고, 추가 standard full-frame prediction은 기본적으로 끕니다. batch 1까지 실패하면 full-frame fallback으로 탐지 정확도를 조용히 낮추지 않고 해당 image를 실패 처리합니다.
 
@@ -337,7 +341,7 @@ CPU/GPU 실행 원칙:
 
 즉 cluster는 객체 자체를 새로 생성하는 알고리즘이 아니라, overlap 촬영에서 같은 불발탄에 대한 여러 양성 관측을 묶는 state 단위입니다. 현재 정책은 positive-only이며 시간상 나중 사진을 자동 우선하지 않습니다.
 
-폭파구도 positive-only입니다. 후속 저고도 사진이 비어 있어도 기존 양성을 지우지 않습니다. 같은 zone의 후보는 정합 inlier 수, confidence, 낮은 reprojection error 순으로 최선 관측을 선택하며 전체 최대 5개와 zone당 1개 제한을 적용합니다.
+폭파구도 positive-only입니다. 후속 저고도 사진이 비어 있어도 기존 양성을 지우지 않습니다. 같은 zone의 후보는 confidence, 정합 inlier 수, 낮은 reprojection error 순으로 최선 관측을 선택하며 전체 최대 5개와 zone당 1개 제한을 적용합니다.
 
 ### 9. MissionState와 변경 JSON 전송
 
@@ -585,10 +589,13 @@ bda_pipeline/
 │  ├─ overview_fire_classifier.py
 │  │  - BEV의 FA ROI 6개를 fire1/fire2/nonfire로 한 번에 분류
 │  │  - crop zone metadata를 시설 상태에 연결
+│  ├─ overview_damage_classifier.py
+│  │  - 같은 FA ROI crop을 damage/normal로 분류
 │  ├─ crater_sizing.py
 │  │  - bbox 모서리의 world cm 변환 및 크기 규칙
 │  ├─ facility_closeup_detector.py
-│  │  - 근접 사각(오블리크) 파손 이진 탐지, zone은 pending target에서 가져옴
+│  │  - building 검출, 중앙 포함/최근접 crop, damage/normal 분류
+│  │  - zone은 pending target에서 가져옴
 │  └─ sahi_low_alt_hazards_detector.py
 │     - low-alt UXO/폭파구 6-class sliced inference wrapper
 │
@@ -620,27 +627,25 @@ python -m bda_pipeline.app.run_mission \
 6. 이미지 로드
 7. 원본 이미지 전처리
 8. ArUco 탐지
-9. expected ArUco 4개 있으면 overview
-10. marker가 없고 facility target이 있으면 facility-closeup
-11. marker와 target이 없으면 SIFT/MAGSAC geolocation
+9. expected ArUco 4개이면 direct overview, 2-3개이면 SIFT recovery overview
+10. marker 0-1개이고 facility target이 있으면 facility-closeup
+11. marker 0-1개이고 target이 없으면 SIFT/MAGSAC geolocation
 12. geolocation zone에 따라 FA 위치 확인 또는 RW/TW UXO flow
 ```
 
 overview:
 
 ```text
-1. H_overview_to_world_cm 계산
-2. 첫 유효 overview이면 5000 x 4000 기준 BEV를 생성하고 고정
-3. 첫 유효 overview에서만 전체 BEV SIFT descriptor/FLANN index cache 생성
-4. 후속 overview이면 동일 좌표계의 임시 BEV만 생성
-5. BEV 전체에서 crater_small/crater_medium/crater_big/fire detector 1회 실행
-6. crater 클래스에서 small/medium/big 직접 매핑
-7. crater는 RW/TW, fire는 FA polygon 내부 결과만 MissionState에 반영
-8. 변경 JSON만 저장/전송
-9. 첫 기준 map 생성 시에만 pending low-alt 재처리
+1. 4-marker ArUco 또는 2-3-marker SIFT recovery로 현재 이미지를 영구 기준 좌표계에 정합
+2. 동일 좌표계의 임시 5000 x 4000 BEV 생성
+3. FA ROI crop 6개를 한 번 생성
+4. overview_fire와 overview_damage에 같은 crop batch 전달
+5. `fire > destroy > normal`로 MissionState에 병합
+6. 변경된 facility JSON과, 저고도 baseline이 이미 있으면 report를 갱신
+7. topview에서는 UXO/폭파구 detector를 실행하지 않음
 ```
 
-low-alt (ArUco 4개 없음):
+low-alt (ArUco 0-1개, pending facility target 없음):
 
 ```text
 1. 유효한 overview map이 없으면 initial overview required 오류로 거부
@@ -670,6 +675,8 @@ event_pipeline:
   map_scale_px_per_cm: 10
   overview:
     expected_aruco_ids: [1, 2, 3, 4]
+    preload_reference: true
+    sift_recovery_min_expected_markers: 2
     update_policy: first_valid
   preprocessing:
     undistort_enabled: false
@@ -682,15 +689,13 @@ event_pipeline:
     min_inlier_ratio: 0.25
     max_reprojection_error_px: 5.0
     min_inlier_coverage_ratio: 0.30
-  facility_closeup:
-    sahi:
-      slice_height: 1024
-      slice_width: 1024
-      batch_size: 4
   sahi_low_alt_hazards:
     slice_height: 1024
     slice_width: 1024
-    conf: 0.20
+    overlap_height_ratio: 0.20
+    overlap_width_ratio: 0.20
+    postprocess_match_threshold: 0.45
+    postprocess_class_agnostic: false
   state:
     uxo_one_per_zone: true
     uxo_merge_distance_cm: 30.0
@@ -708,14 +713,14 @@ ArUco 위치, RW/TW/FA polygon, 실제 활주로 길이 단위를 여기서 조�
 
 ### 배경
 
-현재 구조는 이미지를 ArUco marker 검출 결과만으로 두 갈래로 분기한다.
+이 절을 처음 작성한 당시 구조는 이미지를 ArUco marker 검출 결과만으로 두 갈래로 분기했다. 현재 구조는 문서 상단의 4-marker direct / 2-3-marker recovery / 0-1-marker routing을 따른다.
 
 ```text
 image -> ArUco 4개 검출? -> overview (overview_fire 실행)
        -> 아니면       -> low-alt (SIFT/MAGSAC 정합 -> low_alt_hazards detector)
 ```
 
-문제: 당시에는 시설 상태를 overview 전용 모델 하나로 처리하려 했다. 2026-07-10 팀 회의 결론상, 시설물 옆면 파손은 top-down 이미지만으로는 잘 안 보이고 근접 사각 촬영이 있어야 판정 가능하다. 현행 설계에서는 overview의 `fire`와 근접 촬영의 `destroy`를 분리한다.
+문제: 당시에는 시설 상태를 overview 전용 모델 하나로 처리하려 했다. 이후 overview 파손 classifier와 근접 촬영 파손 classifier를 함께 사용하도록 확장됐으며, 두 경로 모두 `fire > destroy > normal` 우선순위로 병합한다.
 
 ### 제안: 3번째 라우팅 분기
 
@@ -781,7 +786,7 @@ image
 
 규정: "파손과 화재가 동시에 발생한 시설물은 화재 상태로 최종 판정" (rules-summary.md). `configs/class_map.yaml`의 `facility.status_priority`(fire=3 > destroy=2 > normal=1)로 이를 구현했고, `MissionState.apply_facility_closeup()`은 이미 이 우선순위로 다운그레이드를 막는다.
 
-`MissionState.update_overview_fire_classifications()`는 accepted 고고도 결과를 crop의 zone 단위로 기존 시설 상태와 병합합니다. `fire1`과 `fire2`는 상태를 `fire`로 올리고 `nonfire`는 `normal` 관측으로 취급하며, `apply_facility_closeup`과 `_facility_status_priority()`가 같은 `fire > destroy > normal` 우선순위를 사용하므로 후속 overview가 기존 fire나 근접 촬영의 destroy를 낮추지 않습니다. uncertain은 후속 overview에서 갱신하지 않으며, 폭파구는 이 메서드에서 취급하지 않고 저고도 `update_craters()`만 갱신합니다.
+현재 `MissionState.update_overview_classifications()`는 accepted 화재·파손 결과를 crop의 zone 단위로 기존 시설 상태와 병합합니다. `fire1/fire2`는 `fire`, overview `damage`와 근접 촬영 `damage`는 `destroy`로 변환하고 `_facility_status_priority()`의 `fire > destroy > normal` 순서로 다운그레이드를 막습니다. uncertain은 후속 overview에서 갱신하지 않으며, 폭파구는 이 메서드에서 취급하지 않고 저고도 `update_craters()`만 갱신합니다.
 
 이 방식은 homography로 사각샷 자체의 좌표를 직접 계산하지 않는다(오블리크 샷은 지면 평면 가정이 깨져 부정확함). 대신 "직전 수직샷의 좌표를 그대로 이어받는다"는 촬영 절차 규칙으로 위치를 확정한다. 위치(zone) 판단과 사진 종류(파손샷인지) 판단은 역할을 분리한다: 정합 성공/실패는 "이 사진이 기울어져서 바닥이 안 보이는지"를 직접 보는 신호라 사진 종류 판별에 쓰고, zone은 별도로 last_known_position에서만 가져온다.
 
@@ -806,7 +811,7 @@ image
 - 서로 다른 zone 경계 부근에서 동일 UXO가 양쪽으로 흔들리는 사례 검증
 - SAHI tile size, overlap, confidence GPU 속도 기준 튜닝
 - DJI Neo2 실제 촬영 파일 메타데이터(exiftool)로 gimbal pitch 필드 존재 여부 확인 (확인되면 촬영 절차 의존 없이 메타데이터 기반 판별로 전환 검토)
-- facility_closeup 모델 weight 확보 및 학습 (실전 weight 필수)
+- facility_closeup 모델의 실제 현장 오분류와 threshold 검증
 - 시설 위치 확인샷과 다음 close-up 사이 촬영 순서가 어긋나는 사례 검증
 
 ## 2026-07-11 시나리오 업데이트: 중앙 라우터 기반 운영 흐름
@@ -943,7 +948,7 @@ new image
 
 구현됨:
   - overlap된 여러 이미지의 동일 zone UXO를 하나의 cluster로 병합
-  - 관측 품질 비교는 inlier_count, confidence, reprojection_error 기준
+  - 관측 품질 비교는 confidence, inlier_count, reprojection_error 순서
   - 다른 type이 검출되어도 zone당 최종 대표값 하나만 유지
 
 미구현 또는 보강 필요:
@@ -1065,12 +1070,12 @@ Facility:
 | 중앙 라우터 | 구현 | `ImageRouter` + SIFT 이후 zone dispatch |
 | local inbox 지속 감시 | 구현 | 안정화 검사 후 별도 watcher thread에서 FIFO queue 적재 |
 | 다중 이미지 동시 유입 | 구현 | 모든 완성 이미지를 queue에 넣고 라우터는 순차 처리 |
-| 첫 이미지 overview 강제 | 구현 | 기준 map 전 비-overview 입력은 명시적으로 실패 |
-| ArUco 4개 overview 판별 | 구현 | `OverviewMapBuilder.is_overview()` |
+| 영구 overview 기준맵 preload | 구현 | 73번 4-marker 이미지로 geometry/SIFT cache 생성 |
+| ArUco/SIFT overview 판별 | 구현 | 4개 direct, 2-3개 reference recovery |
 | Homography 기반 BEV map | 구현 | 500x400cm, scale 10 -> 5000x4000px |
 | 전체 BEV SIFT cache | 구현 | map 갱신 시 descriptor/FLANN index 1회 생성 |
 | 단일 global map 정합 | 구현 | 저고도 사진마다 FLANN/MAGSAC 각 1회 |
-| overview 화재 YOLO | 구현 | BEV FA ROI 6-crop `fire1/fire2/nonfire` batch classification, 두 fire subtype을 최종 fire로 통합 |
+| overview 화재·파손 YOLO | 구현 | 동일 BEV FA ROI 6-crop을 두 classifier가 공유, `fire > destroy > normal` 병합 |
 | low-alt UXO/폭파구 YOLO + SAHI | 구현 | `SahiLowAltHazardsDetector` 6클래스 단일 pass |
 | low-alt SIFT + USAC_MAGSAC | 구현 | `LowAltRegistrar` |
 | bbox map 좌표 변환 | 구현 | UXO 중심과 폭파구 중심/네 모서리에 `H_low_to_world_cm` 사용 |
@@ -1079,10 +1084,10 @@ Facility:
 | 한 구간 UXO 최대 1개 | 구현 | `uxo_one_per_zone: true` |
 | 변경 시 JSON 재전송 | 구현 | 성공 hash 비교, 실패 payload pending 재시도 |
 | 전송 중 이미지 처리 지속 | 구현 | start 외 JSON은 immutable snapshot priority queue에서 비동기 전송 |
-| 실전 fail-fast preflight | 구현 | 모델/카메라/schema/native/CUDA/mission code 검사 후 start 허용 |
-| 180초 종료 여유 | 구현 | 172초 사진 소비 종료 후 pending upload flush, 설정 가능 |
-| 모델 선로딩/warm-up | 구현 | 네 모델을 start 전에 실제 blank inference로 초기화 |
-| 건물 외벽 파손 flow | 구현 | FA 위치 확인샷 -> building bbox -> margin/padding crop -> classification, 실제 weight 필요 |
+| 실전 fail-fast preflight | 구현 | 두 번째 확인 뒤 모델/schema/native/CUDA/mission code 검사; camera profile 불필요 |
+| 임무 종료 정책 | 구현 | 기본 `monitor_only`는 Ctrl+C까지 감시, 선택적으로 `start_json` deadline 사용 |
+| 모델 선로딩/warm-up | 구현 | start 전송 후 두 번째 확인에서 5개 모델 초기화 |
+| 건물 외벽 파손 flow | 구현 | FA 위치 확인샷 -> building bbox -> padding crop -> classification |
 | tilted camera 판별 | 불필요 | 촬영 순서 기반 pending target을 사용 |
 
 ## 남은 현장 검증 우선순위

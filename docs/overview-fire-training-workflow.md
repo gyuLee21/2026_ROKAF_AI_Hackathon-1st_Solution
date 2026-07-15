@@ -109,7 +109,7 @@ The preparation, standalone inference, and mission runtime share these rules:
 |---|---|
 | Raw preprocessing | `ImagePreprocessor` with `event_pipeline.preprocessing` |
 | Initial BEV | `OverviewMapBuilder`, four markers, outward marker corners |
-| Later 3-marker BEV | `overview_recovery.py` and `overview.sift_recovery_registration` |
+| Later 2-3-marker BEV | `overview_recovery.py` and `overview.sift_recovery_registration` |
 | Facility crops | `FacilityRoiCropper`, six configured ROI overrides |
 | Model input | square padding with value 114, then classification at 512 px |
 | Classes | `fire1`, `fire2`, `nonfire` in `configs/class_map.yaml` order |

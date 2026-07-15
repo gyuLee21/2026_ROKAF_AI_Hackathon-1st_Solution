@@ -88,13 +88,27 @@ class GeminiReportClient:
         self,
         model: str,
         timeout_sec: int = 20,
+        thinking_budget: int | None = None,
         system_prompt: str | None = None,
         logger: logging.Logger | None = None,
     ):
         self.model = model
         self.timeout_sec = timeout_sec
+        self.thinking_budget = thinking_budget
         self.system_prompt = system_prompt or DEFAULT_SYSTEM_PROMPT
         self.logger = logger or logging.getLogger("bda_pipeline")
+
+    def _generation_config(self, types: Any, schema: dict[str, Any]) -> Any:
+        thinking_config = None
+        if self.thinking_budget is not None:
+            thinking_config = types.ThinkingConfig(thinking_budget=self.thinking_budget)
+        return types.GenerateContentConfig(
+            temperature=GEMINI_TEMPERATURE,
+            system_instruction=self.system_prompt,
+            response_mime_type="application/json",
+            response_schema=_sanitize_response_schema(schema),
+            thinking_config=thinking_config,
+        )
 
     def generate_report(self, summary: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
         api_key = os.environ.get("GEMINI_API_KEY")
@@ -113,13 +127,7 @@ class GeminiReportClient:
         )
         prompt = _build_report_prompt(summary, schema)
 
-        gemini_schema = _sanitize_response_schema(schema)
-        config = types.GenerateContentConfig(
-            temperature=GEMINI_TEMPERATURE,
-            system_instruction=self.system_prompt,
-            response_mime_type="application/json",
-            response_schema=gemini_schema,
-        )
+        config = self._generation_config(types, schema)
         response = client.models.generate_content(
             model=self.model,
             contents=prompt,

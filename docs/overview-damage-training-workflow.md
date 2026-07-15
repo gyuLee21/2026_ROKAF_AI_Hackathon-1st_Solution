@@ -13,7 +13,8 @@ python -m field_workbench overview-damage-finalize --overwrite
 ```
 
 Select exactly one image flag, `damage` or `normal`, for every crop. The
-finalizer verifies all 164 PNG/JSON pairs, image dimensions, hashes, and flags.
+finalizer verifies every PNG/JSON pair listed by the current workspace manifest,
+including image dimensions, hashes, and flags.
 It splits by source overview image at 80:20, preventing crops from one source
 image from appearing in both train and validation.
 

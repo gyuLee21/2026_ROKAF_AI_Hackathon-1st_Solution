@@ -6,7 +6,8 @@
 
 ```text
 teamaf/
-├─ run_mission.bat          # mission.yaml 기반 Windows 원클릭 실행
+├─ run_live_mission.bat     # 2단계 확인을 사용하는 실전 Windows 실행
+├─ run_mission.bat          # 일반 run_mission 진입점
 ├─ bda_pipeline/
 │  ├─ app/
 │  ├─ pipeline/
@@ -49,7 +50,7 @@ teamaf/
 └─ tests/
 ```
 
-`run_mission.bat`은 별도 설정을 가지지 않고 `configs/mission.yaml`만 읽습니다. 실제 실행 옵션의 단일 기준은 `execution` 섹션이며, Python CLI는 긴급 override와 테스트에만 사용합니다.
+실전은 `run_live_mission.bat`을 사용합니다. 첫 확인은 `start.json`만 보내고, 두 번째 확인 뒤 preflight, 영구 기준맵 로딩, 5개 모델 warm-up, inbox 감시를 시작합니다. `run_mission.bat`과 Python CLI는 일반 실행, 긴급 override와 테스트에 사용하며 실제 실행 옵션의 단일 기준은 `configs/mission.yaml`의 `execution` 섹션입니다.
 
 ## 코드 경로
 
@@ -60,14 +61,18 @@ CLI 진입점입니다. 사용자가 직접 실행하는 명령은 이 경로에
 현재:
 
 ```text
+live_mission.py
 run_mission.py
+preflight.py
 dry_run.py
+send_manual_report.py
 train_models.py
 calibrate_homography.py
 calibrate_camera.py
 undistort_images.py
 prepare.py
 prepare_facility_crops.py
+prepare_facility_condition_dataset.py
 prepare_overview_fire_crops.py
 benchmark_model.py
 validate_overview_fire.py
@@ -75,6 +80,7 @@ validate_overview_fire.py
 
 역할:
 
+- `live_mission.py`: 두 번의 운영자 확인으로 start 전송과 실전 runtime 준비를 분리
 - `run_mission.py`: 실제 대회 mission pipeline 실행
 - `prepare.py`: 대회 전 사전 준비 통합 진입점
 - `calibrate_camera.py`: checkerboard 이미지로 camera profile 생성
@@ -130,7 +136,7 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 역할:
 
 - 이미지 단위 event pipeline
-- `image_router.py`의 overview / geolocate / facility-closeup routing
+- `image_router.py`의 overview / geolocate / facility-closeup routing과 2-3 marker overview 복구
 - 전체 BEV SIFT cache와 저고도 단일 FLANN/MAGSAC 정합
 - SIFT 위치 판정 후 low-alt hazards 또는 시설 파손 detector 선택
 - state 변경 시 JSON 전송
@@ -140,9 +146,9 @@ YOLO 학습 로직입니다. main pipeline에서 import하거나 호출하지 �
 저고도 UXO/폭파구 통합 resident YOLO/SAHI 실행 계층입니다.
 
 - 한 원본 이미지를 overlap tile로 분할
-- 지원되는 SAHI 버전에서는 tile batch 추론
+- 지원되는 SAHI 버전에서는 tile batch 추론 후 같은 클래스끼리 IOS 0.45 병합
 - 시설 building detector와 condition classifier는 별도 resident wrapper를 사용
-- 네 모델을 mission 시작 전에 warm-up하고 이후 이미지에서 재사용
+- 화재, overview 파손, 저고도 hazard, building, condition의 5개 모델을 두 번째 실전 확인 뒤 warm-up하고 이후 이미지에서 재사용
 - task별 class mapping은 wrapper detector에서 주입; dummy factory는 전용 dry-run에서만 활성화
 
 ### `bda_pipeline/reporting/async_report.py`
@@ -171,8 +177,8 @@ mission state를 변경하거나 서버에 전송하지 않는 현장 검증 도
 - event pipeline routing 설정
 - undistort 사용 여부
 - SIFT/MAGSAC threshold
-- UXO SAHI, 시설 full-frame/SAHI 선택
-- 모델별 class confidence threshold
+- 저고도 hazard SAHI tile, overlap, 중복 병합 설정
+- 모델별 경로와 class confidence threshold는 `configs/model_paths.yaml`에서 관리
 - Gemini background timeout과 image monitor deadline policy
 
 ### `configs/training.yaml`
@@ -239,7 +245,8 @@ data/raw/drone_images/
 
 ```text
 data/labeling/
-├─ dataset1_overview/
+├─ overview_fire_*/
+├─ overview_damage_*/
 ├─ dataset2_low_alt_hazards/
 └─ dataset3_damage_only/
    ├─ facility_building/       # building bbox 라벨링 작업물
@@ -253,7 +260,7 @@ data/labeling/
 - 사람이 검수 중인 중간 데이터
 - 최종 YOLO dataset으로 확정되기 전 단계
 
-라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도는 원본/BEV에서 FA ROI 6개를 crop해 `fire1/fire2/nonfire`로 분류하고 두 화재 subtype을 최종 `fire` 상태로 통합합니다. 저고도에는 UXO 3종과 폭파구 3종을 bbox 라벨링합니다. 시설은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 별도 근접 원본 crop을 사람이 `normal/damage`로 분류합니다.
+라벨 검수와 원본 배경 촬영 단위 train/val 분할이 끝나면 `overview_fire`, `overview_damage`, `low_alt_hazards`, `facility_building`, `facility_condition`으로 변환합니다. 고고도는 원본/BEV에서 FA ROI 6개를 한 번 crop해 화재 `fire1/fire2/nonfire`와 파손 `damage/normal`을 각각 분류합니다. 두 화재 subtype은 최종 `fire` 상태로 통합합니다. 저고도에는 UXO 3종과 폭파구 3종을 bbox 라벨링합니다. 시설 근접샷은 원본의 모든 건물을 `building` bbox로 라벨링해 detector를 학습한 뒤, 선택 crop을 사람이 `normal/damage`로 분류합니다.
 
 ### `data/datasets/`
 
@@ -262,6 +269,7 @@ YOLO 학습에 바로 넣는 최종 데이터셋입니다.
 ```text
 data/datasets/
 ├─ overview_fire/
+├─ overview_damage/
 ├─ low_alt_hazards/
 ├─ facility_building/
 └─ facility_condition/
@@ -280,7 +288,7 @@ task_dataset/
    └─ val/
 ```
 
-`overview_fire`와 `facility_condition`은 classification 폴더 구조를 사용합니다.
+`overview_fire`, `overview_damage`, `facility_condition`은 classification 폴더 구조를 사용합니다.
 
 ```text
 overview_fire/
@@ -292,6 +300,15 @@ overview_fire/
 │  ├─ fire1/
 │  ├─ fire2/
 │  └─ nonfire/
+└─ crop_manifest.json
+```
+
+overview 파손 dataset은 다음 구조를 사용합니다.
+
+```text
+overview_damage/
+├─ train/{damage,normal}/
+├─ val/{damage,normal}/
 └─ crop_manifest.json
 ```
 
@@ -314,6 +331,7 @@ facility_condition/
 ```text
 models/
 ├─ overview_fire/
+├─ overview_damage/
 ├─ low_alt_hazards/
 ├─ facility_building/
 └─ facility_condition/
@@ -322,6 +340,7 @@ models/
 역할:
 
 - `models/overview_fire/best.pt`: 고고도 BEV의 FA ROI crop을 `fire1/fire2/nonfire`로 분류하고 두 화재 subtype을 최종 `fire`로 통합하는 YOLO26n-cls 모델
+- `models/overview_damage/best.pt`: 같은 FA ROI crop을 `damage/normal`로 분류하는 YOLO26n-cls 모델
 - `models/low_alt_hazards/best.pt`: 저고도 UXO 3종과 폭파구 3종 통합 SAHI 모델
 - `models/facility_building/best.pt`: 단일 클래스 building detection 모델
 - `models/facility_condition/best.pt`: normal/damage YOLO classification 모델
@@ -358,7 +377,8 @@ data/datasets/*
 ### 4. 실전 실행
 
 ```text
-image source
+run_live_mission.bat 두 단계 확인
+-> image source
 -> raw archive
 -> 원본 이미지 전처리
 -> run_mission event pipeline

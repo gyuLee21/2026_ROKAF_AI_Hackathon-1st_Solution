@@ -39,6 +39,7 @@ teamaf/
 │  └─ archive/
 ├─ models/                # 학습 완료 모델 best.pt
 │  ├─ overview_fire/
+│  ├─ overview_damage/
 │  ├─ low_alt_hazards/
 │  ├─ facility_building/
 │  └─ facility_condition/
@@ -109,28 +110,21 @@ Gemini system prompt는 `configs/mission.yaml`의 `gemini.system_prompt`에서 �
 
 ## 실행 흐름
 
-처음 시작하면 `bda_pipeline.app.run_mission`이 전체 orchestration을 담당합니다.
+실전 진입점은 `run_live_mission.bat`이며 실제 orchestration은 `bda_pipeline.app.run_mission`의 event pipeline이 담당합니다.
 
 ```text
-1. CLI 인자와 configs/mission.yaml 로드
-2. data/, runs/ 등 필요한 폴더 생성
-3. mission_code 기준 start.json 생성
-4. --send가 있으면 start.json 먼저 서버 전송
-5. --source local이면 data/local_inbox에서 이미지 탐색
-6. --source adb이면 스마트폰/DJI 앨범에서 새 이미지 pull
-7. 실전 입력 이미지가 없으면 오류 종료; 전용 `dry_run`만 synthetic image 사용
-8. ArUco marker 탐지 및 Homography 계산
-9. 실패 시 cache 또는 image-size fallback 사용
-10. route에 맞는 overview_fire/low_alt_hazards 또는 시설 2단계 추론 실행
-11. 모델 파일 누락/로드 실패 시 오류 종료; 가짜 탐지 결과 생성 금지
-12. overview는 FA zone 메타데이터가 붙은 6개 ROI를 분류하고, 저고도 bbox는 world coordinate로 변환
-13. 저고도 world coordinate를 polygon zone(RW/TW)으로 매핑
-14. crater/runway/facility/uxo 분석 수행
-15. 규칙 기반 template을 즉시 확정하고, 비동기 Gemini worker가 같은 구조화 값으로 보고서를 생성·검증; 실패 시 template 유지
-16. 8개 JSON 생성
-17. JSON schema validation
-18. --send가 있으면 `http://192.168.250.2:8080/<MISSION_CODE>`로 multipart 전송
-19. runs/<timestamp>/에 입력, debug, JSON, 로그, timing 백업
+1. 첫 확인: mission code로 start.json만 생성·검증·동기 전송 시도. 실패는 경고하고 계속 진행
+2. 두 번째 확인: strict preflight, 영구 overview 기준맵 로딩, 5개 모델 warm-up
+3. local 또는 ADB source의 새 이미지를 감시해 FIFO queue에 저장
+4. ArUco marker 수와 pending facility target으로 overview/geolocate/close-up route 결정
+5. overview는 4마커 직접 Homography 또는 2-3마커 SIFT 복구 후 FA ROI 6개를 한 번 crop
+6. 같은 crop batch를 overview_fire와 overview_damage에 입력해 `fire > destroy > normal`로 결합
+7. RW/TW 저고도는 SIFT/MAGSAC 정합 후 low_alt_hazards SAHI를 한 번 실행
+8. 저고도 bbox를 world coordinate와 RW/TW polygon으로 변환하고 MissionState에 병합
+9. 시설 근접샷은 building 검출 후 선택 crop을 facility_condition으로 분류
+10. 규칙 기반 template과 비동기 Gemini 보고서를 schema 검증하고 변경된 JSON만 전송
+11. 모델 누락/로드 실패는 오류 종료하며 synthetic/dummy는 전용 dry_run에서만 사용
+12. runs/<timestamp>/에 입력, trace, JSON, 상세 로그와 단계별 timing 백업
 ```
 
 ## YAML 기반 실행
@@ -153,11 +147,13 @@ execution:
   debug: false
 ```
 
-대회 직전에는 `mission.mission_code`와 `execution.send: true`를 반드시 확인합니다. 실행은 저장소 루트의 `run_mission.bat`을 더블클릭하거나 아래 한 줄을 사용합니다.
+대회 직전에는 `mission.mission_code`와 `execution.send: true`를 반드시 확인합니다. 실전 실행은 저장소 루트의 `run_live_mission.bat`을 더블클릭합니다.
 
-```bash
-python -m bda_pipeline.app.run_mission
+```powershell
+.\run_live_mission.bat
 ```
+
+`run_mission.bat` 또는 `python -m bda_pipeline.app.run_mission`은 일반 실행과 점검용 진입점입니다. 두 단계 확인 없이 바로 runtime을 시작할 수 있으므로 실전 운영에는 `run_live_mission.bat`을 사용합니다.
 
 우선순위는 `CLI override > configs/mission.yaml > 코드 기본값`입니다. `--dry-run`, `--no-watch`, `--batch-mode` 같은 CLI 옵션은 현장 점검이나 긴급 override에만 사용합니다.
 
@@ -273,15 +269,18 @@ event mode의 판단 기준은 단순하게 유지합니다.
 새 이미지 수신
 -> 원본 이미지 전처리 (camera profile/undistort 미사용)
 -> ArUco 예상 ID 4개 검출
-   -> overview pipeline
+   -> 직접 ArUco Homography overview pipeline
+-> ArUco 예상 ID 2-3개 검출
+   -> 영구 기준 BEV에 SIFT/MAGSAC으로 복구하는 overview pipeline
+-> overview pipeline
       -> H_overview_to_map 계산
       -> BEV map 생성
-      -> 전체 BEV map SIFT descriptor/FLANN index 1회 생성
       -> FA-01~FA-06 중심의 80x80cm ROI 6개 crop
       -> 6개 crop을 overview_fire YOLO26n-cls에 batch 1회 입력
-      -> crop이 가진 zone과 fire/non_fire 결과를 결합해 facility_status만 초기 전송
-      -> 초기 crop 중 하나라도 confidence 기준 미달이면 overview 전체를 거부하고 재촬영
--> ArUco 4개 미검출
+      -> 같은 crop을 overview_damage YOLO26n-cls에 batch 1회 입력
+      -> `fire > destroy > normal`로 결합해 facility_status 갱신
+      -> 첫 현재 overview의 fire crop 중 하나라도 confidence 기준 미달이면 전체를 거부하고 재촬영
+-> ArUco 예상 ID 0-1개
    -> 시설 근접샷 target이 예약되어 있으면
       -> 단일 클래스 building YOLO로 화면의 건물들을 검출
        -> 이미지 중앙을 포함하거나 중앙에 가장 가까운 건물 bbox 하나를 선택하고 그대로 crop 생성
@@ -309,10 +308,11 @@ event mode의 판단 기준은 단순하게 유지합니다.
 - 실전 event mode는 원본 이미지를 그대로 사용합니다. camera profile 파일이나 checkerboard 촬영은 필요하지 않습니다.
 - SAHI는 여러 원본 사진을 한 batch로 묶는 의미가 아니라, 한 원본 이미지를 겹치는 tile로 자른 뒤 tile들을 GPU batch로 추론하는 방식입니다.
 - UXO 3종과 폭파구 3종은 `event_pipeline.sahi_low_alt_hazards`의 단일 SAHI 추론을 공유합니다. 시설 근접샷은 full-frame building detection 후 선택 crop을 classification하며 SAHI를 사용하지 않습니다.
+- 저고도 SAHI 타일의 중복 bbox는 같은 클래스끼리만 IOS 0.45 이상일 때 병합합니다. 서로 다른 hazard class의 겹친 예측은 별도 후보로 유지합니다.
 - UXO cluster는 여러 사진에서 반복 검출된 동일 불발탄의 관측 묶음입니다. 미검출 사진은 기존 cluster를 삭제하지 않으며, zone마다 최대 1개 cluster만 유지합니다.
 - 전체-map/저고도 SIFT 특징 수와 MAGSAC threshold는 `event_pipeline` 설정에서 조절합니다.
 
-여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 첫 overview에서는 기준-map SIFT/FLANN 캐시 생성(CPU)과 overview 추론(GPU)을 겹쳐 실행한 뒤 둘 다 성공해야 map을 확정합니다. 저고도 사진은 CPU SIFT가 먼저 위치를 확정해야 하므로 순차 실행하고, 그 결과에 따라 UXO 또는 시설 파손 GPU 모델 중 하나만 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
+여러 원본 사진은 FIFO queue에서 한 장씩 라우팅합니다. 영구 기준 이미지 73번의 BEV와 SIFT/FLANN cache는 runtime 준비 단계에서 한 번 생성하고 임무 중 교체하지 않습니다. 현재 overview는 그 좌표계로 일시적으로 warp한 뒤 화재와 파손을 분류합니다. 저고도 사진은 CPU SIFT가 먼저 위치를 확정해야 하므로 순차 실행하고, 그 결과에 따라 hazard 또는 시설 GPU flow를 실행합니다. 이미지 감시 스레드는 추론 중에도 다음 파일을 계속 queue에 적재합니다.
 
 ## Homography Calibration
 
@@ -342,6 +342,7 @@ data/archive/homography_cache.json
 
 ```text
 data/datasets/overview_fire/
+data/datasets/overview_damage/
 data/datasets/low_alt_hazards/data.yaml
 data/datasets/facility_building/data.yaml
 data/datasets/facility_condition/
@@ -362,12 +363,19 @@ dataset/
 
 학습 시작 전 `data.yaml`의 `names` 순서를 `configs/class_map.yaml`과 비교합니다. 순서가 다르면 class ID가 잘못 해석될 수 있으므로 학습을 중단합니다.
 
-`overview_fire`와 `facility_condition`은 classification 폴더 구조를 사용합니다. Ultralytics `ImageFolder`가 폴더명을 알파벳순으로 ID에 매핑하므로 런타임은 각각 `fire=0, non_fire=1`과 `damage=0, normal=1` 순서를 검사합니다.
+`overview_fire`, `overview_damage`, `facility_condition`은 classification 폴더 구조를 사용합니다. Ultralytics `ImageFolder`가 폴더명을 알파벳순으로 ID에 매핑하므로 런타임은 각각 `fire1=0, fire2=1, nonfire=2`와 `damage=0, normal=1` 순서를 검사합니다.
 
 ```text
 data/datasets/overview_fire/
-├─ train/{fire,non_fire}/
-├─ val/{fire,non_fire}/
+├─ train/{fire1,fire2,nonfire}/
+├─ val/{fire1,fire2,nonfire}/
+└─ crop_manifest.json
+```
+
+```text
+data/datasets/overview_damage/
+├─ train/{damage,normal}/
+├─ val/{damage,normal}/
 └─ crop_manifest.json
 ```
 
@@ -439,6 +447,7 @@ python -m bda_pipeline.app.prepare_facility_condition_dataset \
 
 ```bash
 python -m bda_pipeline.app.train_models --task overview_fire --dry-run --skip-data-check
+python -m bda_pipeline.app.train_models --task overview_damage --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task low_alt_hazards --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task facility_building --dry-run --skip-data-check
 python -m bda_pipeline.app.train_models --task facility_condition --dry-run --skip-data-check
@@ -448,12 +457,13 @@ python -m bda_pipeline.app.train_models --task facility_condition --dry-run --sk
 
 ```bash
 python -m bda_pipeline.app.train_models --task overview_fire --data-path data/datasets/overview_fire
+python -m bda_pipeline.app.train_models --task overview_damage --data-path data/datasets/overview_damage
 python -m bda_pipeline.app.train_models --task low_alt_hazards --data-path data/datasets/low_alt_hazards/data.yaml
 python -m bda_pipeline.app.train_models --task facility_building --data-path data/datasets/facility_building/data.yaml
 python -m bda_pipeline.app.train_models --task facility_condition --data-path data/datasets/facility_condition
 ```
 
-전체 모델을 순서대로 학습할 수도 있지만, 현장에서는 데이터셋 검수 후 네 task를 각각 실행하는 방식을 권장합니다. `facility_building`과 `facility_condition`은 서로 다른 데이터 계약을 갖고 독립적으로 학습됩니다.
+운영 모델은 5개입니다. 현장에서는 데이터셋 검수 후 각각 실행하는 방식을 권장합니다. `--task all`은 비교 실험용 `overview_fire_binary`까지 포함하므로 운영 5개만 재학습하려면 위 명령을 개별 실행합니다.
 
 ```bash
 python -m bda_pipeline.app.train_models --task all
@@ -463,25 +473,29 @@ python -m bda_pipeline.app.train_models --task all
 
 ```text
 models/overview_fire/best.pt
+models/overview_damage/best.pt
 models/low_alt_hazards/best.pt
 models/facility_building/best.pt
 models/facility_condition/best.pt
 ```
 
-`overview_fire`는 건물 종류나 zone을 학습하지 않고 두 상태만 분류합니다.
+`overview_fire`는 건물 종류나 zone을 학습하지 않고 세 시각 클래스를 분류합니다.
 
 ```yaml
-0: fire
-1: non_fire
+0: fire1
+1: fire2
+2: nonfire
 ```
+
+`overview_damage`는 같은 crop을 `damage/normal`로 분류합니다. runtime은 두 결과를 `fire > destroy > normal` 순서로 결합합니다.
 
 `low_alt_hazards` 클래스는 `cluster`, `dumb`, `missile`, `crater_small`, `crater_medium`, `crater_big` 순서입니다. 폭파구의 `small/medium/big`은 모델 클래스에서 직접 결정하며 world bbox 면적은 진단 metadata로만 기록합니다. 고고도 overview는 5000x4000 BEV의 고정 ROI 여섯 장을 batch classification하고 같은 BEV를 저고도 정합 기준 map으로 사용합니다.
 
 그 뒤 `configs/model_paths.yaml`의 경로를 그대로 두면 추론 파이프라인이 해당 모델을 사용합니다.
 
-현재 입력 크기는 overview fire classifier `512`, low-alt hazards `1024`, building detector `640`, condition classifier `512`입니다. 기본 weight는 각각 `yolo26n-cls`, `yolo26m`, `yolo26n`, `yolo26n-cls`이며 overview는 실전과 같은 batch 6으로 `start.json` 전에 warm-up합니다.
+현재 입력 크기는 overview fire/damage classifier `512`, low-alt hazards `1024`, building detector `640`, condition classifier `512`입니다. 두 번째 실전 확인 뒤 5개 resident 모델을 실제 입력 형태로 warm-up합니다.
 
-네 모델을 임무 중 교체하지 않는 이유는 실제 VRAM 위험이 작은 resident weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
+5개 모델을 임무 중 교체하지 않는 이유는 실제 VRAM 위험이 작은 resident weight보다 UXO `1024 x 1024` tile activation에 있기 때문입니다. overview를 내렸다가 저고도/후속 overview마다 다시 로드하면 SSD 읽기, CUDA 이동, warm-up 지연과 복구 분기가 추가됩니다. 따라서 기본은 resident-all로 유지하고, 실제 대회 GPU에서 측정했을 때만 phase unload를 검토합니다.
 
 4000x3000 저고도 사진은 20% overlap 기준 약 20개 tile로 나뉘며 원본 전체가 4000x3000 tensor로 GPU에 들어가지는 않습니다. batch 4는 한 번에 최대 네 tile을 처리하고, CUDA OOM이면 같은 사진을 batch 2, 1로 자동 재시도합니다. 작은 UXO에 도움이 적은 추가 full-frame pass는 끕니다. batch 1에서도 OOM이면 저정밀 full-frame 결과로 조용히 대체하지 않고 해당 사진을 실패 처리해 state 오염을 막습니다.
 
@@ -497,19 +511,19 @@ python -m bda_pipeline.app.benchmark_model --task facility_condition --images da
 python -m bda_pipeline.app.benchmark_model --task facility_closeup --images data/labeling/facility_closeup_test
 ```
 
-- `overview_fire`: 원본 이미지 → ArUco 4개 검출 → 5000x4000 BEV → FA ROI 6개 → fire/non_fire batch classification
+- `overview_fire`: 원본 이미지 → 4마커 ArUco 또는 2-3마커 SIFT 복구 → 5000x4000 BEV → FA ROI 6개 → fire1/fire2/nonfire batch classification
 - `low_alt_hazards`: 원본 이미지 → 실전 SAHI 설정 → UXO/폭파구 통합 YOLO
 - `facility_building`: 원본 이미지 → full-frame building detection
 - `facility_condition`: 입력 crop → 정사각형 padding → normal/damage classification과 클래스별 확률
 - `facility_closeup`: 원본 이미지 → building 검출 → 중앙 포함/최근접 bbox crop 또는 중앙 60% fallback → 정사각형 padding → classification
 
-라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 `run_mission --send`는 네 weight를 `start.json` 전에 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
+라우터와 SIFT는 어떤 모델을 실행할지 결정하는 단계이므로 모델 단독 점검에서는 제외합니다. benchmark의 첫 `inference_sec`에는 model load와 CUDA 초기화가 포함됩니다. 실전 launcher는 `start.json` 전송 후 두 번째 확인에서 5개 weight를 각각 1회 warm-up하므로 첫 임무 사진에는 이 초기화 시간을 포함하지 않습니다.
 
 결과는 `runs/model_benchmarks/<timestamp>_<task>/`의 `benchmark.json`, `annotated/`, overview의 경우 `bev/`와 `crops/`에 저장됩니다. 콘솔에는 이미지별 전처리 시간과 batch 추론 시간이 즉시 표시됩니다.
 
 학습, 모델별 추론, ArUco/BEV, 저고도 SIFT 위치, UXO 전체-map 좌표, 촬영 라우팅, UXO dataset tiling을 전체 파이프라인과 분리해 단계별로 확인하려면 [field_workbench/README.md](field_workbench/README.md)를 사용합니다. 이 도구들은 서버나 MissionState를 실행하지 않고 annotated 이미지와 JSON 결과만 저장합니다.
 
-합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 고고도 생성기는 bbox label 대신 BEV 장면과 `fire_zones` manifest를 만들고, 공통 crop 준비 도구가 이를 `fire/non_fire` classification dataset으로 변환합니다. 저고도 생성기는 UXO/폭파구 6-class detection 형식을 유지합니다.
+합성 데이터가 필요할 때는 [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md)의 독립 도구를 사용합니다. 고고도 생성기는 bbox label 대신 BEV 장면과 legacy `fire_zones` manifest를 만들며, 공통 crop 준비 도구는 이를 `fire1/nonfire` crop으로 변환합니다. `fire2`는 명시적인 `fire_labels` 또는 수동 라벨이 필요합니다. 저고도 생성기는 UXO/폭파구 6-class detection 형식을 유지합니다.
 
 ### 현장 overview 화재 recall 검증
 
@@ -524,7 +538,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 
 ## Server Send
 
-`--send`가 있을 때만 실제 서버에 전송합니다. 실전 모드에서는 event/watch, JSON schema 검증, 회차 격리가 강제됩니다. 모델 weight 4개, 카메라 profile, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema가 하나라도 준비되지 않으면 `start.json`을 보내기 전에 종료합니다.
+`--send`가 있을 때만 실제 서버에 전송합니다. 일반 `run_mission` 실전 모드는 event/watch, JSON schema 검증, 회차 격리를 강제합니다. `run_live_mission.bat`은 첫 확인에서 `start.json`만 먼저 보내고, 두 번째 확인 뒤 모델 weight 5개, NumPy/OpenCV native 연산, CUDA, 클래스 순서, 8개 JSON schema를 preflight합니다. 이 단계가 실패하면 감시와 추론을 시작하지 않습니다.
 
 대회장에서는 먼저 예시 설정을 복사하고 배정값만 바꿉니다.
 
@@ -532,7 +546,7 @@ python -m bda_pipeline.app.validate_overview_fire --config configs/venue.yaml --
 Copy-Item configs/venue.example.yaml configs/venue.yaml
 ```
 
-수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 4개 경로, 카메라 profile 경로입니다. 저고도 모델 클래스와 공식 대시보드 전송값은 모두 `missile`을 사용합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
+수정할 값은 mission code, 서버 URL/multipart field, 사진 수신 폴더 또는 ADB, 모델 weight 5개 경로입니다. 운영 pipeline은 camera profile을 요구하지 않습니다. 저고도 모델 클래스와 공식 대시보드 전송값은 모두 `missile`을 사용합니다. `facility_status`의 시설 식별 key는 `zone`입니다.
 
 ### 수동 JSON 생성 및 전송
 
@@ -558,20 +572,14 @@ powershell -ExecutionPolicy Bypass -File scripts/preflight_competition.ps1
 통과 후 실전 실행:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/run_competition.ps1
+.\run_live_mission.bat
 ```
 
-또는 직접 실행할 수 있습니다.
-
-```bash
-python -m bda_pipeline.app.run_mission --config configs/venue.yaml --event-mode --watch --send
-```
-
-실전 기본값은 Gemini를 사용합니다. `GEMINI_API_KEY`와 SDK가 없으면 실전 preflight가 `start.json` 전에 실패합니다. 보고서 호출은 이미지 처리와 분리되어 있어 API가 느려도 다음 사진 정합·추론은 계속되고, 호출 실패 시에는 이미 검증된 template 보고서가 유지됩니다.
+실전 기본값은 Gemini를 사용합니다. `GEMINI_API_KEY`와 SDK가 없으면 두 번째 확인 뒤 preflight가 실패하며, 2단계 launcher에서는 `start.json` 전송 시도가 이미 끝난 상태일 수 있습니다. 보고서 호출은 이미지 처리와 분리되어 있어 API가 느려도 다음 사진 정합·추론은 계속되고, 호출 실패 시에는 이미 검증된 template 보고서가 유지됩니다.
 
 180초 사람 조종 촬영 순서는 다음과 같습니다.
 
-1. 이륙 후 ArUco 4개가 모두 보이는 고고도 overview를 먼저 촬영합니다. 이 사진이 성공하기 전 저고도 사진은 처리하지 않습니다.
+1. 이륙 후 ArUco 4개가 모두 보이는 고고도 overview를 먼저 촬영하는 것을 권장합니다. 영구 기준맵이 이미 로드되어 저고도 정합 자체는 가능하지만, 현재 임무의 시설 상태는 첫 현재 overview가 성공해야 초기화됩니다.
 2. 활주로/유도로를 저고도로 겹치게 촬영합니다. 미탐 구역은 같은 구역을 다시 촬영해도 기존 양성 탐지를 지우지 않고 더 좋은 관측으로 갱신합니다.
 3. 파손 의심 건물 바로 위에서 수직 위치 확인샷을 촬영합니다.
 4. 이어서 같은 건물의 파손 부분 근접샷을 촬영합니다. 위치 확인샷 다음의 첫 비-overview 사진이 해당 건물 근접샷으로 연결됩니다.
@@ -579,7 +587,7 @@ python -m bda_pipeline.app.run_mission --config configs/venue.yaml --event-mode 
 
 `start.json` 요청 시점과 첫 사진/첫 overview 도착 경과 시간은 timing에 기록합니다. 다만 `start.json`은 준비 중 전송될 수 있으므로 기본 `monitor_only` 정책은 172초에 사진 소비를 중단하지 않습니다. 사람이 180초 비행을 마치고 마지막 선택 사진까지 전달한 뒤 Ctrl+C로 종료하면 pending JSON과 Gemini 결과를 제한 시간 동안 flush합니다. 규정상 시작 요청 기준 자동 종료가 확정된 경우에만 `start_json` 정책과 `finalize_reserve_sec`를 사용합니다.
 
-대시보드 서버가 응답하지 않을 때 한 요청은 timeout/retry 동안 기다릴 수 있지만, 실전 event mode에서는 전송을 별도 우선순위 worker가 담당합니다. 따라서 서버 Wi-Fi 단절, 서버 과부하, 잘못된 주소처럼 대시보드 네트워크가 멈춰도 이미지 정합·추론은 계속되며 전송할 JSON은 queue와 outbox에 남습니다. `start.json`만은 임무 시작 계약이므로 동기 전송하고 수신 실패 시 촬영을 시작하지 않습니다.
+대시보드 서버가 응답하지 않을 때 한 요청은 timeout/retry 동안 기다릴 수 있지만, 실전 event mode에서는 전송을 별도 우선순위 worker가 담당합니다. 따라서 서버 Wi-Fi 단절, 서버 과부하, 잘못된 주소처럼 대시보드 네트워크가 멈춰도 이미지 정합·추론은 계속되며 전송할 JSON은 queue와 outbox에 남습니다. `start.json`은 첫 확인에서 동기 전송을 시도하지만, 수신 실패나 `ignored` 응답은 오류 로그만 남기고 두 번째 확인과 로컬 임무 처리를 허용합니다.
 
 전송 방식:
 
@@ -616,7 +624,7 @@ runs/<timestamp>/json/
 
 ## 현장 수정 포인트
 
-- `configs/venue.yaml`: 대회장에서 입력할 mission code, 서버, 수신 경로, 모델, 카메라 profile
+- `configs/venue.yaml`: 선택적인 로컬 override 파일. `venue.example.yaml`에서 복사해 mission code, 서버, 수신 경로를 수정
 - `configs/mission.yaml`: 공통 event routing, timeout/retry, SAHI, Gemini 기본 정책
 - `configs/field_map.yaml`: ArUco ID, 경기장 크기, RW/TW/FA polygon
 - `configs/class_map.yaml`: 클래스 이름, 시설 상태 우선순위, crater size 기준
@@ -632,16 +640,16 @@ runs/<timestamp>/json/
 Mission startup permanently loads the four-marker image at
 `data/reference/overview/DJI_20260714155146_0073_D.JPG` for geometry and SIFT
 features only. Its historical fire state is ignored. A current top view with
-four markers uses ArUco, while one with at least three expected markers uses
-overview SIFT recovery and the same six-crop fire classifier. Fewer than three
-markers never trigger this recovery path. Dataset preparation, timed inference,
+four markers uses ArUco, while one with two or three expected markers uses
+overview SIFT recovery and the same six-crop fire and damage classifiers. Fewer
+than two markers never trigger this recovery path. Dataset preparation, timed inference,
 and event-mode inference share `configs/mission.yaml`, `FacilityRoiCropper`,
-`OverviewFireClassifier`, and `overview_recovery.py`.
+the overview classifiers, and `overview_recovery.py`.
 
 - ADB 없음: `adb`가 PATH에 있는지 확인하고, local source로도 실행 가능하게 준비합니다.
 - batch dry-run에서 입력 이미지가 전혀 없음: 명시적으로 synthetic dummy image를 생성합니다.
 - mission 이미지 파일 손상/디코딩 실패: synthetic으로 대체하지 않고 해당 파일 처리를 실패시킵니다.
-- Homography 실패: cache가 있으면 cache를 쓰고, 없으면 image-size fallback으로 진행합니다.
+- event overview/저고도 정합 실패: 임의 image-size fallback으로 위치를 만들지 않고 해당 사진을 실패 처리합니다.
 - 모델 없음/로드 실패: 실전 파이프라인은 즉시 오류로 종료합니다. `configs/model_paths.yaml`과 weight 배치를 확인합니다.
 - Gemini key/SDK 없음: 실전 preflight가 시작 전 실패합니다. 실행 중 API 오류·timeout은 이미지 처리를 막지 않고 검증된 템플릿 보고서를 유지합니다.
 - 서버 전송 실패: `data/failed/`와 `runs/<timestamp>/logs/pipeline.log`를 확인합니다.

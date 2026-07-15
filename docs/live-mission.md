@@ -18,13 +18,13 @@
 실행은 두 번의 운영자 확인으로 나뉜다.
 
 1. 실행 직후 `[WAIT 1/2]`에서 대기한다. 이 시점에는 설정 검사, 기준맵 로딩, 모델 로딩, inbox 감시를 수행하지 않는다.
-2. 첫 번째 Enter를 누르면 `start.json`만 검증하고 서버로 전송한다.
-3. 전송이 승인되면 `[WAIT 2/2]`에서 다시 대기한다. 이 사이에도 모델과 감시기는 준비하지 않는다.
+2. 첫 번째 Enter를 누르면 `start.json`만 검증하고 서버 전송을 시도한다.
+3. 전송 성공 여부를 로그로 남긴 뒤 `[WAIT 2/2]`에서 다시 대기한다. 서버가 막혔거나 응답이 `ignored`여도 로컬 임무는 중단하지 않으며, 이 사이에도 모델과 감시기는 준비하지 않는다.
 4. 두 번째 Enter를 누르면 preflight, 기준맵 로딩, 모델 warmup을 수행하고 inbox 감시를 시작한다.
 5. 이후 새 사진은 파일 크기와 수정 시각이 안정된 순서대로 FIFO queue에 들어가 처리된다.
 6. 종료할 때는 `Ctrl+C`를 한 번 누른다.
 
-각 확인 화면에서 `Q`를 입력하면 다음 단계로 진행하지 않는다. 두 번째 확인에서 취소하면 `start.json`은 이미 전송된 상태지만 모델과 감시기는 실행되지 않는다.
+각 확인 화면에서 `Q`를 입력하면 다음 단계로 진행하지 않는다. 두 번째 확인에서 취소하면 `start.json` 전송 시도만 끝난 상태이며 모델과 감시기는 실행되지 않는다.
 
 ## 로그
 
@@ -46,6 +46,16 @@ runs/<실행시각>/logs/pipeline.log
 
 사진별 단계 시간은 같은 실행 폴더의 `image_timings.json`, 전체 시간은 `timings.json`에서 확인한다.
 
-## 현재 저고도 모드
+## 현재 모델과 라우팅
 
-현재 `models/low_alt_hazards/best.pt`가 없으므로 저고도 사진은 SIFT 위치 정합과 구역 판정까지만 실제 로직을 사용한다. 정합 성공 시 `missile` 1개와 `crater_medium` 1개를 더미 결과로 생성해 기존 상태 갱신 및 JSON 전송 경로를 검증한다.
+두 번째 확인 뒤 다음 5개 모델을 로드하고 warm-up한다.
+
+- `overview_fire`: FA crop의 `fire1/fire2/nonfire` 분류
+- `overview_damage`: 같은 FA crop의 `damage/normal` 분류
+- `low_alt_hazards`: 저고도 UXO 3종과 폭파구 3종 통합 탐지
+- `facility_building`: 시설 근접 사진의 building 검출
+- `facility_condition`: 선택된 building crop의 `damage/normal` 분류
+
+현재 `event_pipeline.low_alt_hazards_mode`는 `real`이다. 저고도 RW/TW 사진은 SIFT/MAGSAC으로 기준 BEV에 정합한 뒤 1024px tile, overlap 0.20, batch 4로 실제 SAHI 추론을 한 번 수행한다. 타일 중복은 같은 클래스끼리 IOS 0.45 이상일 때 병합한다. 최종 반영 threshold는 `configs/model_paths.yaml`, SAHI 설정은 `configs/mission.yaml`을 따른다.
+
+실전 설정의 `pipeline.dummy_if_model_missing`은 `false`이므로 모델 누락이나 로드 실패를 더미 결과로 대체하지 않고 즉시 실패한다. 더미 결과는 명시적인 `dry_run`에서만 사용한다.

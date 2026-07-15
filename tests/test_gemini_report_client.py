@@ -3,6 +3,7 @@ import pytest
 from bda_pipeline.reporting.gemini_report_client import (
     EXAMPLE_RESPONSE,
     GEMINI_TEMPERATURE,
+    GeminiReportClient,
     _build_report_prompt,
     _validate_summary_encoding,
 )
@@ -32,6 +33,15 @@ def test_report_prompt_contains_example_and_actual_summary():
 
 def test_gemini_temperature_is_deterministic():
     assert GEMINI_TEMPERATURE == 0.0
+
+
+def test_gemini_client_disables_thinking_with_zero_budget():
+    from google.genai import types
+
+    client = GeminiReportClient("gemini-2.5-flash", thinking_budget=0)
+    config = client._generation_config(types, {"type": "object"})
+
+    assert config.thinking_config.thinking_budget == 0
 
 
 def test_previous_format_example_is_short_and_complete():

@@ -16,6 +16,9 @@ from bda_pipeline.reporting.report_builder import (
 )
 
 
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
+
 class MissionReportGenerator:
     def __init__(
         self,
@@ -64,8 +67,13 @@ class MissionReportGenerator:
             return fallback
 
         client = self.client or GeminiReportClient(
-            model=gemini_cfg.get("model", "gemini-2.5-flash"),
+            model=gemini_cfg.get("model", DEFAULT_GEMINI_MODEL),
             timeout_sec=int(gemini_cfg.get("timeout_sec", 20)),
+            thinking_budget=(
+                int(gemini_cfg["thinking_budget"])
+                if gemini_cfg.get("thinking_budget") is not None
+                else None
+            ),
             system_prompt=gemini_cfg.get("system_prompt"),
             logger=self.logger,
         )

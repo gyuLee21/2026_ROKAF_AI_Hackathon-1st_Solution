@@ -113,6 +113,7 @@ requests.post(url, files=files, timeout=timeout_sec)
 ```
 
 - HTTP 오류 또는 네트워크 예외는 설정된 횟수만큼 재시도합니다.
+- 현재 adapter는 HTTP 2xx를 성공으로 판정하고 응답 본문의 `ignored` 같은 업무 상태는 해석하지 않습니다. 응답 본문은 `pipeline.log`에 남으므로 관리자 페이지의 활성 임무 코드와 함께 확인해야 합니다.
 - 성공한 payload만 마지막 전송 hash로 기록합니다.
 - 실패한 payload는 pending으로 유지하고 다음 이미지 처리 전 또는 pipeline 종료 시 다시 전송합니다.
 - 성공 파일은 `data/sent`, 실패 파일은 `data/failed`, run별 JSON은 `runs/<run_id>/json`에 보관합니다.
@@ -134,4 +135,5 @@ requests.post(url, files=files, timeout=timeout_sec)
 
 - 이미지 처리 이력은 watcher 프로세스 메모리에 있으므로 프로그램 재시작 후의 영구 중복 방지는 아직 지원하지 않습니다.
 - local watch의 라우터 worker는 의도적으로 1개입니다.
+- HTTP 2xx 응답 본문의 업무상 거부/무시 여부는 자동 실패로 승격하지 않습니다.
 - 대회 종료/착륙 신호와 연계한 전송 차단은 아직 별도 구현이 필요합니다.
