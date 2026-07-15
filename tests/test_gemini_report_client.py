@@ -2,7 +2,6 @@ import pytest
 
 from bda_pipeline.reporting.gemini_report_client import (
     EXAMPLE_RESPONSE,
-    EXAMPLE_SUMMARY,
     GEMINI_TEMPERATURE,
     _build_report_prompt,
     _validate_summary_encoding,
@@ -24,10 +23,8 @@ def test_report_prompt_contains_example_and_actual_summary():
 
     prompt = _build_report_prompt(summary, schema)
 
-    assert EXAMPLE_SUMMARY["mission_code"] in prompt
-    assert str(EXAMPLE_SUMMARY["summary"]["runway_available_length_m"]) in prompt
     assert EXAMPLE_RESPONSE["report"] in prompt
-    assert "official-format example input/output pair" in prompt
+    assert "format example only" in prompt
     assert "do not copy" in prompt
     assert "REAL1234" in prompt
     assert "2026년 08월 01일 09시30분" in prompt
@@ -37,24 +34,32 @@ def test_gemini_temperature_is_deterministic():
     assert GEMINI_TEMPERATURE == 0.0
 
 
-def test_official_format_example_is_short_and_complete():
+def test_previous_format_example_is_short_and_complete():
     report = EXAMPLE_RESPONSE["report"]
 
-    assert len(report) == 78
-    assert "2026년 07월16일14시27분" in report
+    assert 50 <= len(report) <= 100
+    assert "2026년 07월 16일 14시27분" in report
     assert "활주로 폭파구 4개" in report
-    assert "가용 길이 1,200미터" in report
+    assert "가용 길이 1,200m" in report
     assert "비상 운용" in report
     assert "사용 가능 여부 검토" in report
 
 
 def test_valid_unicode_summary_is_preserved_in_prompt():
+    summary = {
+        "mission_code": "TEST1234",
+        "summary": {
+            "report_time": "2026년 07월 16일 14시27분",
+            "runway_condition": "비상 운용",
+            "runway_operation": "사용 가능 여부 검토",
+        },
+    }
     schema = {"type": "object"}
 
-    _validate_summary_encoding(EXAMPLE_SUMMARY)
-    prompt = _build_report_prompt(EXAMPLE_SUMMARY, schema)
+    _validate_summary_encoding(summary)
+    prompt = _build_report_prompt(summary, schema)
 
-    assert "2026년 07월16일14시27분" in prompt
+    assert "2026년 07월 16일 14시27분" in prompt
     assert "비상 운용" in prompt
     assert "사용 가능 여부 검토" in prompt
 

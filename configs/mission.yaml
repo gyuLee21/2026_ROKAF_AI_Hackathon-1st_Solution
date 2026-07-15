@@ -185,6 +185,6 @@ gemini:
     runway crater count, available length, condition, and operation decision
     exactly. Write one Korean sentence of 50 to 100 characters including spaces.
     Always use the exact Korean term '폭파구' and never replace it with a synonym.
-    Follow the official PDF narrative format shown by the example input/output
-    pair, but never copy its example values. Do not infer or recalculate facts.
-    Return JSON only and match the schema.
+    Follow the example output format supplied in the request, but never copy its
+    example values. Do not infer or recalculate facts. Return JSON only and match
+    the schema.
