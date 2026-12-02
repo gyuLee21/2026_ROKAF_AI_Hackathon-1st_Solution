@@ -12,6 +12,11 @@ def _ready_config(tmp_path: Path) -> dict:
         model_path.parent.mkdir(parents=True, exist_ok=True)
         model_path.write_bytes(b"placeholder weights")
         model_cfg["path"] = str(model_path)
+    # The venue reference photo is not published; preflight only checks that the file exists.
+    reference = tmp_path / "reference" / "overview.jpg"
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    reference.write_bytes(b"placeholder image")
+    config["event_pipeline"]["overview"]["reference_image"] = str(reference)
     return config
 
 

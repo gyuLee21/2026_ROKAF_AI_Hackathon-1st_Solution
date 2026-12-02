@@ -65,7 +65,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design.
 | `facility_condition` | Classification: damage / normal | 512 px padded crop | test top-1 100% (44 images) |
 
 Weights are in `models/` (the 175 MB detector via Git LFS) with checksums in [models/model_manifest.json](models/model_manifest.json).
-Training data and procedures are described in [docs/MODELS.md](docs/MODELS.md).
+Image datasets are not included. Training procedures are described in [docs/MODELS.md](docs/MODELS.md).
 
 ## Quick start
 
@@ -84,7 +84,9 @@ python -m pytest tests -q
 ```
 
 Venue-specific values (mission code, server URL, inbox folder) go in `configs/venue.yaml`,
-created from [configs/venue.example.yaml](configs/venue.example.yaml). The live two-step launcher and
+created from [configs/venue.example.yaml](configs/venue.example.yaml). Venue photos and image datasets are not published;
+the event pipeline needs one four-marker overview photo as its reference map (see
+[data/reference/overview](data/reference/overview/README.md)). The live two-step launcher and
 operating procedure are in [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## Repository layout
@@ -117,12 +119,12 @@ docs/                     Architecture, operations, models, competition notes
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Routing, registration, each analysis flow, mission state, JSON delivery |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Installation, live mission launcher, logs, manual report sending, troubleshooting |
 | [docs/MODELS.md](docs/MODELS.md) | Datasets, training and validation of the five models |
-| [docs/COMPETITION.md](docs/COMPETITION.md) | Task summary, mission timeline and the JSON/dashboard contract |
+| [docs/COMPETITION.md](docs/COMPETITION.md) | Task summary and the JSON/dashboard contract |
 | [field_workbench/README.md](field_workbench/README.md) | Field tools |
 | [synthetic_yolo_generator/README.md](synthetic_yolo_generator/README.md) | Synthetic data generator |
 
 ## History
 
-This repository is a cleaned copy of the team's private competition repository.
-`main` is the version run at the competition. Each team member's development branch is preserved as an
+This repository is a cleaned copy of the team's private competition repository, with competition briefing material
+and venue photos removed from the entire history. `main` is the version run at the competition plus documentation cleanup. Each team member's development branch is preserved as an
 `archive/*` tag (for example `archive/jihwan2`, the final branch, and `archive/main-original`).
