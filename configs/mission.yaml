@@ -44,7 +44,7 @@ wire_format:
       dumb: "dumb"
       missile: "missile"
 paths:
-  local_inbox: "C:/Users/Admin/Documents/filerecvsender/local_inbox"
+  local_inbox: "data/local_inbox"  # override per machine in configs/venue.yaml
   ai_outbox: "data/ai_outbox"
   sent: "data/sent"
   failed: "data/failed"

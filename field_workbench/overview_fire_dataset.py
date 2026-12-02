@@ -227,7 +227,7 @@ def _write_labeling_helpers(workspace: Path) -> None:
     command = (
         "@echo off\r\n"
         'pushd "%~dp0\\..\\..\\.."\r\n'
-        f'"{python}" "launch_xanylabeling_gpu.py" --flags fire1,fire2,nonfire '
+        f'"{python}" "scripts/launch_xanylabeling_gpu.py" --flags fire1,fire2,nonfire '
         '--autosave --nodata --filename "%~dp0xanylabeling"\r\n'
         "popd\r\n"
         "pause\r\n"
